@@ -69,11 +69,13 @@ pub fn HeroSection() -> impl IntoView {
     view! {
         <section
             id="wyszukiwarka"
-            class="relative overflow-hidden border-b border-line bg-surface"
+            class="home-section-surface relative overflow-hidden border-b border-line bg-surface"
         >
             <div
                 aria-hidden="true"
-                class="pointer-events-none absolute inset-x-0 -top-24 h-[28rem] bg-[radial-gradient(ellipse_65%_55%_at_50%_0%,rgba(109,74,255,0.12),transparent_72%)] dark:bg-[radial-gradient(ellipse_65%_55%_at_50%_0%,rgba(120,88,255,0.22),transparent_72%)]"
+                data-parallax-el=""
+                data-parallax-speed="0.34"
+                class="parallax-el pointer-events-none absolute inset-x-0 -top-24 h-[28rem] bg-[radial-gradient(ellipse_65%_55%_at_50%_0%,rgba(109,74,255,0.12),transparent_72%)] dark:bg-[radial-gradient(ellipse_65%_55%_at_50%_0%,rgba(120,88,255,0.22),transparent_72%)]"
             />
 
             <Container class="relative py-16 sm:py-20 lg:py-24">

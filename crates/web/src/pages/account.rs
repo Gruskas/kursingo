@@ -855,7 +855,7 @@ fn ParticipantsSection() -> impl IntoView {
                             "Nowy uczestnik"
                         }}
                     </h3>
-                    <form on:submit=on_submit class="mt-4 space-y-4">
+                    <form novalidate=true on:submit=on_submit class="mt-4 space-y-4">
                         <div class="grid gap-4 sm:grid-cols-2">
                             <div class="flex flex-col gap-1.5">
                                 <label for="participant-first-name" class="text-xs font-medium text-ink-secondary">

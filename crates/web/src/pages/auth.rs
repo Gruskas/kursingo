@@ -180,6 +180,30 @@ fn AuthShell(
     }
 }
 
+fn input_classes(has_error: bool, extra_padding: &str) -> String {
+    let border = if has_error {
+        "border-danger-600 focus:border-danger-600"
+    } else {
+        "border-line-strong hover:border-brand-300 focus:border-brand-500"
+    };
+    format!(
+        "h-11 w-full rounded-[var(--radius-control)] border {border} bg-surface {extra_padding} text-sm text-ink placeholder:text-ink-muted shadow-xs transition-colors focus-ring"
+    )
+}
+
+fn focus_input(input_ref: NodeRef<html::Input>) {
+    #[cfg(target_arch = "wasm32")]
+    {
+        if let Some(el) = input_ref.get() {
+            let _ = el.focus();
+        }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = input_ref;
+    }
+}
+
 #[component]
 pub fn LoginPage() -> impl IntoView {
     let auth = use_auth();
@@ -191,6 +215,8 @@ pub fn LoginPage() -> impl IntoView {
 
     let (show_password, set_show_password) = signal(false);
     let (submitting, set_submitting) = signal(false);
+    let (email_error, set_email_error) = signal(Option::<String>::None);
+    let (password_error, set_password_error) = signal(Option::<String>::None);
     let (error_msg, set_error_msg) = signal(map_redirect_error(
         query_map.get_untracked().get("error"),
     ));
@@ -198,22 +224,30 @@ pub fn LoginPage() -> impl IntoView {
 
     let on_submit = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
+        set_email_error.set(None);
+        set_password_error.set(None);
         set_error_msg.set(None);
         set_success_name.set(None);
 
         let raw_email = email_ref.get().map(|el| el.value()).unwrap_or_default();
         let password_val = password_ref.get().map(|el| el.value()).unwrap_or_default();
 
-        let email_val = match normalize_and_validate_email(&raw_email) {
-            Ok(v) => v,
-            Err(msg) => {
-                set_error_msg.set(Some(msg.to_string()));
-                return;
-            }
-        };
+        let email_result = normalize_and_validate_email(&raw_email);
+        let password_missing = password_val.is_empty();
 
-        if password_val.is_empty() {
-            set_error_msg.set(Some("Wpisz swoje hasło.".to_string()));
+        if let Err(msg) = &email_result {
+            set_email_error.set(Some((*msg).to_string()));
+        }
+        if password_missing {
+            set_password_error.set(Some("Wpisz swoje hasło.".to_string()));
+        }
+
+        let Ok(email_val) = email_result else {
+            focus_input(email_ref);
+            return;
+        };
+        if password_missing {
+            focus_input(password_ref);
             return;
         }
 
@@ -253,7 +287,13 @@ pub fn LoginPage() -> impl IntoView {
             <Show
                 when=move || auth.is_logged_in() && success_name.get().is_none()
                 fallback=move || view! {
-                    <form method="post" action="/logowanie" on:submit=on_submit class="space-y-4">
+                    <form
+                        method="post"
+                        action="/logowanie"
+                        novalidate=true
+                        on:submit=on_submit
+                        class="space-y-4"
+                    >
                         <div class="flex flex-col gap-1.5">
                             <label for="login-email" class="text-xs font-medium text-ink-secondary">
                                 "Adres e-mail"
@@ -263,11 +303,23 @@ pub fn LoginPage() -> impl IntoView {
                                 id="login-email"
                                 name="email"
                                 type="email"
+                                inputmode="email"
                                 autocomplete="email"
-                                required=true
+                                aria-required="true"
+                                aria-invalid=move || if email_error.get().is_some() { "true" } else { "false" }
+                                aria-describedby=move || email_error.get().map(|_| "login-email-error")
+                                on:input=move |_| {
+                                    set_email_error.set(None);
+                                    set_error_msg.set(None);
+                                }
                                 placeholder="anna@example.pl"
-                                class="h-11 w-full rounded-[var(--radius-control)] border border-line-strong bg-surface px-3.5 text-sm text-ink placeholder:text-ink-muted shadow-xs transition-colors hover:border-brand-300 focus:border-brand-500 focus-ring"
+                                class=move || input_classes(email_error.get().is_some(), "px-3.5")
                             />
+                            <Show when=move || email_error.get().is_some()>
+                                <p id="login-email-error" role="alert" class="text-xs font-medium text-danger-600">
+                                    {move || email_error.get().unwrap_or_default()}
+                                </p>
+                            </Show>
                         </div>
 
                         <div class="flex flex-col gap-1.5">
@@ -281,9 +333,15 @@ pub fn LoginPage() -> impl IntoView {
                                     name="password"
                                     type=move || if show_password.get() { "text" } else { "password" }
                                     autocomplete="current-password"
-                                    required=true
+                                    aria-required="true"
+                                    aria-invalid=move || if password_error.get().is_some() { "true" } else { "false" }
+                                    aria-describedby=move || password_error.get().map(|_| "login-password-error")
+                                    on:input=move |_| {
+                                        set_password_error.set(None);
+                                        set_error_msg.set(None);
+                                    }
                                     placeholder="Minimum 8 znaków"
-                                    class="h-11 w-full rounded-[var(--radius-control)] border border-line-strong bg-surface pl-3.5 pr-16 text-sm text-ink placeholder:text-ink-muted shadow-xs transition-colors hover:border-brand-300 focus:border-brand-500 focus-ring"
+                                    class=move || input_classes(password_error.get().is_some(), "pl-3.5 pr-16")
                                 />
                                 <button
                                     type="button"
@@ -293,6 +351,11 @@ pub fn LoginPage() -> impl IntoView {
                                     {move || if show_password.get() { "Ukryj" } else { "Pokaż" }}
                                 </button>
                             </div>
+                            <Show when=move || password_error.get().is_some()>
+                                <p id="login-password-error" role="alert" class="text-xs font-medium text-danger-600">
+                                    {move || password_error.get().unwrap_or_default()}
+                                </p>
+                            </Show>
                         </div>
 
                         <Show when=move || error_msg.get().is_some()>
@@ -357,6 +420,9 @@ pub fn RegisterPage() -> impl IntoView {
 
     let (show_password, set_show_password) = signal(false);
     let (submitting, set_submitting) = signal(false);
+    let (name_error, set_name_error) = signal(Option::<String>::None);
+    let (email_error, set_email_error) = signal(Option::<String>::None);
+    let (password_error, set_password_error) = signal(Option::<String>::None);
     let (error_msg, set_error_msg) = signal(map_redirect_error(
         query_map.get_untracked().get("error"),
     ));
@@ -364,6 +430,9 @@ pub fn RegisterPage() -> impl IntoView {
 
     let on_submit = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
+        set_name_error.set(None);
+        set_email_error.set(None);
+        set_password_error.set(None);
         set_error_msg.set(None);
         set_success_name.set(None);
 
@@ -371,24 +440,30 @@ pub fn RegisterPage() -> impl IntoView {
         let raw_email = email_ref.get().map(|el| el.value()).unwrap_or_default();
         let password_val = password_ref.get().map(|el| el.value()).unwrap_or_default();
 
-        let name_val = match normalize_and_validate_display_name(&raw_name) {
-            Ok(v) => v,
-            Err(msg) => {
-                set_error_msg.set(Some(msg.to_string()));
-                return;
-            }
-        };
+        let name_result = normalize_and_validate_display_name(&raw_name);
+        let email_result = normalize_and_validate_email(&raw_email);
+        let password_result = validate_password(&password_val);
 
-        let email_val = match normalize_and_validate_email(&raw_email) {
-            Ok(v) => v,
-            Err(msg) => {
-                set_error_msg.set(Some(msg.to_string()));
-                return;
-            }
-        };
+        if let Err(msg) = &name_result {
+            set_name_error.set(Some((*msg).to_string()));
+        }
+        if let Err(msg) = &email_result {
+            set_email_error.set(Some((*msg).to_string()));
+        }
+        if let Err(msg) = &password_result {
+            set_password_error.set(Some((*msg).to_string()));
+        }
 
-        if let Err(msg) = validate_password(&password_val) {
-            set_error_msg.set(Some(msg.to_string()));
+        let Ok(name_val) = name_result else {
+            focus_input(name_ref);
+            return;
+        };
+        let Ok(email_val) = email_result else {
+            focus_input(email_ref);
+            return;
+        };
+        if password_result.is_err() {
+            focus_input(password_ref);
             return;
         }
 
@@ -429,7 +504,13 @@ pub fn RegisterPage() -> impl IntoView {
             <Show
                 when=move || auth.is_logged_in() && success_name.get().is_none()
                 fallback=move || view! {
-                    <form method="post" action="/rejestracja" on:submit=on_submit class="space-y-4">
+                    <form
+                        method="post"
+                        action="/rejestracja"
+                        novalidate=true
+                        on:submit=on_submit
+                        class="space-y-4"
+                    >
                         <div class="flex flex-col gap-1.5">
                             <label for="register-name" class="text-xs font-medium text-ink-secondary">
                                 "Imię i nazwisko"
@@ -440,10 +521,21 @@ pub fn RegisterPage() -> impl IntoView {
                                 name="display_name"
                                 type="text"
                                 autocomplete="name"
-                                required=true
+                                aria-required="true"
+                                aria-invalid=move || if name_error.get().is_some() { "true" } else { "false" }
+                                aria-describedby=move || name_error.get().map(|_| "register-name-error")
+                                on:input=move |_| {
+                                    set_name_error.set(None);
+                                    set_error_msg.set(None);
+                                }
                                 placeholder="np. Anna Kowalska"
-                                class="h-11 w-full rounded-[var(--radius-control)] border border-line-strong bg-surface px-3.5 text-sm text-ink placeholder:text-ink-muted shadow-xs transition-colors hover:border-brand-300 focus:border-brand-500 focus-ring"
+                                class=move || input_classes(name_error.get().is_some(), "px-3.5")
                             />
+                            <Show when=move || name_error.get().is_some()>
+                                <p id="register-name-error" role="alert" class="text-xs font-medium text-danger-600">
+                                    {move || name_error.get().unwrap_or_default()}
+                                </p>
+                            </Show>
                         </div>
 
                         <div class="flex flex-col gap-1.5">
@@ -455,11 +547,23 @@ pub fn RegisterPage() -> impl IntoView {
                                 id="register-email"
                                 name="email"
                                 type="email"
+                                inputmode="email"
                                 autocomplete="email"
-                                required=true
+                                aria-required="true"
+                                aria-invalid=move || if email_error.get().is_some() { "true" } else { "false" }
+                                aria-describedby=move || email_error.get().map(|_| "register-email-error")
+                                on:input=move |_| {
+                                    set_email_error.set(None);
+                                    set_error_msg.set(None);
+                                }
                                 placeholder="anna@example.pl"
-                                class="h-11 w-full rounded-[var(--radius-control)] border border-line-strong bg-surface px-3.5 text-sm text-ink placeholder:text-ink-muted shadow-xs transition-colors hover:border-brand-300 focus:border-brand-500 focus-ring"
+                                class=move || input_classes(email_error.get().is_some(), "px-3.5")
                             />
+                            <Show when=move || email_error.get().is_some()>
+                                <p id="register-email-error" role="alert" class="text-xs font-medium text-danger-600">
+                                    {move || email_error.get().unwrap_or_default()}
+                                </p>
+                            </Show>
                         </div>
 
                         <div class="flex flex-col gap-1.5">
@@ -473,10 +577,15 @@ pub fn RegisterPage() -> impl IntoView {
                                     name="password"
                                     type=move || if show_password.get() { "text" } else { "password" }
                                     autocomplete="new-password"
-                                    required=true
-                                    minlength="8"
+                                    aria-required="true"
+                                    aria-invalid=move || if password_error.get().is_some() { "true" } else { "false" }
+                                    aria-describedby=move || password_error.get().map(|_| "register-password-error")
+                                    on:input=move |_| {
+                                        set_password_error.set(None);
+                                        set_error_msg.set(None);
+                                    }
                                     placeholder="Minimum 8 znaków"
-                                    class="h-11 w-full rounded-[var(--radius-control)] border border-line-strong bg-surface pl-3.5 pr-16 text-sm text-ink placeholder:text-ink-muted shadow-xs transition-colors hover:border-brand-300 focus:border-brand-500 focus-ring"
+                                    class=move || input_classes(password_error.get().is_some(), "pl-3.5 pr-16")
                                 />
                                 <button
                                     type="button"
@@ -486,6 +595,11 @@ pub fn RegisterPage() -> impl IntoView {
                                     {move || if show_password.get() { "Ukryj" } else { "Pokaż" }}
                                 </button>
                             </div>
+                            <Show when=move || password_error.get().is_some()>
+                                <p id="register-password-error" role="alert" class="text-xs font-medium text-danger-600">
+                                    {move || password_error.get().unwrap_or_default()}
+                                </p>
+                            </Show>
                             <span class="text-[11px] text-ink-muted">
                                 "Użyj co najmniej 8 znaków (maks. 128)."
                             </span>

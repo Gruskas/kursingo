@@ -91,27 +91,34 @@ pub struct SessionStatusResponse {
 /// Normalizes and validates an email address.
 pub fn normalize_and_validate_email(raw: &str) -> Result<String, &'static str> {
     let normalized = raw.trim().to_ascii_lowercase();
-    if normalized.len() < 5 || normalized.len() > 254 {
-        return Err("Podaj poprawny adres e-mail.");
+    if normalized.is_empty() {
+        return Err("Wpisz adres e-mail.");
+    }
+    if normalized.contains(char::is_whitespace) {
+        return Err("Adres e-mail nie może zawierać spacji.");
     }
     let Some((local, domain)) = normalized.split_once('@') else {
-        return Err("Podaj poprawny adres e-mail.");
+        return Err("Adres e-mail musi zawierać znak „@”.");
     };
-    if local.is_empty()
+    if normalized.len() < 5
+        || normalized.len() > 254
+        || local.is_empty()
         || domain.is_empty()
         || !domain.contains('.')
         || domain.starts_with('.')
         || domain.ends_with('.')
         || domain.contains('@')
-        || normalized.contains(char::is_whitespace)
     {
-        return Err("Podaj poprawny adres e-mail.");
+        return Err("Podaj poprawny adres e-mail (np. anna@example.pl).");
     }
     Ok(normalized)
 }
 
 /// Validates password length bounds (prevents weak passwords and hashing DoS).
 pub fn validate_password(password: &str) -> Result<(), &'static str> {
+    if password.is_empty() {
+        return Err("Wpisz hasło.");
+    }
     let len = password.chars().count();
     if len < 8 {
         return Err("Hasło musi mieć co najmniej 8 znaków.");
@@ -125,6 +132,9 @@ pub fn validate_password(password: &str) -> Result<(), &'static str> {
 /// Normalizes and validates display name length.
 pub fn normalize_and_validate_display_name(raw: &str) -> Result<String, &'static str> {
     let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("Wpisz imię i nazwisko lub nazwę.");
+    }
     let len = trimmed.chars().count();
     if len < 2 {
         return Err("Imię lub nazwa musi mieć co najmniej 2 znaki.");
@@ -145,14 +155,25 @@ mod tests {
             normalize_and_validate_email("  Jan@Example.PL ").unwrap(),
             "jan@example.pl"
         );
-        assert!(normalize_and_validate_email("invalid").is_err());
+        assert_eq!(
+            normalize_and_validate_email("   ").unwrap_err(),
+            "Wpisz adres e-mail."
+        );
+        assert_eq!(
+            normalize_and_validate_email("jan").unwrap_err(),
+            "Adres e-mail musi zawierać znak „@”."
+        );
+        assert_eq!(
+            normalize_and_validate_email("a b@example.pl").unwrap_err(),
+            "Adres e-mail nie może zawierać spacji."
+        );
         assert!(normalize_and_validate_email("a@b").is_err());
         assert!(normalize_and_validate_email("a@.pl").is_err());
-        assert!(normalize_and_validate_email("a b@example.pl").is_err());
     }
 
     #[test]
     fn validates_password_bounds() {
+        assert_eq!(validate_password("").unwrap_err(), "Wpisz hasło.");
         assert!(validate_password("short").is_err());
         assert!(validate_password("bezpieczne123").is_ok());
         assert!(validate_password(&"a".repeat(129)).is_err());
@@ -163,6 +184,10 @@ mod tests {
         assert_eq!(
             normalize_and_validate_display_name("  Anna Kowalska ").unwrap(),
             "Anna Kowalska"
+        );
+        assert_eq!(
+            normalize_and_validate_display_name("  ").unwrap_err(),
+            "Wpisz imię i nazwisko lub nazwę."
         );
         assert!(normalize_and_validate_display_name("A").is_err());
     }

@@ -31,8 +31,11 @@ fn render_category_icon(icon: CategoryIcon) -> AnyView {
 #[component]
 pub fn CategoriesSection() -> impl IntoView {
     view! {
-        <Section id="kategorie" surface=SectionSurface::Canvas>
-            <div class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <Section id="kategorie" surface=SectionSurface::Canvas class="home-section-canvas">
+            <div
+                data-scroll-reveal=""
+                class="scroll-reveal flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between"
+            >
                 <SectionHeading
                     eyebrow="Kategorie"
                     title="Popularne kategorie zajęć"
@@ -48,25 +51,33 @@ pub fn CategoriesSection() -> impl IntoView {
             </div>
 
             <div class="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                {DEMO_CATEGORIES.into_iter().map(|cat| view! {
-                    <a href="#w-okolicy" class="group focus-ring rounded-[var(--radius-card)]">
-                        <Card padding=CardPadding::Md interactive=true class="h-full">
-                            <div class="flex items-start justify-between gap-3">
-                                <span class="inline-flex h-11 w-11 items-center justify-center rounded-[var(--radius-control)] bg-brand-100 text-brand-600 transition-colors group-hover:bg-brand-500 group-hover:text-white">
-                                    {render_category_icon(cat.icon)}
-                                </span>
-                                <span class="text-xs font-semibold text-ink-muted tabular-nums">
-                                    {cat.listing_count}
-                                </span>
-                            </div>
-                            <h3 class="mt-4 font-display text-base font-semibold text-ink group-hover:text-brand-600 transition-colors">
-                                {cat.label}
-                            </h3>
-                            <p class="mt-1 text-xs leading-relaxed text-ink-secondary">
-                                {cat.subtitle}
-                            </p>
-                        </Card>
-                    </a>
+                {DEMO_CATEGORIES.into_iter().enumerate().map(|(idx, cat)| {
+                    let delay = format!("--reveal-delay: {}ms;", (idx % 4) * 55);
+                    view! {
+                        <a
+                            href="#w-okolicy"
+                            data-scroll-reveal=""
+                            style=delay
+                            class="scroll-reveal group focus-ring rounded-[var(--radius-card)]"
+                        >
+                            <Card padding=CardPadding::Md interactive=true class="h-full">
+                                <div class="flex items-start justify-between gap-3">
+                                    <span class="inline-flex h-11 w-11 items-center justify-center rounded-[var(--radius-control)] bg-brand-100 text-brand-600 transition-colors group-hover:bg-brand-500 group-hover:text-white">
+                                        {render_category_icon(cat.icon)}
+                                    </span>
+                                    <span class="text-xs font-semibold text-ink-muted tabular-nums">
+                                        {cat.listing_count}
+                                    </span>
+                                </div>
+                                <h3 class="mt-4 font-display text-base font-semibold text-ink group-hover:text-brand-600 transition-colors">
+                                    {cat.label}
+                                </h3>
+                                <p class="mt-1 text-xs leading-relaxed text-ink-secondary">
+                                    {cat.subtitle}
+                                </p>
+                            </Card>
+                        </a>
+                    }
                 }).collect_view()}
             </div>
         </Section>
@@ -76,8 +87,11 @@ pub fn CategoriesSection() -> impl IntoView {
 #[component]
 pub fn FeaturedSection() -> impl IntoView {
     view! {
-        <Section id="wyroznione" surface=SectionSurface::White class="border-y border-line">
-            <div class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <Section id="wyroznione" surface=SectionSurface::White class="home-section-surface border-y border-line">
+            <div
+                data-scroll-reveal=""
+                class="scroll-reveal flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between"
+            >
                 <SectionHeading
                     eyebrow="Wybrane dla Ciebie"
                     title="Wyróżnione zajęcia"
@@ -87,8 +101,13 @@ pub fn FeaturedSection() -> impl IntoView {
             </div>
 
             <div class="mt-10 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-                {FEATURED_ACTIVITIES.into_iter().map(|item| view! {
-                    <ActivityCard activity=item/>
+                {FEATURED_ACTIVITIES.into_iter().enumerate().map(|(idx, item)| {
+                    let delay = format!("--reveal-delay: {}ms;", idx * 70);
+                    view! {
+                        <div data-scroll-reveal="" style=delay class="scroll-reveal h-full [&>*]:h-full">
+                            <ActivityCard activity=item/>
+                        </div>
+                    }
                 }).collect_view()}
             </div>
         </Section>
@@ -98,16 +117,23 @@ pub fn FeaturedSection() -> impl IntoView {
 #[component]
 pub fn RecommendedSection() -> impl IntoView {
     view! {
-        <Section id="polecane" surface=SectionSurface::Canvas>
-            <SectionHeading
-                eyebrow="Rekomendacje"
-                title="Polecane zajęcia i warsztaty"
-                subtitle="Małe grupy, sprawdzeni instruktorzy i czytelny harmonogram — stacjonarnie oraz online."
-            />
+        <Section id="polecane" surface=SectionSurface::Canvas class="home-section-canvas">
+            <div data-scroll-reveal="" class="scroll-reveal">
+                <SectionHeading
+                    eyebrow="Rekomendacje"
+                    title="Polecane zajęcia i warsztaty"
+                    subtitle="Małe grupy, sprawdzeni instruktorzy i czytelny harmonogram — stacjonarnie oraz online."
+                />
+            </div>
 
             <div class="mt-10 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-                {RECOMMENDED_ACTIVITIES.into_iter().map(|item| view! {
-                    <ActivityCard activity=item/>
+                {RECOMMENDED_ACTIVITIES.into_iter().enumerate().map(|(idx, item)| {
+                    let delay = format!("--reveal-delay: {}ms;", idx * 70);
+                    view! {
+                        <div data-scroll-reveal="" style=delay class="scroll-reveal h-full [&>*]:h-full">
+                            <ActivityCard activity=item/>
+                        </div>
+                    }
                 }).collect_view()}
             </div>
         </Section>
@@ -131,8 +157,11 @@ pub fn NearbySection() -> impl IntoView {
     };
 
     view! {
-        <Section id="w-okolicy" surface=SectionSurface::White class="border-y border-line">
-            <div class="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
+        <Section id="w-okolicy" surface=SectionSurface::White class="home-section-surface border-y border-line">
+            <div
+                data-scroll-reveal=""
+                class="scroll-reveal flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between"
+            >
                 <SectionHeading
                     eyebrow="Blisko Ciebie"
                     title="Popularne w Twojej okolicy"
@@ -163,7 +192,11 @@ pub fn NearbySection() -> impl IntoView {
                 </div>
             </div>
 
-            <div class="mt-10 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+            <div
+                data-scroll-reveal=""
+                style="--reveal-delay: 80ms;"
+                class="scroll-reveal mt-10 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3"
+            >
                 {move || filtered_activities()
                     .into_iter()
                     .map(|item| view! { <ActivityCard activity=item/> })
@@ -194,27 +227,34 @@ pub fn HowItWorksSection() -> impl IntoView {
     ];
 
     view! {
-        <Section id="jak-to-dziala" surface=SectionSurface::Tint>
-            <SectionHeading
-                eyebrow="Jak to działa"
-                title="Od pomysłu do pierwszych zajęć w trzech krokach"
-                subtitle="Projektujemy platformę tak, aby zapis na zajęcia trwał minutę — bez telefonów i rozrzuconych wiadomości."
-                align=HeadingAlign::Center
-            />
+        <Section id="jak-to-dziala" surface=SectionSurface::Tint class="home-section-tint">
+            <div data-scroll-reveal="" class="scroll-reveal">
+                <SectionHeading
+                    eyebrow="Jak to działa"
+                    title="Od pomysłu do pierwszych zajęć w trzech krokach"
+                    subtitle="Projektujemy platformę tak, aby zapis na zajęcia trwał minutę — bez telefonów i rozrzuconych wiadomości."
+                    align=HeadingAlign::Center
+                />
+            </div>
 
             <div class="mt-12 grid grid-cols-1 gap-6 md:grid-cols-3">
-                {steps.into_iter().map(|(num, title, body)| view! {
-                    <Card padding=CardPadding::Lg class="relative border-brand-200/70">
-                        <span class="font-display text-sm font-bold text-brand-500 tabular-nums">
-                            {num}
-                        </span>
-                        <h3 class="mt-3 font-display text-lg font-semibold text-ink">
-                            {title}
-                        </h3>
-                        <p class="mt-2 text-sm leading-relaxed text-ink-secondary">
-                            {body}
-                        </p>
-                    </Card>
+                {steps.into_iter().enumerate().map(|(idx, (num, title, body))| {
+                    let delay = format!("--reveal-delay: {}ms;", idx * 80);
+                    view! {
+                        <div data-scroll-reveal="" style=delay class="scroll-reveal h-full">
+                            <Card padding=CardPadding::Lg class="relative h-full border-brand-200/70">
+                                <span class="font-display text-sm font-bold text-brand-500 tabular-nums">
+                                    {num}
+                                </span>
+                                <h3 class="mt-3 font-display text-lg font-semibold text-ink">
+                                    {title}
+                                </h3>
+                                <p class="mt-2 text-sm leading-relaxed text-ink-secondary">
+                                    {body}
+                                </p>
+                            </Card>
+                        </div>
+                    }
                 }).collect_view()}
             </div>
         </Section>
@@ -238,9 +278,9 @@ pub fn BenefitsSection() -> impl IntoView {
     ];
 
     view! {
-        <Section id="korzysci" surface=SectionSurface::White>
+        <Section id="korzysci" surface=SectionSurface::White class="home-section-surface">
             <div class="grid gap-12 lg:grid-cols-2 lg:items-center lg:gap-16">
-                <div>
+                <div data-scroll-reveal="" class="scroll-reveal">
                     <p class="text-xs font-semibold uppercase tracking-[0.08em] text-brand-600">
                         "Dla uczestników i rodziców"
                     </p>
@@ -263,7 +303,8 @@ pub fn BenefitsSection() -> impl IntoView {
                     </ul>
                 </div>
 
-                <Card padding=CardPadding::Lg class="bg-canvas border-line">
+                <div data-scroll-reveal="" style="--reveal-delay: 100ms;" class="scroll-reveal">
+                    <Card padding=CardPadding::Lg class="bg-canvas border-line">
                     <div class="flex items-center justify-between border-b border-line pb-4">
                         <div>
                             <p class="text-xs font-medium text-ink-muted">"Podgląd harmonogramu"</p>
@@ -310,10 +351,12 @@ pub fn BenefitsSection() -> impl IntoView {
                         </div>
                     </div>
                 </Card>
+                </div>
             </div>
 
             <div id="dla-organizatorow" class="mt-20 grid gap-12 border-t border-line pt-20 lg:grid-cols-2 lg:items-center lg:gap-16">
-                <Card padding=CardPadding::Lg class="order-2 bg-[#191827] text-white border-[#191827] dark:bg-[#19172c] dark:border-brand-400/25 lg:order-1">
+                <div data-scroll-reveal="" class="scroll-reveal order-2 lg:order-1">
+                    <Card padding=CardPadding::Lg class="bg-[#191827] text-white border-[#191827] dark:bg-[#19172c] dark:border-brand-400/25">
                     <div class="flex items-center justify-between gap-4 border-b border-white/10 pb-5">
                         <div>
                             <p class="text-xs font-medium text-white/60">"Model prowizyjny"</p>
@@ -339,8 +382,9 @@ pub fn BenefitsSection() -> impl IntoView {
                         </div>
                     </div>
                 </Card>
+                </div>
 
-                <div class="order-1 lg:order-2">
+                <div data-scroll-reveal="" style="--reveal-delay: 100ms;" class="scroll-reveal order-1 lg:order-2">
                     <p class="text-xs font-semibold uppercase tracking-[0.08em] text-brand-600">
                         "Dla organizatorów i instruktorów"
                     </p>
@@ -377,15 +421,24 @@ pub fn BenefitsSection() -> impl IntoView {
 #[component]
 pub fn CtaSection() -> impl IntoView {
     view! {
-        <Section surface=SectionSurface::Canvas>
-            <div class="relative overflow-hidden rounded-[var(--radius-panel)] border border-brand-200 bg-brand-100 px-6 py-12 text-center sm:px-12 sm:py-16">
+        <Section surface=SectionSurface::Canvas class="home-section-canvas">
+            <div
+                data-scroll-reveal=""
+                class="scroll-reveal relative overflow-hidden rounded-[var(--radius-panel)] border border-brand-200 bg-brand-100/90 backdrop-blur-sm px-6 py-12 text-center sm:px-12 sm:py-16"
+            >
                 <div
                     aria-hidden="true"
-                    class="pointer-events-none absolute -right-24 -top-24 h-64 w-64 rounded-full bg-brand-500/12 blur-2xl"
+                    data-parallax-el=""
+                    data-parallax-speed="0.22"
+                    data-parallax-x="-0.03"
+                    class="parallax-el pointer-events-none absolute -right-24 -top-24 h-64 w-64 rounded-full bg-brand-500/15 blur-2xl"
                 />
                 <div
                     aria-hidden="true"
-                    class="pointer-events-none absolute -bottom-24 -left-24 h-64 w-64 rounded-full bg-brand-600/10 blur-2xl"
+                    data-parallax-el=""
+                    data-parallax-speed="-0.18"
+                    data-parallax-x="0.03"
+                    class="parallax-el pointer-events-none absolute -bottom-24 -left-24 h-64 w-64 rounded-full bg-brand-600/12 blur-2xl"
                 />
 
                 <div class="relative mx-auto max-w-2xl">

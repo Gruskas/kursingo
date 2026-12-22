@@ -765,7 +765,7 @@ fn ProfileEditor(
     };
 
     view! {
-        <form on:submit=on_submit class="space-y-4">
+        <form novalidate=true on:submit=on_submit class="space-y-4">
             <div class="grid gap-4 sm:grid-cols-2">
                 <div class="flex flex-col gap-1.5 sm:col-span-2">
                     <label for="organizer-profile-name" class=LABEL_CLASS>"Nazwa organizatora"</label>
@@ -927,7 +927,7 @@ fn ActivityEditor(
                 </div>
             })}
 
-            <form on:submit=on_submit class="mt-6 space-y-6">
+            <form novalidate=true on:submit=on_submit class="mt-6 space-y-6">
                 <div class="grid gap-4 sm:grid-cols-2">
                     <div class="flex flex-col gap-1.5 sm:col-span-2">
                         <label for="activity-title" class=LABEL_CLASS>"Tytuł zajęć"</label>
@@ -1830,7 +1830,7 @@ fn GroupForm(
                 </button>
             </div>
 
-            <form on:submit=on_submit class="mt-4 space-y-4">
+            <form novalidate=true on:submit=on_submit class="mt-4 space-y-4">
                 <div class="grid gap-4 sm:grid-cols-2">
                     <div class="flex flex-col gap-1.5">
                         <label for="group-name" class=LABEL_CLASS>"Nazwa grupy"</label>
@@ -2014,7 +2014,7 @@ fn SessionForm(
                 </button>
             </div>
 
-            <form on:submit=on_submit class="mt-4 space-y-4">
+            <form novalidate=true on:submit=on_submit class="mt-4 space-y-4">
                 <div class="grid gap-4 sm:grid-cols-3">
                     <div class="flex flex-col gap-1.5">
                         <label for="session-starts" class=LABEL_CLASS>"Rozpoczęcie"</label>

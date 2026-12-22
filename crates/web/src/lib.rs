@@ -11,6 +11,7 @@ pub mod data;
 pub mod design_system;
 pub mod i18n;
 pub mod pages;
+pub mod parallax;
 pub mod theme;
 
 #[cfg(feature = "hydrate")]
