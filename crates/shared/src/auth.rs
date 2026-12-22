@@ -21,16 +21,31 @@ impl AccountRole {
     }
 }
 
-/// Roles permitted during self-service registration (never `Admin`).
+/// Active workspace perspective (Fiverr-style client/organizer switcher).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum RegisterRole {
+pub enum AccountMode {
     #[default]
     Customer,
     Organizer,
 }
 
-impl RegisterRole {
+impl AccountMode {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Customer => "customer",
+            Self::Organizer => "organizer",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "customer" => Some(Self::Customer),
+            "organizer" => Some(Self::Organizer),
+            _ => None,
+        }
+    }
+
     pub const fn as_account_role(self) -> AccountRole {
         match self {
             Self::Customer => AccountRole::Customer,
@@ -39,13 +54,16 @@ impl RegisterRole {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SwitchModeRequest {
+    pub mode: AccountMode,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RegisterRequest {
     pub email: String,
     pub password: String,
     pub display_name: String,
-    #[serde(default)]
-    pub account_kind: RegisterRole,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

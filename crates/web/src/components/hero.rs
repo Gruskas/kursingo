@@ -73,7 +73,7 @@ pub fn HeroSection() -> impl IntoView {
         >
             <div
                 aria-hidden="true"
-                class="pointer-events-none absolute inset-x-0 -top-24 h-[28rem] bg-[radial-gradient(ellipse_65%_55%_at_50%_0%,rgba(109,74,255,0.12),transparent_72%)]"
+                class="pointer-events-none absolute inset-x-0 -top-24 h-[28rem] bg-[radial-gradient(ellipse_65%_55%_at_50%_0%,rgba(109,74,255,0.12),transparent_72%)] dark:bg-[radial-gradient(ellipse_65%_55%_at_50%_0%,rgba(120,88,255,0.22),transparent_72%)]"
             />
 
             <Container class="relative py-16 sm:py-20 lg:py-24">
@@ -96,7 +96,7 @@ pub fn HeroSection() -> impl IntoView {
                         <div class="mt-7 flex justify-center">
                             <a
                                 href="/logowanie"
-                                class="inline-flex h-12 items-center justify-center rounded-full bg-brand-500 px-6 text-base font-semibold text-white shadow-card transition-all duration-150 ease-out hover:bg-brand-600 active:bg-brand-700 focus-ring"
+                                class="inline-flex h-12 items-center justify-center rounded-full bg-brand-500 px-6 text-base font-semibold text-white shadow-card transition-all duration-150 ease-out hover:bg-brand-600 dark:hover:bg-[#896dff] active:bg-brand-700 dark:active:bg-[#6645f5] focus-ring"
                             >
                                 "Zaloguj się"
                             </a>

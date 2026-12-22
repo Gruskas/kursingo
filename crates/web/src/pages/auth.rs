@@ -5,8 +5,7 @@
 //! Native `method="post"` actions also ensure forms work even before WASM hydrates.
 
 use kurs_shared::auth::{
-    RegisterRole, normalize_and_validate_display_name, normalize_and_validate_email,
-    validate_password,
+    normalize_and_validate_display_name, normalize_and_validate_email, validate_password,
 };
 use leptos::html;
 use leptos::prelude::*;
@@ -73,14 +72,14 @@ fn perform_client_logout(auth: AuthState, set_busy: WriteSignal<bool>) {
             let _ = gloo_net::http::Request::post("/api/v1/auth/logout")
                 .send()
                 .await;
-            auth.user.set(None);
+            auth.clear_session();
             set_busy.set(false);
         });
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
         let _ = set_busy;
-        auth.user.set(None);
+        auth.clear_session();
     }
 }
 
@@ -229,7 +228,7 @@ pub fn LoginPage() -> impl IntoView {
                 match submit_auth_json("/api/v1/auth/login", &payload).await {
                     Ok(user) => {
                         set_success_name.set(Some(user.display_name.clone()));
-                        auth.user.set(Some(user));
+                        auth.set_authenticated_user(user);
                         navigate.with_value(|nav| nav("/", Default::default()));
                     }
                     Err(msg) => set_error_msg.set(Some(msg)),
@@ -356,7 +355,6 @@ pub fn RegisterPage() -> impl IntoView {
     let email_ref: NodeRef<html::Input> = NodeRef::new();
     let password_ref: NodeRef<html::Input> = NodeRef::new();
 
-    let (account_kind, set_account_kind) = signal(RegisterRole::Customer);
     let (show_password, set_show_password) = signal(false);
     let (submitting, set_submitting) = signal(false);
     let (error_msg, set_error_msg) = signal(map_redirect_error(
@@ -394,8 +392,6 @@ pub fn RegisterPage() -> impl IntoView {
             return;
         }
 
-        let role = account_kind.get_untracked();
-
         #[cfg(target_arch = "wasm32")]
         {
             set_submitting.set(true);
@@ -403,13 +399,12 @@ pub fn RegisterPage() -> impl IntoView {
                 email: email_val,
                 password: password_val,
                 display_name: name_val,
-                account_kind: role,
             };
             leptos::task::spawn_local(async move {
                 match submit_auth_json("/api/v1/auth/register", &payload).await {
                     Ok(user) => {
                         set_success_name.set(Some(user.display_name.clone()));
-                        auth.user.set(Some(user));
+                        auth.set_authenticated_user(user);
                         navigate.with_value(|nav| nav("/", Default::default()));
                     }
                     Err(msg) => set_error_msg.set(Some(msg)),
@@ -420,7 +415,7 @@ pub fn RegisterPage() -> impl IntoView {
 
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let _ = (&auth, navigate, name_val, email_val, password_val, role);
+            let _ = (&auth, navigate, name_val, email_val, password_val);
             set_submitting.set(false);
         }
     };
@@ -429,62 +424,15 @@ pub fn RegisterPage() -> impl IntoView {
         <AuthShell
             page_title="Załóż konto — Kursingo"
             heading="Utwórz darmowe konto"
-            subtitle="Wybierz, czy chcesz odkrywać zajęcia, czy publikować własną ofertę."
+            subtitle="Jedno konto do zapisów na zajęcia — w każdej chwili możesz przełączyć się w tryb organizatora."
         >
             <Show
                 when=move || auth.is_logged_in() && success_name.get().is_none()
                 fallback=move || view! {
-                    <div
-                        class="mb-5 grid grid-cols-2 gap-1.5 rounded-[var(--radius-control)] border border-line bg-canvas p-1"
-                        role="radiogroup"
-                        aria-label="Typ konta"
-                    >
-                        <button
-                            type="button"
-                            role="radio"
-                            aria-checked=move || (account_kind.get() == RegisterRole::Customer).to_string()
-                            on:click=move |_| set_account_kind.set(RegisterRole::Customer)
-                            class=move || {
-                                if account_kind.get() == RegisterRole::Customer {
-                                    "rounded-[0.45rem] bg-surface px-3 py-2 text-xs font-semibold text-ink shadow-xs transition-all cursor-pointer focus-ring"
-                                } else {
-                                    "rounded-[0.45rem] px-3 py-2 text-xs font-medium text-ink-secondary transition-all hover:text-ink cursor-pointer focus-ring"
-                                }
-                            }
-                        >
-                            "Uczestnik / rodzic"
-                        </button>
-                        <button
-                            type="button"
-                            role="radio"
-                            aria-checked=move || (account_kind.get() == RegisterRole::Organizer).to_string()
-                            on:click=move |_| set_account_kind.set(RegisterRole::Organizer)
-                            class=move || {
-                                if account_kind.get() == RegisterRole::Organizer {
-                                    "rounded-[0.45rem] bg-surface px-3 py-2 text-xs font-semibold text-ink shadow-xs transition-all cursor-pointer focus-ring"
-                                } else {
-                                    "rounded-[0.45rem] px-3 py-2 text-xs font-medium text-ink-secondary transition-all hover:text-ink cursor-pointer focus-ring"
-                                }
-                            }
-                        >
-                            "Organizator"
-                        </button>
-                    </div>
-
                     <form method="post" action="/rejestracja" on:submit=on_submit class="space-y-4">
-                        <input
-                            type="hidden"
-                            name="account_kind"
-                            value=move || if account_kind.get() == RegisterRole::Organizer { "organizer" } else { "customer" }
-                        />
-
                         <div class="flex flex-col gap-1.5">
                             <label for="register-name" class="text-xs font-medium text-ink-secondary">
-                                {move || if account_kind.get() == RegisterRole::Organizer {
-                                    "Nazwa organizatora lub imię i nazwisko"
-                                } else {
-                                    "Imię i nazwisko"
-                                }}
+                                "Imię i nazwisko"
                             </label>
                             <input
                                 node_ref=name_ref
@@ -493,11 +441,7 @@ pub fn RegisterPage() -> impl IntoView {
                                 type="text"
                                 autocomplete="name"
                                 required=true
-                                placeholder=move || if account_kind.get() == RegisterRole::Organizer {
-                                    "np. Studio Ruchu Kort"
-                                } else {
-                                    "np. Anna Kowalska"
-                                }
+                                placeholder="np. Anna Kowalska"
                                 class="h-11 w-full rounded-[var(--radius-control)] border border-line-strong bg-surface px-3.5 text-sm text-ink placeholder:text-ink-muted shadow-xs transition-colors hover:border-brand-300 focus:border-brand-500 focus-ring"
                             />
                         </div>

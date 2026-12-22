@@ -189,6 +189,7 @@ fn build_router(state: AppState) -> Router {
         .route("/api/v1/auth/logout", post(auth_routes::logout))
         .route("/api/v1/auth/me", get(auth_routes::me))
         .route("/api/v1/auth/session", get(auth_routes::session_status))
+        .route("/api/v1/auth/mode", post(auth_routes::switch_mode))
         .route("/logowanie", post(auth_routes::login_form))
         .route("/rejestracja", post(auth_routes::register_form))
         .route("/wyloguj", post(auth_routes::logout_form))

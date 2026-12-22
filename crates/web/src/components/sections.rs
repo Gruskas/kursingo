@@ -313,7 +313,7 @@ pub fn BenefitsSection() -> impl IntoView {
             </div>
 
             <div id="dla-organizatorow" class="mt-20 grid gap-12 border-t border-line pt-20 lg:grid-cols-2 lg:items-center lg:gap-16">
-                <Card padding=CardPadding::Lg class="order-2 bg-ink text-white border-ink lg:order-1">
+                <Card padding=CardPadding::Lg class="order-2 bg-[#191827] text-white border-[#191827] dark:bg-[#19172c] dark:border-brand-400/25 lg:order-1">
                     <div class="flex items-center justify-between gap-4 border-b border-white/10 pb-5">
                         <div>
                             <p class="text-xs font-medium text-white/60">"Model prowizyjny"</p>
@@ -321,7 +321,7 @@ pub fn BenefitsSection() -> impl IntoView {
                                 "2%"
                             </p>
                         </div>
-                        <span class="inline-flex h-11 w-11 items-center justify-center rounded-[var(--radius-control)] bg-brand-500/25 text-brand-300">
+                        <span class="inline-flex h-11 w-11 items-center justify-center rounded-[var(--radius-control)] bg-brand-500/25 text-brand-300 dark:text-brand-400">
                             <IconLayers class="h-5 w-5"/>
                         </span>
                     </div>

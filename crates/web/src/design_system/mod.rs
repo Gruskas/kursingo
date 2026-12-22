@@ -13,8 +13,8 @@ pub use card::{Card, CardPadding};
 pub use icons::{
     BrandMark, IconActivity, IconArrowRight, IconCalendar, IconCheck, IconCheckCircle,
     IconChevronDown, IconClock, IconCode, IconDumbbell, IconGlobe, IconGrid, IconHeart, IconLayers,
-    IconMapPin, IconMenu, IconMusic, IconPalette, IconSearch, IconShieldCheck, IconSmile,
-    IconSparkles, IconStar, IconUsers, IconUtensils, IconX,
+    IconMapPin, IconMenu, IconMoon, IconMusic, IconPalette, IconSearch, IconShieldCheck, IconSmile,
+    IconSparkles, IconStar, IconSun, IconSwitchHorizontal, IconUsers, IconUtensils, IconX,
 };
 pub use input::{SelectField, SelectOption, TextField};
 pub use layout::{Container, HeadingAlign, Section, SectionHeading, SectionSurface};

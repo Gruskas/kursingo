@@ -289,3 +289,34 @@ pub fn IconCheckCircle(#[prop(optional, into)] class: String) -> impl IntoView {
         </svg>
     }
 }
+
+#[component]
+pub fn IconSwitchHorizontal(#[prop(optional, into)] class: String) -> impl IntoView {
+    view! {
+        <svg class=icon_class(class) viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M16 3l4 4-4 4"/>
+            <path d="M20 7H4"/>
+            <path d="M8 21l-4-4 4-4"/>
+            <path d="M4 17h16"/>
+        </svg>
+    }
+}
+
+#[component]
+pub fn IconSun(#[prop(optional, into)] class: String) -> impl IntoView {
+    view! {
+        <svg class=icon_class(class) viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2.5v2M12 19.5v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2.5 12h2M19.5 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+        </svg>
+    }
+}
+
+#[component]
+pub fn IconMoon(#[prop(optional, into)] class: String) -> impl IntoView {
+    view! {
+        <svg class=icon_class(class) viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11Z"/>
+        </svg>
+    }
+}

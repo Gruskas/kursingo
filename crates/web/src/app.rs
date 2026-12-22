@@ -17,6 +17,7 @@ use crate::pages::auth::{LoginPage, RegisterPage};
 use crate::pages::home::HomePage;
 use crate::pages::organizer::OrganizerPage;
 use crate::pages::search::SearchPage;
+use crate::theme::{THEME_BOOTSTRAP_SCRIPT, provide_theme_context};
 
 /// Renders the full HTML document shell used for SSR responses.
 pub fn shell(options: LeptosOptions) -> impl IntoView {
@@ -29,6 +30,7 @@ pub fn shell(options: LeptosOptions) -> impl IntoView {
                 <meta name="viewport" content="width=device-width, initial-scale=1"/>
                 <meta name="description" content=i18n::site_description(locale)/>
                 <link rel="icon" type="image/svg+xml" href="/favicon.svg"/>
+                <script inner_html=THEME_BOOTSTRAP_SCRIPT></script>
                 <link rel="preconnect" href="https://fonts.googleapis.com"/>
                 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin=""/>
                 <link
@@ -51,6 +53,7 @@ pub fn shell(options: LeptosOptions) -> impl IntoView {
 pub fn App() -> impl IntoView {
     provide_meta_context();
     provide_auth_context();
+    provide_theme_context();
     let locale = Locale::default();
 
     view! {

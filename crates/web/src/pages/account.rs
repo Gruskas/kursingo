@@ -1,6 +1,6 @@
 //! Account dashboard page (`/konto`): profile, participants, and bookings.
 
-use kurs_shared::auth::AccountRole;
+use kurs_shared::auth::{AccountMode, AccountRole};
 use kurs_shared::booking::{BookingStatus, BookingSummary};
 use kurs_shared::marketplace::format_price_minor;
 use kurs_shared::participants::{
@@ -10,15 +10,15 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use leptos_router::hooks::use_navigate;
 
-use crate::auth::{AuthState, use_auth};
+use crate::auth::{AuthState, switch_account_mode, use_auth, user_has_organizer_access};
 use crate::components::footer::Footer;
 use crate::components::navbar::Navbar;
 use crate::data::format::{
     format_date_local_pl, format_datetime_local_pl, participant_display_name,
 };
 use crate::design_system::{
-    Badge, BadgeTone, ButtonSize, ButtonVariant, Card, CardPadding, Container, IconArrowRight,
-    IconCalendar, IconShieldCheck, IconSparkles, IconUsers, LinkButton,
+    Badge, BadgeTone, ButtonSize, ButtonVariant, Card, CardPadding, Container, IconCalendar,
+    IconShieldCheck, IconSparkles, IconSwitchHorizontal, IconUsers, LinkButton,
     button::compose_button_classes,
 };
 
@@ -150,7 +150,7 @@ fn status_badge(status: BookingStatus) -> AnyView {
 }
 
 fn danger_button_classes() -> &'static str {
-    "inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-[var(--radius-control)] bg-danger-600 px-3.5 text-sm font-medium text-white shadow-xs transition-all duration-150 hover:bg-danger-600/90 focus-ring disabled:pointer-events-none disabled:opacity-50 cursor-pointer"
+    "inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-[var(--radius-control)] bg-danger-600 dark:bg-[#dc2626] px-3.5 text-sm font-medium text-white shadow-xs transition-all duration-150 hover:bg-danger-600/90 dark:hover:bg-[#ef4444] focus-ring disabled:pointer-events-none disabled:opacity-50 cursor-pointer"
 }
 
 fn outline_danger_button_classes() -> &'static str {
@@ -195,7 +195,7 @@ fn ProfileHeader(auth: AuthState) -> impl IntoView {
                 let _ = gloo_net::http::Request::post("/api/v1/auth/logout")
                     .send()
                     .await;
-                auth.user.set(None);
+                auth.clear_session();
                 set_logging_out.set(false);
                 navigate.with_value(|nav| nav("/", Default::default()));
             });
@@ -203,7 +203,7 @@ fn ProfileHeader(auth: AuthState) -> impl IntoView {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let _ = (navigate, set_logging_out);
-            auth.user.set(None);
+            auth.clear_session();
         }
     };
 
@@ -257,7 +257,27 @@ fn ProfileHeader(auth: AuthState) -> impl IntoView {
 }
 
 #[component]
-fn OrganizerCta() -> impl IntoView {
+fn OrganizerCta(auth: AuthState, has_organizer: bool) -> impl IntoView {
+    let navigate = StoredValue::new(use_navigate());
+    let (error_msg, set_error_msg) = signal(Option::<String>::None);
+
+    let on_switch = move |_| {
+        set_error_msg.set(None);
+        let target = if auth.is_organizer_mode() {
+            AccountMode::Customer
+        } else {
+            AccountMode::Organizer
+        };
+        switch_account_mode(auth, target, move |result| match result {
+            Ok(()) => {
+                if target == AccountMode::Organizer {
+                    navigate.with_value(|nav| nav("/organizer", Default::default()));
+                }
+            }
+            Err(message) => set_error_msg.set(Some(message)),
+        });
+    };
+
     view! {
         <Card
             padding=CardPadding::None
@@ -266,20 +286,66 @@ fn OrganizerCta() -> impl IntoView {
             <div class="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
                 <div class="flex items-start gap-3">
                     <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-500 text-white">
-                        <IconArrowRight class="h-5 w-5"/>
+                        <IconSwitchHorizontal class="h-5 w-5"/>
                     </div>
                     <div>
-                        <p class="font-display text-base font-semibold text-ink">
-                            "Masz konto organizatora"
-                        </p>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <p class="font-display text-base font-semibold text-ink">
+                                {move || if auth.is_organizer_mode() {
+                                    "Aktywny tryb: Organizator"
+                                } else {
+                                    "Aktywny tryb: Klient"
+                                }}
+                            </p>
+                            <Badge tone=BadgeTone::Brand>
+                                {move || if auth.is_organizer_mode() { "Organizator" } else { "Klient" }}
+                            </Badge>
+                        </div>
                         <p class="mt-1 text-sm leading-relaxed text-ink-secondary">
-                            "Zarządzaj ofertą, terminami i zapisami w panelu organizatora."
+                            {move || if auth.is_organizer_mode() {
+                                "Możesz zarządzać swoimi zajęciami w panelu organizatora albo wrócić do trybu klienta."
+                            } else if has_organizer {
+                                "Przełącz się na tryb organizatora, aby zarządzać ofertą, terminami i zapisami."
+                            } else {
+                                "Przełącz się w tryb organizatora jednym kliknięciem — możesz publikować zajęcia na tym samym koncie."
+                            }}
                         </p>
+                        {move || error_msg.get().map(|message| view! {
+                            <p role="alert" class="mt-2 text-xs font-medium text-danger-600">{message}</p>
+                        })}
                     </div>
                 </div>
-                <LinkButton href="/organizer" variant=ButtonVariant::Primary size=ButtonSize::Md class="shrink-0">
-                    "Panel organizatora"
-                </LinkButton>
+                <div class="flex flex-wrap items-center gap-2 shrink-0">
+                    <Show when=move || auth.is_organizer_mode()>
+                        <LinkButton href="/organizer" variant=ButtonVariant::Primary size=ButtonSize::Md>
+                            "Panel organizatora"
+                        </LinkButton>
+                    </Show>
+                    <button
+                        type="button"
+                        disabled=move || auth.switching_mode.get()
+                        on:click=on_switch
+                        class=move || {
+                            let variant = if auth.is_organizer_mode() {
+                                ButtonVariant::Secondary
+                            } else {
+                                ButtonVariant::Primary
+                            };
+                            compose_button_classes(variant, ButtonSize::Md, false, "shrink-0")
+                        }
+                    >
+                        <IconSwitchHorizontal class="h-4 w-4"/>
+                        {move || {
+                            if auth.switching_mode.get() {
+                                "Przełączanie..."
+                            } else if auth.is_organizer_mode() {
+                                "Przełącz na klienta"
+                            } else {
+                                "Przełącz na organizatora"
+                            }
+                        }}
+                    </button>
+                </div>
             </div>
         </Card>
     }
@@ -562,7 +628,7 @@ fn BookingsSection() -> impl IntoView {
                                 aria-labelledby="cancel-booking-title"
                             >
                                 <div
-                                    class="fixed inset-0 bg-ink/40 backdrop-blur-sm"
+                                    class="fixed inset-0 bg-[#0b0a14]/45 dark:bg-black/70 backdrop-blur-sm"
                                     on:click=move |_| set_pending_cancel.set(None)
                                 ></div>
                                 <div class="relative w-full max-w-sm rounded-[var(--radius-card)] border border-line bg-surface p-6 shadow-card-hover">
@@ -1043,7 +1109,7 @@ fn ParticipantsSection() -> impl IntoView {
                                 aria-labelledby="delete-participant-title"
                             >
                                 <div
-                                    class="fixed inset-0 bg-ink/40 backdrop-blur-sm"
+                                    class="fixed inset-0 bg-[#0b0a14]/45 dark:bg-black/70 backdrop-blur-sm"
                                     on:click=move |_| set_pending_delete.set(None)
                                 ></div>
                                 <div class="relative w-full max-w-sm rounded-[var(--radius-card)] border border-line bg-surface p-6 shadow-card-hover">
@@ -1110,8 +1176,7 @@ fn ProfileDetails(auth: AuthState) -> impl IntoView {
     let is_organizer = move || {
         auth.user
             .get()
-            .map(|user| user.roles.contains(&AccountRole::Organizer))
-            .unwrap_or(false)
+            .is_some_and(|user| user_has_organizer_access(&user))
     };
 
     view! {
@@ -1213,8 +1278,8 @@ pub fn AccountPage() -> impl IntoView {
                         match auth.user.get() {
                             None => view! { <GuestPanel/> }.into_any(),
                             Some(user) => {
-                                let organizer = user.roles.contains(&AccountRole::Organizer);
-                                account_dashboard(auth, organizer).into_any()
+                                let has_organizer = user_has_organizer_access(&user);
+                                account_dashboard(auth, has_organizer).into_any()
                             }
                         }
                     }}
@@ -1225,12 +1290,12 @@ pub fn AccountPage() -> impl IntoView {
     }
 }
 
-fn account_dashboard(auth: AuthState, organizer: bool) -> impl IntoView {
+fn account_dashboard(auth: AuthState, has_organizer: bool) -> impl IntoView {
     view! {
         <div class="space-y-6">
             <ProfileHeader auth=auth/>
 
-            {organizer.then(|| view! { <OrganizerCta/> })}
+            <OrganizerCta auth=auth has_organizer=has_organizer/>
 
             <AnchorNav/>
 

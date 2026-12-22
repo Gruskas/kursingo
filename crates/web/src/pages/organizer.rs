@@ -4,7 +4,7 @@
 //! All data loading happens after hydration; SSR renders a loading state so the
 //! page never performs I/O while rendering on the server.
 
-use kurs_shared::auth::{AccountRole, normalize_and_validate_display_name};
+use kurs_shared::auth::{AccountMode, AccountRole, normalize_and_validate_display_name};
 use kurs_shared::booking::BookingStatus;
 use kurs_shared::marketplace::{
     CategorySummary, DeliveryModeDto, PriceUnitDto, format_age_range_pl, format_price_minor,
@@ -21,7 +21,7 @@ use leptos_meta::Title;
 #[cfg(target_arch = "wasm32")]
 use serde::de::DeserializeOwned;
 
-use crate::auth::use_auth;
+use crate::auth::{AuthState, switch_account_mode, use_auth};
 use crate::components::footer::Footer;
 use crate::components::navbar::Navbar;
 #[cfg(target_arch = "wasm32")]
@@ -29,8 +29,8 @@ use crate::data::api::{post_json, put_json};
 use crate::data::format::{format_date_local_pl, format_datetime_local_pl, format_iso_date_pl};
 use crate::design_system::{
     Badge, BadgeTone, ButtonSize, ButtonVariant, Card, CardPadding, Container, IconCalendar,
-    IconCheckCircle, IconMapPin, IconShieldCheck, IconUsers, IconX, LinkButton,
-    button::compose_button_classes,
+    IconCheckCircle, IconMapPin, IconShieldCheck, IconSwitchHorizontal, IconUsers, IconX,
+    LinkButton, button::compose_button_classes,
 };
 
 #[cfg(target_arch = "wasm32")]
@@ -528,7 +528,7 @@ fn GuestPanel() -> impl IntoView {
                     "Zaloguj się"
                 </LinkButton>
                 <LinkButton href="/rejestracja" variant=ButtonVariant::Secondary size=ButtonSize::Md full_width=true>
-                    "Załóż konto organizatora"
+                    "Załóż darmowe konto"
                 </LinkButton>
             </div>
         </Card>
@@ -536,21 +536,49 @@ fn GuestPanel() -> impl IntoView {
 }
 
 #[component]
-fn ForbiddenPanel() -> impl IntoView {
+fn ActivateOrganizerPanel(auth: AuthState) -> impl IntoView {
+    let (error_msg, set_error_msg) = signal(Option::<String>::None);
+
+    let on_activate = move |_| {
+        set_error_msg.set(None);
+        switch_account_mode(auth, AccountMode::Organizer, move |result| {
+            if let Err(message) = result {
+                set_error_msg.set(Some(message));
+            }
+        });
+    };
+
     view! {
-        <Card padding=CardPadding::Lg class="text-center">
-            <h1 class="font-display text-2xl font-bold tracking-[-0.02em] text-ink">
-                "Brak uprawnień organizatora"
+        <Card padding=CardPadding::Lg class="mx-auto max-w-xl text-center">
+            <div class="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-brand-100 text-brand-600">
+                <IconSwitchHorizontal class="h-6 w-6"/>
+            </div>
+            <h1 class="mt-4 font-display text-2xl font-bold tracking-[-0.02em] text-ink">
+                "Włącz tryb organizatora"
             </h1>
             <p class="mt-2 text-sm leading-relaxed text-ink-secondary">
-                "To konto nie ma dostępu do panelu organizatora. Jeśli chcesz publikować zajęcia, zarejestruj konto organizatora lub skontaktuj się z obsługą."
+                "Na tym samym koncie możesz zarówno rezerwować zajęcia, jak i prowadzić własną ofertę. Przełącz się w tryb organizatora, aby utworzyć swój profil i dodać pierwsze zajęcia."
             </p>
+            {move || error_msg.get().map(|message| view! {
+                <div
+                    role="alert"
+                    class="mt-4 rounded-[var(--radius-control)] border border-danger-600/20 bg-danger-50 px-3.5 py-2.5 text-xs font-medium text-danger-600"
+                >
+                    {message}
+                </div>
+            })}
             <div class="mt-6 flex flex-col gap-2.5">
-                <LinkButton href="/konto" variant=ButtonVariant::Primary size=ButtonSize::Md full_width=true>
-                    "Przejdź do mojego konta"
-                </LinkButton>
-                <LinkButton href="/rejestracja" variant=ButtonVariant::Secondary size=ButtonSize::Md full_width=true>
-                    "Utwórz konto organizatora"
+                <button
+                    type="button"
+                    disabled=move || auth.switching_mode.get()
+                    on:click=on_activate
+                    class=compose_button_classes(ButtonVariant::Primary, ButtonSize::Lg, true, "")
+                >
+                    <IconSwitchHorizontal class="h-4 w-4"/>
+                    {move || if auth.switching_mode.get() { "Włączanie trybu organizatora..." } else { "Przełącz na organizatora" }}
+                </button>
+                <LinkButton href="/konto" variant=ButtonVariant::Secondary size=ButtonSize::Md full_width=true>
+                    "Wróć do mojego konta"
                 </LinkButton>
             </div>
         </Card>
@@ -2458,6 +2486,9 @@ pub fn OrganizerPage() -> impl IntoView {
         if !allowed {
             return;
         }
+        if auth.mode.get_untracked() != AccountMode::Organizer {
+            auth.set_mode(AccountMode::Organizer);
+        }
 
         let _ = reload.get();
         set_load_error.set(None);
@@ -2509,7 +2540,7 @@ pub fn OrganizerPage() -> impl IntoView {
                         >
                             <Show
                                 when=move || auth.user.get().is_some_and(|user| has_organizer_access(&user.roles))
-                                fallback=|| view! { <ForbiddenPanel/> }
+                                fallback=move || view! { <ActivateOrganizerPanel auth=auth/> }
                             >
                                 <div class="space-y-6">
                                     {move || flash.get().map(|(is_error, message)| view! {

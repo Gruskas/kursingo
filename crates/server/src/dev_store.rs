@@ -286,6 +286,40 @@ impl DevStore {
         Ok(())
     }
 
+    pub fn grant_role(
+        &self,
+        user_id: Uuid,
+        role: AccountRole,
+    ) -> Result<AuthUserResponse, AppError> {
+        let mut inner = self
+            .inner
+            .write()
+            .map_err(|_| AppError::Internal(anyhow::anyhow!("dev store lock poisoned")))?;
+
+        let Some(user) = inner.users_by_id.get_mut(&user_id) else {
+            return Err(AppError::Unauthorized(
+                "Sesja wygasła lub jest nieprawidłowa.".to_string(),
+            ));
+        };
+        if !user.is_active {
+            return Err(AppError::Unauthorized(
+                "Sesja wygasła lub jest nieprawidłowa.".to_string(),
+            ));
+        }
+
+        if !user.roles.contains(&role) {
+            user.roles.push(role);
+        }
+
+        Ok(AuthUserResponse {
+            id: user.id.to_string(),
+            email: user.email.clone(),
+            display_name: user.display_name.clone(),
+            preferred_locale: user.preferred_locale.clone(),
+            roles: user.roles.clone(),
+        })
+    }
+
     pub fn list_categories(&self) -> Vec<CategorySummary> {
         DEV_CATEGORIES
             .iter()
@@ -607,6 +641,13 @@ mod tests {
 
         store.revoke_session_hash(&tok_hash).unwrap();
         assert!(store.get_user_by_session_hash(&tok_hash).unwrap().is_none());
+
+        let upgraded = store.grant_role(uid, AccountRole::Organizer).unwrap();
+        assert!(upgraded.roles.contains(&AccountRole::Customer));
+        assert!(upgraded.roles.contains(&AccountRole::Organizer));
+        // Granting the same role again is idempotent.
+        let again = store.grant_role(uid, AccountRole::Organizer).unwrap();
+        assert_eq!(again.roles.len(), 2);
     }
 
     #[test]

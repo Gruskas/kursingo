@@ -1,8 +1,10 @@
 //! Responsive sticky navigation bar with mobile menu drawer.
 
 use leptos::prelude::*;
+use leptos_router::hooks::{use_location, use_navigate};
 
 use crate::auth::use_auth;
+use crate::components::theme_toggle::ThemeToggle;
 use crate::design_system::{
     BrandMark, ButtonSize, ButtonVariant, Container, IconMenu, IconX, LinkButton,
     button::compose_button_classes,
@@ -11,21 +13,28 @@ use crate::design_system::{
 #[component]
 pub fn Navbar() -> impl IntoView {
     let auth = use_auth();
+    let navigate = StoredValue::new(use_navigate());
+    let location = use_location();
     let (menu_open, set_menu_open) = signal(false);
 
     let on_logout = move |_| {
+        let current_path = location.pathname.get_untracked();
         #[cfg(target_arch = "wasm32")]
         {
             leptos::task::spawn_local(async move {
                 let _ = gloo_net::http::Request::post("/api/v1/auth/logout")
                     .send()
                     .await;
-                auth.user.set(None);
+                auth.clear_session();
+                if current_path.starts_with("/organizer") {
+                    navigate.with_value(|nav| nav("/", Default::default()));
+                }
             });
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            auth.user.set(None);
+            let _ = (&navigate, current_path);
+            auth.clear_session();
         }
         set_menu_open.set(false);
     };
@@ -48,6 +57,7 @@ pub fn Navbar() -> impl IntoView {
                 </nav>
 
                 <div class="hidden md:flex items-center gap-2.5">
+                    <ThemeToggle/>
                     <Show
                         when=move || auth.is_logged_in()
                         fallback=|| view! {
@@ -55,7 +65,7 @@ pub fn Navbar() -> impl IntoView {
                                 "Zaloguj się"
                             </LinkButton>
                             <LinkButton href="/rejestracja" variant=ButtonVariant::Primary size=ButtonSize::Sm>
-                                "Dodaj zajęcia"
+                                "Załóż konto"
                             </LinkButton>
                         }
                     >
@@ -75,17 +85,20 @@ pub fn Navbar() -> impl IntoView {
                     </Show>
                 </div>
 
-                <button
-                    type="button"
-                    aria-label=move || if menu_open.get() { "Zamknij menu" } else { "Otwórz menu" }
-                    aria-expanded=move || menu_open.get().to_string()
-                    on:click=move |_| set_menu_open.update(|open| *open = !*open)
-                    class="inline-flex h-10 w-10 items-center justify-center rounded-[var(--radius-control)] border border-line text-ink transition-colors hover:bg-surface-subtle md:hidden focus-ring"
-                >
-                    <Show when=move || menu_open.get() fallback=|| view! { <IconMenu class="h-5 w-5"/> }>
-                        <IconX class="h-5 w-5"/>
-                    </Show>
-                </button>
+                <div class="flex items-center gap-2 md:hidden">
+                    <ThemeToggle class="h-10 w-10"/>
+                    <button
+                        type="button"
+                        aria-label=move || if menu_open.get() { "Zamknij menu" } else { "Otwórz menu" }
+                        aria-expanded=move || menu_open.get().to_string()
+                        on:click=move |_| set_menu_open.update(|open| *open = !*open)
+                        class="inline-flex h-10 w-10 items-center justify-center rounded-[var(--radius-control)] border border-line text-ink transition-colors hover:bg-surface-subtle focus-ring"
+                    >
+                        <Show when=move || menu_open.get() fallback=|| view! { <IconMenu class="h-5 w-5"/> }>
+                            <IconX class="h-5 w-5"/>
+                        </Show>
+                    </button>
+                </div>
             </Container>
 
             <Show when=move || menu_open.get()>
@@ -127,7 +140,7 @@ pub fn Navbar() -> impl IntoView {
                                         "Zaloguj się"
                                     </LinkButton>
                                     <LinkButton href="/rejestracja" variant=ButtonVariant::Primary size=ButtonSize::Md full_width=true>
-                                        "Dodaj zajęcia"
+                                        "Załóż konto"
                                     </LinkButton>
                                 }
                             >

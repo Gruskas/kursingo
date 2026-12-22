@@ -11,6 +11,7 @@ pub mod data;
 pub mod design_system;
 pub mod i18n;
 pub mod pages;
+pub mod theme;
 
 #[cfg(feature = "hydrate")]
 #[wasm_bindgen::prelude::wasm_bindgen]

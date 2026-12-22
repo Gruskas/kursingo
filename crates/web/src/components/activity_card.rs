@@ -34,7 +34,7 @@ pub fn ActivityCard(activity: ActivityCardData) -> impl IntoView {
                 />
 
                 <div class="absolute left-3 top-3 flex items-center gap-1.5">
-                    <Badge tone=BadgeTone::Neutral class="bg-surface/92 backdrop-blur-sm border-white/60 text-ink">
+                    <Badge tone=BadgeTone::Neutral class="bg-surface/92 backdrop-blur-sm border-white/60 dark:border-white/15 text-ink">
                         {activity.category_label}
                     </Badge>
                 </div>

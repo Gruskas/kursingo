@@ -15,7 +15,7 @@ impl ButtonVariant {
     pub const fn classes(self) -> &'static str {
         match self {
             Self::Primary => {
-                "bg-brand-500 text-white shadow-xs hover:bg-brand-600 active:bg-brand-700"
+                "bg-brand-500 text-white shadow-xs hover:bg-brand-600 dark:hover:bg-[#896dff] active:bg-brand-700 dark:active:bg-[#6645f5]"
             }
             Self::Secondary => {
                 "bg-surface text-ink border border-line-strong shadow-xs hover:bg-surface-subtle hover:border-brand-300 active:bg-surface-muted"

@@ -9,9 +9,9 @@ use axum::{
 };
 use chrono::{Duration, Utc};
 use kurs_shared::auth::{
-    AccountRole, AuthUserResponse, LoginRequest, RegisterRequest, RegisterRole,
-    SessionStatusResponse, normalize_and_validate_display_name, normalize_and_validate_email,
-    validate_password,
+    AccountMode, AccountRole, AuthUserResponse, LoginRequest, RegisterRequest,
+    SessionStatusResponse, SwitchModeRequest, normalize_and_validate_display_name,
+    normalize_and_validate_email, validate_password,
 };
 use serde::Deserialize;
 use uuid::Uuid;
@@ -50,12 +50,25 @@ fn extract_user_agent(headers: &HeaderMap) -> Option<String> {
         .map(|s| s.chars().take(MAX_USER_AGENT_LEN).collect())
 }
 
-/// Creates the organizer profile alongside the account, allocating a unique public slug.
-async fn insert_organizer_profile(
+/// Ensures the organizer profile exists for a user switching into organizer mode,
+/// allocating a unique public slug if it has not been created yet.
+async fn ensure_organizer_profile(
     conn: &mut sqlx::PgConnection,
     user_id: Uuid,
     display_name: &str,
 ) -> Result<(), AppError> {
+    let exists = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM organizer_profiles WHERE user_id = $1)",
+    )
+    .bind(user_id)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    if exists {
+        return Ok(());
+    }
+
     let base = base_slug(display_name);
     for attempt in 0..MAX_SLUG_ATTEMPTS {
         let candidate = slug_candidate(&base, attempt);
@@ -63,7 +76,7 @@ async fn insert_organizer_profile(
             "INSERT INTO organizer_profiles
                 (user_id, slug, display_name, city, country_code, default_currency, verified_at)
              VALUES ($1, $2, $3, NULL, 'PL', 'PLN', NULL)
-             ON CONFLICT (slug) DO NOTHING",
+             ON CONFLICT DO NOTHING",
         )
         .bind(user_id)
         .bind(&candidate)
@@ -73,6 +86,19 @@ async fn insert_organizer_profile(
         .map_err(|err| AppError::Internal(err.into()))?;
 
         if inserted.rows_affected() > 0 {
+            return Ok(());
+        }
+
+        // Check whether a concurrent request already created the profile for this user.
+        let now_exists = sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM organizer_profiles WHERE user_id = $1)",
+        )
+        .bind(user_id)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+        if now_exists {
             return Ok(());
         }
     }
@@ -107,7 +133,7 @@ async fn perform_register(
     let (raw_token, token_hash) = generate_session_token()?;
     let expires_at = Utc::now() + Duration::seconds(SESSION_TTL_SECONDS);
     let user_agent = extract_user_agent(headers);
-    let role = payload.account_kind.as_account_role();
+    let role = AccountRole::Customer;
     let preferred_locale = state.config.default_locale.clone();
 
     let user = if let Some(pool) = state.db.as_ref() {
@@ -155,10 +181,6 @@ async fn perform_register(
         .execute(&mut *tx)
         .await
         .map_err(|err| AppError::Internal(err.into()))?;
-
-        if role == AccountRole::Organizer {
-            insert_organizer_profile(&mut tx, user_id, &display_name).await?;
-        }
 
         sqlx::query(
             "INSERT INTO user_sessions (user_id, token_hash, user_agent, expires_at)
@@ -348,6 +370,52 @@ pub async fn session_status(
     Ok(Json(SessionStatusResponse { user }))
 }
 
+/// `POST /api/v1/auth/mode` — switches between client and organizer perspective,
+/// granting the requested role and creating an organizer profile on first use.
+pub async fn switch_mode(
+    AuthenticatedUser(user): AuthenticatedUser,
+    State(state): State<AppState>,
+    Json(payload): Json<SwitchModeRequest>,
+) -> Result<Json<AuthUserResponse>, AppError> {
+    let user_id = Uuid::parse_str(&user.id).map_err(|err| AppError::Internal(err.into()))?;
+    let target_role = payload.mode.as_account_role();
+
+    let updated_user = if let Some(pool) = state.db.as_ref() {
+        let mut tx = pool
+            .begin()
+            .await
+            .map_err(|err| AppError::Internal(err.into()))?;
+
+        sqlx::query(
+            "INSERT INTO user_roles (user_id, role)
+             VALUES ($1, $2)
+             ON CONFLICT (user_id, role) DO NOTHING",
+        )
+        .bind(user_id)
+        .bind(target_role.as_str())
+        .execute(&mut *tx)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+        if payload.mode == AccountMode::Organizer {
+            ensure_organizer_profile(&mut tx, user_id, &user.display_name).await?;
+        }
+
+        tx.commit()
+            .await
+            .map_err(|err| AppError::Internal(err.into()))?;
+
+        let roles = fetch_user_roles(pool, user_id).await?;
+        AuthUserResponse { roles, ..user }
+    } else if let Some(dev_store) = state.dev_store.as_ref() {
+        dev_store.grant_role(user_id, target_role)?
+    } else {
+        return Err(require_db(&state).unwrap_err());
+    };
+
+    Ok(Json(updated_user))
+}
+
 #[derive(Debug, Deserialize)]
 pub struct LoginForm {
     pub email: String,
@@ -359,8 +427,6 @@ pub struct RegisterForm {
     pub display_name: String,
     pub email: String,
     pub password: String,
-    #[serde(default)]
-    pub account_kind: Option<String>,
 }
 
 fn error_message_for_redirect(err: &AppError) -> &'static str {
@@ -397,15 +463,10 @@ pub async fn register_form(
     headers: HeaderMap,
     Form(form): Form<RegisterForm>,
 ) -> Response {
-    let account_kind = match form.account_kind.as_deref() {
-        Some("organizer") => RegisterRole::Organizer,
-        _ => RegisterRole::Customer,
-    };
     let payload = RegisterRequest {
         email: form.email,
         password: form.password,
         display_name: form.display_name,
-        account_kind,
     };
     match perform_register(&state, &headers, payload).await {
         Ok((_user, cookie)) => ([(header::SET_COOKIE, cookie)], Redirect::to("/")).into_response(),
