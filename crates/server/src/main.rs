@@ -1,5 +1,7 @@
 //! Axum server entry point for the Kursingo activity marketplace.
 
+#![recursion_limit = "512"]
+
 mod auth;
 mod config;
 mod db;
@@ -14,6 +16,7 @@ use std::sync::Arc;
 use anyhow::Context;
 use axum::{
     Router,
+    extract::DefaultBodyLimit,
     routing::{delete, get, post, put},
 };
 use http::{HeaderValue, header};
@@ -29,10 +32,13 @@ use crate::config::{AppConfig, AppEnv};
 use crate::dev_store::DevStore;
 use crate::routes::account as account_routes;
 use crate::routes::auth as auth_routes;
+use crate::routes::avatar as avatar_routes;
 use crate::routes::bookings as booking_routes;
+use crate::routes::chat as chat_routes;
 use crate::routes::health::{health_check, readiness_check};
 use crate::routes::marketplace as marketplace_routes;
 use crate::routes::organizer as organizer_routes;
+use crate::routes::uploads as upload_routes;
 use crate::state::AppState;
 
 #[tokio::main]
@@ -214,6 +220,40 @@ fn build_router(state: AppState) -> Router {
             post(booking_routes::cancel_booking),
         )
         .route(
+            "/api/v1/chat/threads",
+            get(chat_routes::list_threads),
+        )
+        .route(
+            "/api/v1/chat/unread",
+            get(chat_routes::unread_count),
+        )
+        .route(
+            "/api/v1/chat/threads/{id}",
+            get(chat_routes::get_thread),
+        )
+        .route(
+            "/api/v1/chat/threads/{id}/messages",
+            get(chat_routes::list_messages).post(chat_routes::send_message),
+        )
+        .route(
+            "/api/v1/chat/threads/{id}/read",
+            post(chat_routes::mark_read),
+        )
+        .route(
+            "/api/v1/chat/activities/{slug}/thread",
+            post(chat_routes::ensure_activity_thread),
+        )
+        .route(
+            "/api/v1/chat/activities/{slug}/direct",
+            post(chat_routes::start_direct_thread),
+        )
+        .route(
+            "/api/v1/account/avatar",
+            post(avatar_routes::upload_avatar)
+                .delete(avatar_routes::delete_avatar)
+                .layer(DefaultBodyLimit::max(upload_routes::MAX_UPLOAD_BYTES + 1024)),
+        )
+        .route(
             "/api/v1/participants",
             get(account_routes::list_participants).post(account_routes::create_participant),
         )
@@ -252,6 +292,16 @@ fn build_router(state: AppState) -> Router {
         .route(
             "/api/v1/organizer/sessions/{session_id}",
             delete(organizer_routes::delete_session),
+        )
+        .route(
+            "/api/v1/organizer/uploads",
+            post(upload_routes::upload_activity_image).layer(DefaultBodyLimit::max(
+                upload_routes::MAX_UPLOAD_BYTES + 1024,
+            )),
+        )
+        .route(
+            "/uploads/{filename}",
+            get(upload_routes::serve_uploaded_image),
         )
         .leptos_routes(&state, routes, {
             let leptos_options = leptos_options.clone();

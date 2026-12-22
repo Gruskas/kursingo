@@ -1,4 +1,5 @@
 pub mod activity_card;
+pub mod chat_badge;
 pub mod footer;
 pub mod hero;
 pub mod live_activity_card;

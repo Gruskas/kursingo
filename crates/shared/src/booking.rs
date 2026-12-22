@@ -60,6 +60,11 @@ pub struct BookingSummary {
     pub group_name: String,
     pub participant_id: String,
     pub participant_name: String,
+    /// Activity general chat the account owner was enrolled in by this booking.
+    pub chat_thread_id: Option<String>,
+    /// Specific group chat the account owner was enrolled in by this booking.
+    #[serde(default)]
+    pub group_chat_thread_id: Option<String>,
     pub session_starts_at: String,
     pub session_ends_at: String,
     pub status: BookingStatus,

@@ -70,8 +70,8 @@ pub fn SectionHeading(
     #[prop(optional)] align: HeadingAlign,
 ) -> impl IntoView {
     let wrapper_class = match align {
-        HeadingAlign::Left => "max-w-2xl",
-        HeadingAlign::Center => "mx-auto max-w-2xl text-center",
+        HeadingAlign::Left => "max-w-3xl",
+        HeadingAlign::Center => "mx-auto max-w-3xl text-center",
     };
 
     view! {

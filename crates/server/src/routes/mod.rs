@@ -1,6 +1,9 @@
 pub mod account;
 pub mod auth;
+pub mod avatar;
 pub mod bookings;
+pub mod chat;
 pub mod health;
 pub mod marketplace;
 pub mod organizer;
+pub mod uploads;

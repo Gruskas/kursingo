@@ -11,10 +11,12 @@ pub use badge::{Badge, BadgeTone};
 pub use button::{Button, ButtonSize, ButtonVariant, LinkButton};
 pub use card::{Card, CardPadding};
 pub use icons::{
-    BrandMark, IconActivity, IconArrowRight, IconCalendar, IconCheck, IconCheckCircle,
-    IconChevronDown, IconClock, IconCode, IconDumbbell, IconGlobe, IconGrid, IconHeart, IconLayers,
-    IconMapPin, IconMenu, IconMoon, IconMusic, IconPalette, IconSearch, IconShieldCheck, IconSmile,
-    IconSparkles, IconStar, IconSun, IconSwitchHorizontal, IconUsers, IconUtensils, IconX,
+    BrandMark, IconActivity, IconArrowLeft, IconArrowRight, IconCalendar, IconCheck,
+    IconCheckCircle, IconChevronDown, IconClock, IconCode, IconDumbbell, IconGlobe, IconGrid,
+    IconHeart, IconLayers, IconMapPin, IconMenu, IconMessage, IconMoon, IconMusic, IconPalette,
+    IconSearch, IconSend, IconShieldCheck, IconSmile,
+    IconSparkles, IconStar, IconSun, IconSwitchHorizontal, IconTrash, IconUpload, IconUsers,
+    IconUtensils, IconX,
 };
 pub use input::{SelectField, SelectOption, TextField};
 pub use layout::{Container, HeadingAlign, Section, SectionHeading, SectionSurface};

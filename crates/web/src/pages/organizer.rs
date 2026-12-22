@@ -29,8 +29,8 @@ use crate::data::api::{post_json, put_json};
 use crate::data::format::{format_date_local_pl, format_datetime_local_pl, format_iso_date_pl};
 use crate::design_system::{
     Badge, BadgeTone, ButtonSize, ButtonVariant, Card, CardPadding, Container, IconCalendar,
-    IconCheckCircle, IconMapPin, IconShieldCheck, IconSwitchHorizontal, IconUsers, IconX,
-    LinkButton, button::compose_button_classes,
+    IconCheckCircle, IconMapPin, IconMessage, IconShieldCheck, IconSwitchHorizontal, IconTrash,
+    IconUpload, IconUsers, IconX, LinkButton, button::compose_button_classes,
 };
 
 #[cfg(target_arch = "wasm32")]
@@ -47,6 +47,72 @@ extern "C" {
 
     #[wasm_bindgen(js_namespace = window, js_name = confirm)]
     fn window_confirm(message: &str) -> bool;
+}
+
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen::prelude::wasm_bindgen(inline_js = r#"
+export async function uploadImageFromEvent(event) {
+    const dt = event && event.dataTransfer;
+    const target = event && event.target;
+    const files = (dt && dt.files && dt.files.length)
+        ? dt.files
+        : (target && target.files && target.files.length ? target.files : null);
+    if (!files || !files.length) return '';
+    const file = files[0];
+    if (target && 'value' in target) {
+        try { target.value = ''; } catch (_) {}
+    }
+    const allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+    if (file.type && !allowed.includes(file.type)) {
+        throw new Error('Obsługiwane są tylko pliki graficzne JPG, PNG, WebP lub GIF.');
+    }
+    if (file.size > 5 * 1024 * 1024) {
+        throw new Error('Zdjęcie jest za duże. Maksymalny rozmiar pliku to 5 MB.');
+    }
+    const response = await fetch('/api/v1/organizer/uploads', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': file.type || 'application/octet-stream' },
+        body: file
+    });
+    const text = await response.text();
+    let data = null;
+    try { data = JSON.parse(text); } catch (_) {}
+    if (!response.ok) {
+        throw new Error((data && data.message) || 'Nie udało się przesłać zdjęcia. Spróbuj ponownie.');
+    }
+    if (!data || typeof data.url !== 'string' || !data.url) {
+        throw new Error('Serwer nie zwrócił adresu przesłanego zdjęcia.');
+    }
+    return data.url;
+}
+"#)]
+extern "C" {
+    #[wasm_bindgen(js_name = uploadImageFromEvent)]
+    fn js_upload_image_from_event(event: &wasm_bindgen::JsValue) -> js_sys::Promise;
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn upload_cover_from_js_event(event: wasm_bindgen::JsValue) -> Result<Option<String>, String> {
+    let promise = js_upload_image_from_event(&event);
+    match wasm_bindgen_futures::JsFuture::from(promise).await {
+        Ok(val) => {
+            let url = val.as_string().unwrap_or_default();
+            if url.is_empty() {
+                Ok(None)
+            } else {
+                Ok(Some(url))
+            }
+        }
+        Err(err) => {
+            let message = js_sys::Reflect::get(&err, &wasm_bindgen::JsValue::from_str("message"))
+                .ok()
+                .and_then(|v| v.as_string())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "Nie udało się przesłać zdjęcia. Spróbuj ponownie.".to_string());
+            Err(message)
+        }
+    }
 }
 
 const INPUT_CLASS: &str = "h-11 w-full rounded-[var(--radius-control)] border border-line-strong bg-surface px-3.5 text-sm text-ink placeholder:text-ink-muted shadow-xs transition-colors duration-150 hover:border-brand-300 focus:border-brand-500 focus-ring";
@@ -78,6 +144,14 @@ impl LoadIssue {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct InitialGroupDraft {
+    key: u32,
+    name: String,
+    capacity: String,
+    schedule_label: String,
+}
+
 #[derive(Clone, Debug)]
 struct ActivityForm {
     id: Option<String>,
@@ -96,6 +170,7 @@ struct ActivityForm {
     address_line: String,
     cover_image_url: String,
     status: String,
+    initial_groups: Vec<InitialGroupDraft>,
 }
 
 impl ActivityForm {
@@ -120,6 +195,12 @@ impl ActivityForm {
             address_line: String::new(),
             cover_image_url: String::new(),
             status: ActivityStatusDto::Draft.as_str().to_string(),
+            initial_groups: vec![InitialGroupDraft {
+                key: 1,
+                name: "Grupa 1".to_string(),
+                capacity: "12".to_string(),
+                schedule_label: String::new(),
+            }],
         }
     }
 
@@ -147,6 +228,7 @@ impl ActivityForm {
             address_line: activity.address_line.clone().unwrap_or_default(),
             cover_image_url: activity.cover_image_url.clone().unwrap_or_default(),
             status: activity.status.as_str().to_string(),
+            initial_groups: Vec::new(),
         }
     }
 
@@ -158,6 +240,29 @@ impl ActivityForm {
             DeliveryModeDto::parse(&self.delivery_mode).unwrap_or(DeliveryModeDto::InPerson);
         let price_unit = PriceUnitDto::parse(&self.price_unit).unwrap_or(PriceUnitDto::Session);
         let status = ActivityStatusDto::parse(&self.status).unwrap_or_default();
+
+        let mut initial_groups = Vec::new();
+        if self.id.is_none() {
+            for (idx, draft) in self.initial_groups.into_iter().enumerate() {
+                let name = draft.name.trim().to_string();
+                let schedule_label = trimmed_option(&draft.schedule_label);
+                if name.is_empty() {
+                    return Err(format!("Podaj nazwę grupy #{}.", idx + 1));
+                }
+                let capacity = parse_optional_positive_i32(&draft.capacity)?
+                    .ok_or_else(|| format!("Podaj liczbę miejsc dla grupy „{name}”."))?;
+                let group = GroupUpsertRequest {
+                    name,
+                    schedule_label,
+                    capacity,
+                    starts_on: None,
+                    ends_on: None,
+                    is_active: true,
+                };
+                group.validate().map_err(|msg| msg.to_string())?;
+                initial_groups.push(group);
+            }
+        }
 
         let request = ActivityUpsertRequest {
             slug: trimmed_option(&self.slug),
@@ -175,6 +280,7 @@ impl ActivityForm {
             address_line: trimmed_option(&self.address_line),
             cover_image_url: trimmed_option(&self.cover_image_url),
             status,
+            initial_groups,
         };
 
         request
@@ -318,6 +424,7 @@ fn activity_request_from_summary(
         address_line: activity.address_line.clone(),
         cover_image_url: activity.cover_image_url.clone(),
         status,
+        initial_groups: Vec::new(),
     };
     request
         .clone()
@@ -554,10 +661,10 @@ fn ActivateOrganizerPanel(auth: AuthState) -> impl IntoView {
                 <IconSwitchHorizontal class="h-6 w-6"/>
             </div>
             <h1 class="mt-4 font-display text-2xl font-bold tracking-[-0.02em] text-ink">
-                "Włącz tryb organizatora"
+                "Utwórz konto organizatora"
             </h1>
             <p class="mt-2 text-sm leading-relaxed text-ink-secondary">
-                "Na tym samym koncie możesz zarówno rezerwować zajęcia, jak i prowadzić własną ofertę. Przełącz się w tryb organizatora, aby utworzyć swój profil i dodać pierwsze zajęcia."
+                "Domyślnie każde nowe konto jest kontem klienta. Utwórz konto organizatora, aby dodawać własne zajęcia, zarządzać grupami i przyjmować zapisy."
             </p>
             {move || error_msg.get().map(|message| view! {
                 <div
@@ -575,7 +682,7 @@ fn ActivateOrganizerPanel(auth: AuthState) -> impl IntoView {
                     class=compose_button_classes(ButtonVariant::Primary, ButtonSize::Lg, true, "")
                 >
                     <IconSwitchHorizontal class="h-4 w-4"/>
-                    {move || if auth.switching_mode.get() { "Włączanie trybu organizatora..." } else { "Przełącz na organizatora" }}
+                    {move || if auth.switching_mode.get() { "Tworzenie konta organizatora..." } else { "Utwórz konto organizatora" }}
                 </button>
                 <LinkButton href="/konto" variant=ButtonVariant::Secondary size=ButtonSize::Md full_width=true>
                     "Wróć do mojego konta"
@@ -848,12 +955,60 @@ fn ActivityEditor(
     };
     let (form, set_form) = signal(draft);
     let (saving, set_saving) = signal(false);
+    #[allow(unused_variables)]
+    let (uploading_cover, set_uploading_cover) = signal(false);
+    let (dragging_cover, set_dragging_cover) = signal(false);
+    let (upload_error, set_upload_error) = signal(Option::<String>::None);
     let (error_msg, set_error_msg) = signal(Option::<String>::None);
+
+    let trigger_cover_upload = move |#[allow(unused_variables)] event: leptos::ev::Event| {
+        if uploading_cover.get_untracked() {
+            return;
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            use wasm_bindgen::JsCast;
+            let js_event: wasm_bindgen::JsValue = event.unchecked_into();
+            set_upload_error.set(None);
+            set_uploading_cover.set(true);
+            leptos::task::spawn_local(async move {
+                match upload_cover_from_js_event(js_event).await {
+                    Ok(Some(url)) => set_form.update(|f| f.cover_image_url = url),
+                    Ok(None) => {}
+                    Err(message) => set_upload_error.set(Some(message)),
+                }
+                set_uploading_cover.set(false);
+            });
+        }
+    };
+
+    let on_cover_drop = move |event: leptos::ev::DragEvent| {
+        event.prevent_default();
+        set_dragging_cover.set(false);
+        if uploading_cover.get_untracked() {
+            return;
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            use wasm_bindgen::JsCast;
+            let js_event: wasm_bindgen::JsValue = event.unchecked_into();
+            set_upload_error.set(None);
+            set_uploading_cover.set(true);
+            leptos::task::spawn_local(async move {
+                match upload_cover_from_js_event(js_event).await {
+                    Ok(Some(url)) => set_form.update(|f| f.cover_image_url = url),
+                    Ok(None) => {}
+                    Err(message) => set_upload_error.set(Some(message)),
+                }
+                set_uploading_cover.set(false);
+            });
+        }
+    };
 
     let submit_editing_id = editing_id.clone();
     let on_submit = move |event: leptos::ev::SubmitEvent| {
         event.prevent_default();
-        if saving.get_untracked() {
+        if saving.get_untracked() || uploading_cover.get_untracked() {
             return;
         }
 
@@ -902,7 +1057,18 @@ fn ActivityEditor(
         format!("{length}/280")
     };
 
+    // Opening "Edytuj" happens above the activity list, so on a scrolled page the
+    // editor would mount off-screen and look like nothing happened. Bring it into view.
+    let editor_ref = NodeRef::<leptos::html::Div>::new();
+    #[cfg(target_arch = "wasm32")]
+    Effect::new(move |_| {
+        if let Some(element) = editor_ref.get() {
+            element.scroll_into_view();
+        }
+    });
+
     view! {
+        <div node_ref=editor_ref class="scroll-mt-20">
         <Card padding=CardPadding::Lg class="border-brand-200">
             <div class="flex items-start justify-between gap-4">
                 <div>
@@ -986,24 +1152,6 @@ fn ActivityEditor(
                             placeholder="Program zajęć, dla kogo są przeznaczone, co zabrać ze sobą."
                             class=TEXTAREA_CLASS
                         ></textarea>
-                    </div>
-
-                    <div class="flex flex-col gap-1.5">
-                        <label for="activity-slug" class=LABEL_CLASS>"Adres (slug)"</label>
-                        <input
-                            id="activity-slug"
-                            type="text"
-                            prop:value=move || form.get().slug
-                            on:input=move |event| {
-                                let value = event_target_value(&event);
-                                set_form.update(|form| form.slug = value);
-                            }
-                            placeholder="np. ceramika-dla-dzieci"
-                            class=INPUT_CLASS
-                        />
-                        <span class="text-[11px] text-ink-muted">
-                            "Puste pole oznacza automatyczne wygenerowanie adresu."
-                        </span>
                     </div>
 
                     <div class="flex flex-col gap-1.5">
@@ -1125,20 +1273,6 @@ fn ActivityEditor(
                         />
                     </div>
 
-                    <div class="flex flex-col gap-1.5">
-                        <label for="activity-district" class=LABEL_CLASS>"Dzielnica"</label>
-                        <input
-                            id="activity-district"
-                            type="text"
-                            prop:value=move || form.get().district
-                            on:input=move |event| {
-                                let value = event_target_value(&event);
-                                set_form.update(|form| form.district = value);
-                            }
-                            class=INPUT_CLASS
-                        />
-                    </div>
-
                     <div class="flex flex-col gap-1.5 sm:col-span-2">
                         <label for="activity-address" class=LABEL_CLASS>"Adres"</label>
                         <input
@@ -1155,18 +1289,127 @@ fn ActivityEditor(
                     </div>
 
                     <div class="flex flex-col gap-1.5 sm:col-span-2">
-                        <label for="activity-cover" class=LABEL_CLASS>"Zdjęcie główne (URL)"</label>
+                        <span class=LABEL_CLASS>"Zdjęcie główne"</span>
                         <input
-                            id="activity-cover"
-                            type="url"
-                            prop:value=move || form.get().cover_image_url
-                            on:input=move |event| {
-                                let value = event_target_value(&event);
-                                set_form.update(|form| form.cover_image_url = value);
-                            }
-                            placeholder="https://"
-                            class=INPUT_CLASS
+                            id="activity-cover-file"
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp,image/gif"
+                            disabled=move || uploading_cover.get()
+                            on:change=trigger_cover_upload
+                            class="sr-only"
                         />
+
+                        {move || {
+                            let cover_url = form.get().cover_image_url;
+                            let is_uploading = uploading_cover.get();
+                            let is_dragging = dragging_cover.get();
+
+                            if !cover_url.is_empty() {
+                                view! {
+                                    <div
+                                        on:dragover=move |ev: leptos::ev::DragEvent| {
+                                            ev.prevent_default();
+                                            set_dragging_cover.set(true);
+                                        }
+                                        on:dragleave=move |_| set_dragging_cover.set(false)
+                                        on:drop=on_cover_drop
+                                        class=move || {
+                                            let ring = if is_dragging {
+                                                "border-brand-500 ring-2 ring-brand-500/25"
+                                            } else {
+                                                "border-line-strong"
+                                            };
+                                            format!("overflow-hidden rounded-[var(--radius-card)] border bg-surface-subtle transition-colors {ring}")
+                                        }
+                                    >
+                                        <div class="relative aspect-[16/9] max-h-56 w-full overflow-hidden bg-surface-muted">
+                                            <img
+                                                src=cover_url
+                                                alt="Podgląd zdjęcia głównego zajęć"
+                                                class="h-full w-full object-cover"
+                                            />
+                                            <Show when=move || uploading_cover.get()>
+                                                <div class="absolute inset-0 flex items-center justify-center bg-black/45 backdrop-blur-[2px]">
+                                                    <span class="rounded-full bg-surface px-3.5 py-1.5 text-xs font-semibold text-ink shadow-card">
+                                                        "Przesyłanie zdjęcia..."
+                                                    </span>
+                                                </div>
+                                            </Show>
+                                        </div>
+                                        <div class="flex flex-wrap items-center justify-between gap-2 border-t border-line bg-surface px-3.5 py-2.5">
+                                            <span class="text-xs text-ink-muted">
+                                                "Przeciągnij nowe zdjęcie lub użyj przycisku obok"
+                                            </span>
+                                            <div class="flex items-center gap-2">
+                                                <label
+                                                    for="activity-cover-file"
+                                                    class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[var(--radius-control)] border border-line-strong bg-surface px-3 text-xs font-medium text-ink transition-colors hover:border-brand-300 hover:bg-surface-subtle focus-ring"
+                                                >
+                                                    <IconUpload class="h-3.5 w-3.5 text-brand-500"/>
+                                                    <span>"Zmień zdjęcie"</span>
+                                                </label>
+                                                <button
+                                                    type="button"
+                                                    disabled=is_uploading
+                                                    on:click=move |_| {
+                                                        set_upload_error.set(None);
+                                                        set_form.update(|f| f.cover_image_url.clear());
+                                                    }
+                                                    class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[var(--radius-control)] border border-danger-600/25 bg-danger-50 px-3 text-xs font-medium text-danger-600 transition-colors hover:bg-danger-600 hover:text-white disabled:opacity-50 focus-ring"
+                                                >
+                                                    <IconTrash class="h-3.5 w-3.5"/>
+                                                    <span>"Usuń"</span>
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                }.into_any()
+                            } else {
+                                view! {
+                                    <label
+                                        for="activity-cover-file"
+                                        on:dragover=move |ev: leptos::ev::DragEvent| {
+                                            ev.prevent_default();
+                                            set_dragging_cover.set(true);
+                                        }
+                                        on:dragleave=move |_| set_dragging_cover.set(false)
+                                        on:drop=on_cover_drop
+                                        class=move || {
+                                            let state_cls = if is_dragging {
+                                                "border-brand-500 bg-brand-50/70 dark:bg-brand-500/15"
+                                            } else {
+                                                "border-line-strong bg-surface-subtle/50 hover:border-brand-400 hover:bg-brand-50/40 dark:hover:bg-brand-500/10"
+                                            };
+                                            format!(
+                                                "flex flex-col items-center justify-center gap-2 rounded-[var(--radius-card)] border-2 border-dashed px-5 py-7 text-center transition-colors cursor-pointer {state_cls}"
+                                            )
+                                        }
+                                    >
+                                        <span class="inline-flex h-11 w-11 items-center justify-center rounded-full bg-brand-100 text-brand-600 dark:bg-brand-500/20 dark:text-brand-400">
+                                            <IconUpload class="h-5 w-5"/>
+                                        </span>
+                                        <div class="space-y-0.5">
+                                            <p class="text-sm font-medium text-ink">
+                                                {if is_uploading {
+                                                    "Przesyłanie zdjęcia..."
+                                                } else {
+                                                    "Kliknij, aby wybrać zdjęcie z dysku lub upuść plik tutaj"
+                                                }}
+                                            </p>
+                                            <p class="text-xs text-ink-muted">
+                                                "JPG, PNG, WebP lub GIF · maksymalnie 5 MB"
+                                            </p>
+                                        </div>
+                                    </label>
+                                }.into_any()
+                            }
+                        }}
+
+                        <Show when=move || upload_error.get().is_some()>
+                            <p role="alert" class="text-xs font-medium text-danger-600">
+                                {move || upload_error.get().unwrap_or_default()}
+                            </p>
+                        </Show>
                     </div>
 
                     <div class="flex flex-col gap-1.5">
@@ -1187,6 +1430,165 @@ fn ActivityEditor(
                     </div>
                 </div>
 
+                {let is_creating = editing_id.is_none();
+                is_creating.then(|| {
+                    let (next_group_key, set_next_group_key) = signal(2u32);
+                    view! {
+                        <div class="space-y-3 rounded-[var(--radius-card)] border border-brand-200/80 bg-brand-50/40 p-4 sm:p-5">
+                            <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                                <div>
+                                    <h3 class="font-display text-base font-semibold text-ink">
+                                        "Grupy zajęciowe i czaty"
+                                    </h3>
+                                    <p class="mt-1 text-xs leading-relaxed text-ink-secondary">
+                                        "Zajęcia automatycznie otrzymają 1 czat ogólny oraz osobny czat dla każdej utworzonej poniżej grupy. Kolejne grupy możesz też dodać później."
+                                    </p>
+                                </div>
+                                <button
+                                    type="button"
+                                    on:click=move |_| {
+                                        let key = next_group_key.get_untracked();
+                                        set_next_group_key.set(key + 1);
+                                        set_form.update(|f| {
+                                            let num = f.initial_groups.len() + 1;
+                                            f.initial_groups.push(InitialGroupDraft {
+                                                key,
+                                                name: format!("Grupa {num}"),
+                                                capacity: "12".to_string(),
+                                                schedule_label: String::new(),
+                                            });
+                                        });
+                                    }
+                                    class=compose_button_classes(ButtonVariant::Secondary, ButtonSize::Sm, false, "shrink-0")
+                                >
+                                    "+ Dodaj kolejną grupę"
+                                </button>
+                            </div>
+
+                            <Show
+                                when=move || !form.get().initial_groups.is_empty()
+                                fallback=|| view! {
+                                    <p class="rounded-[var(--radius-control)] border border-dashed border-line-strong bg-surface px-3.5 py-3 text-xs text-ink-secondary">
+                                        "Brak grup początkowych — zostanie utworzony sam czat ogólny. Możesz dodać grupy teraz lub później w szczegółach zajęć."
+                                    </p>
+                                }
+                            >
+                                <div class="space-y-2.5">
+                                    <For
+                                        each=move || form.get().initial_groups
+                                        key=|group| group.key
+                                        children=move |group| {
+                                            let key = group.key;
+                                            view! {
+                                                <div class="grid gap-3 rounded-[var(--radius-control)] border border-line bg-surface p-3 sm:grid-cols-[1.2fr_0.55fr_1.15fr_auto] sm:items-end">
+                                                    <div class="flex flex-col gap-1">
+                                                        <label for=format!("init-group-name-{key}") class=LABEL_CLASS>
+                                                            "Nazwa grupy"
+                                                        </label>
+                                                        <input
+                                                            id=format!("init-group-name-{key}")
+                                                            type="text"
+                                                            maxlength="120"
+                                                            placeholder="np. Grupa początkująca"
+                                                            prop:value=move || {
+                                                                form.get()
+                                                                    .initial_groups
+                                                                    .iter()
+                                                                    .find(|g| g.key == key)
+                                                                    .map(|g| g.name.clone())
+                                                                    .unwrap_or_default()
+                                                            }
+                                                            on:input=move |event| {
+                                                                let value = event_target_value(&event);
+                                                                set_form.update(|f| {
+                                                                    if let Some(g) = f.initial_groups.iter_mut().find(|g| g.key == key) {
+                                                                        g.name = value;
+                                                                    }
+                                                                });
+                                                            }
+                                                            class=INPUT_CLASS
+                                                        />
+                                                    </div>
+                                                    <div class="flex flex-col gap-1">
+                                                        <label for=format!("init-group-cap-{key}") class=LABEL_CLASS>
+                                                            "Limit miejsc"
+                                                        </label>
+                                                        <input
+                                                            id=format!("init-group-cap-{key}")
+                                                            type="number"
+                                                            min="1"
+                                                            max="10000"
+                                                            placeholder="12"
+                                                            prop:value=move || {
+                                                                form.get()
+                                                                    .initial_groups
+                                                                    .iter()
+                                                                    .find(|g| g.key == key)
+                                                                    .map(|g| g.capacity.clone())
+                                                                    .unwrap_or_default()
+                                                            }
+                                                            on:input=move |event| {
+                                                                let value = event_target_value(&event);
+                                                                set_form.update(|f| {
+                                                                    if let Some(g) = f.initial_groups.iter_mut().find(|g| g.key == key) {
+                                                                        g.capacity = value;
+                                                                    }
+                                                                });
+                                                            }
+                                                            class=INPUT_CLASS
+                                                        />
+                                                    </div>
+                                                    <div class="flex flex-col gap-1">
+                                                        <label for=format!("init-group-sched-{key}") class=LABEL_CLASS>
+                                                            "Harmonogram (opcjonalnie)"
+                                                        </label>
+                                                        <input
+                                                            id=format!("init-group-sched-{key}")
+                                                            type="text"
+                                                            maxlength="120"
+                                                            placeholder="np. Wt. i czw., 17:00"
+                                                            prop:value=move || {
+                                                                form.get()
+                                                                    .initial_groups
+                                                                    .iter()
+                                                                    .find(|g| g.key == key)
+                                                                    .map(|g| g.schedule_label.clone())
+                                                                    .unwrap_or_default()
+                                                            }
+                                                            on:input=move |event| {
+                                                                let value = event_target_value(&event);
+                                                                set_form.update(|f| {
+                                                                    if let Some(g) = f.initial_groups.iter_mut().find(|g| g.key == key) {
+                                                                        g.schedule_label = value;
+                                                                    }
+                                                                });
+                                                            }
+                                                            class=INPUT_CLASS
+                                                        />
+                                                    </div>
+                                                    <button
+                                                        type="button"
+                                                        aria-label="Usuń grupę"
+                                                        title="Usuń grupę"
+                                                        on:click=move |_| {
+                                                            set_form.update(|f| {
+                                                                f.initial_groups.retain(|g| g.key != key);
+                                                            });
+                                                        }
+                                                        class="inline-flex h-11 w-11 items-center justify-center rounded-[var(--radius-control)] border border-line text-ink-muted transition-colors hover:border-danger-600/30 hover:bg-danger-50 hover:text-danger-600 focus-ring cursor-pointer"
+                                                    >
+                                                        <IconTrash class="h-4 w-4"/>
+                                                    </button>
+                                                </div>
+                                            }
+                                        }
+                                    />
+                                </div>
+                            </Show>
+                        </div>
+                    }
+                })}
+
                 <Show when=move || error_msg.get().is_some()>
                     <div
                         role="alert"
@@ -1206,14 +1608,15 @@ fn ActivityEditor(
                     </button>
                     <button
                         type="submit"
-                        disabled=move || saving.get()
+                        disabled=move || saving.get() || uploading_cover.get()
                         class=compose_button_classes(ButtonVariant::Primary, ButtonSize::Md, false, "")
                     >
-                        {move || if saving.get() { "Zapisywanie..." } else if editing_id.is_some() { "Zapisz zmiany" } else { "Utwórz zajęcia" }}
+                        {move || if uploading_cover.get() { "Przesyłanie zdjęcia..." } else if saving.get() { "Zapisywanie..." } else if editing_id.is_some() { "Zapisz zmiany" } else { "Utwórz zajęcia" }}
                     </button>
                 </div>
             </form>
         </Card>
+        </div>
     }
 }
 
@@ -1502,6 +1905,16 @@ fn ActivityDetailPanel(
                     <IconUsers class="h-4 w-4"/>
                     "Zapisy"
                 </button>
+                {detail.general_chat_thread_id.clone().map(|thread_id| view! {
+                    <LinkButton
+                        href=format!("/wiadomosci?watek={thread_id}")
+                        variant=ButtonVariant::Soft
+                        size=ButtonSize::Sm
+                    >
+                        <IconMessage class="h-4 w-4"/>
+                        "Czat ogólny"
+                    </LinkButton>
+                })}
             </div>
 
             <div class="mt-6 border-t border-line pt-5">
@@ -1620,6 +2033,16 @@ fn GroupCard(
                     </div>
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
+                    {group.chat_thread_id.clone().map(|thread_id| view! {
+                        <LinkButton
+                            href=format!("/wiadomosci?watek={thread_id}")
+                            variant=ButtonVariant::Soft
+                            size=ButtonSize::Sm
+                        >
+                            <IconMessage class="h-4 w-4"/>
+                            "Czat grupy"
+                        </LinkButton>
+                    })}
                     <button
                         type="button"
                         on:click=move |_| set_editing.update(|value| *value = !*value)

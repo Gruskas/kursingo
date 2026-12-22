@@ -1,0 +1,912 @@
+//! Activity group chat API (`/api/v1/chat`).
+//!
+//! Access is derived from `chat_thread_members`, never from client-supplied IDs.
+
+use axum::{
+    Json,
+    extract::{Path, State},
+    http::StatusCode,
+};
+use chrono::{DateTime, Utc};
+use kurs_shared::chat::{
+    ChatMemberDto, ChatMessageDto, ChatMessageListResponse, ChatThreadDetailResponse,
+    ChatThreadKind, ChatThreadListResponse, ChatThreadSummary, ChatUnreadResponse,
+    SendChatMessageRequest, StartDirectChatRequest, normalize_chat_message,
+};
+use sqlx::{AssertSqlSafe, PgPool, Postgres};
+use uuid::Uuid;
+
+use crate::{auth::extractors::AuthenticatedUser, error::AppError, state::AppState};
+
+const THREAD_SUMMARY_SELECT: &str = "\
+SELECT
+    t.id AS thread_id,
+    t.thread_type,
+    t.group_id,
+    ag.name AS group_name,
+    CASE
+        WHEN t.thread_type = 'direct' THEN
+            CASE WHEN my.user_id = op.user_id THEN du.display_name ELSE op.display_name END
+        ELSE NULL
+    END AS direct_peer_name,
+    CASE
+        WHEN t.thread_type = 'direct' THEN
+            CASE WHEN my.user_id = op.user_id THEN du.avatar_url ELSE ou.avatar_url END
+        ELSE NULL
+    END AS direct_peer_avatar_url,
+    a.slug AS activity_slug,
+    a.title AS activity_title,
+    op.display_name AS organizer_name,
+    a.cover_image_url,
+    t.created_at,
+    (SELECT COUNT(*) FROM chat_thread_members mc WHERE mc.thread_id = t.id) AS member_count,
+    lm.id AS last_message_id,
+    lm.author_user_id AS last_message_author_user_id,
+    lm.body AS last_message_body,
+    lm.is_system AS last_message_is_system,
+    lm.created_at AS last_message_created_at,
+    lu.display_name AS last_message_author_name,
+    lu.avatar_url AS last_message_author_avatar_url,
+    (
+        SELECT COUNT(*)
+        FROM chat_messages um
+        WHERE um.thread_id = t.id
+          AND um.created_at > COALESCE(my.last_read_at, my.joined_at)
+          AND (um.author_user_id IS NULL OR um.author_user_id <> my.user_id)
+    ) AS unread_count
+FROM chat_thread_members my
+INNER JOIN chat_threads t ON t.id = my.thread_id
+INNER JOIN activities a ON a.id = t.activity_id
+INNER JOIN organizer_profiles op ON op.id = a.organizer_id
+LEFT JOIN activity_groups ag ON ag.id = t.group_id
+LEFT JOIN users du ON du.id = t.direct_user_id
+LEFT JOIN users ou ON ou.id = op.user_id
+LEFT JOIN LATERAL (
+    SELECT cm.id, cm.author_user_id, cm.body, cm.is_system, cm.created_at
+    FROM chat_messages cm
+    WHERE cm.thread_id = t.id
+    ORDER BY cm.created_at DESC, cm.id DESC
+    LIMIT 1
+) lm ON TRUE
+LEFT JOIN users lu ON lu.id = lm.author_user_id
+";
+
+const MESSAGE_SELECT: &str = "\
+SELECT
+    cm.id,
+    cm.thread_id,
+    cm.author_user_id,
+    cm.body,
+    cm.is_system,
+    cm.created_at,
+    u.display_name AS author_name,
+    u.avatar_url AS author_avatar_url
+FROM chat_messages cm
+LEFT JOIN users u ON u.id = cm.author_user_id
+WHERE cm.thread_id = $1
+ORDER BY cm.created_at DESC, cm.id DESC
+LIMIT 200
+";
+
+fn require_pg(state: &AppState) -> Result<&PgPool, AppError> {
+    if let Some(pool) = state.db.as_ref() {
+        Ok(pool)
+    } else if state.dev_store.is_some() {
+        Err(AppError::ServiceUnavailable(
+            "Czat wymaga bazy PostgreSQL — tryb pamięci nie obsługuje tej operacji.".to_string(),
+        ))
+    } else {
+        Err(AppError::ServiceUnavailable(
+            "Baza danych nie jest obecnie skonfigurowana.".to_string(),
+        ))
+    }
+}
+
+fn parse_thread_id(raw: &str) -> Result<Uuid, AppError> {
+    Uuid::parse_str(raw.trim())
+        .map_err(|_| AppError::BadRequest("Nieprawidłowy identyfikator wątku.".to_string()))
+}
+
+/// Resolves a message author; system and deleted authors have no user id.
+fn resolve_author(
+    is_system: bool,
+    author_user_id: Option<Uuid>,
+    display_name: Option<String>,
+    avatar_url: Option<String>,
+) -> (Option<String>, String, Option<String>) {
+    if is_system {
+        return (None, "System".to_string(), None);
+    }
+    match display_name {
+        Some(name) => (author_user_id.map(|id| id.to_string()), name, avatar_url),
+        None => (None, "Usunięte konto".to_string(), None),
+    }
+}
+
+#[derive(sqlx::FromRow)]
+struct ThreadSummaryRow {
+    thread_id: Uuid,
+    thread_type: String,
+    group_id: Option<Uuid>,
+    group_name: Option<String>,
+    direct_peer_name: Option<String>,
+    direct_peer_avatar_url: Option<String>,
+    activity_slug: String,
+    activity_title: String,
+    organizer_name: String,
+    cover_image_url: Option<String>,
+    created_at: DateTime<Utc>,
+    member_count: i64,
+    unread_count: i64,
+    last_message_id: Option<Uuid>,
+    last_message_author_user_id: Option<Uuid>,
+    last_message_body: Option<String>,
+    last_message_is_system: Option<bool>,
+    last_message_created_at: Option<DateTime<Utc>>,
+    last_message_author_name: Option<String>,
+    last_message_author_avatar_url: Option<String>,
+}
+
+fn into_thread_summary(row: ThreadSummaryRow) -> ChatThreadSummary {
+    let ThreadSummaryRow {
+        thread_id,
+        thread_type,
+        group_id,
+        group_name,
+        direct_peer_name,
+        direct_peer_avatar_url,
+        activity_slug,
+        activity_title,
+        organizer_name,
+        cover_image_url,
+        created_at,
+        member_count,
+        unread_count,
+        last_message_id,
+        last_message_author_user_id,
+        last_message_body,
+        last_message_is_system,
+        last_message_created_at,
+        last_message_author_name,
+        last_message_author_avatar_url,
+    } = row;
+
+    let kind = ChatThreadKind::parse(&thread_type).unwrap_or(ChatThreadKind::ActivityGeneral);
+    let last_message_at = last_message_created_at.map(|ts| ts.to_rfc3339());
+    let last_message = match (last_message_id, last_message_at.as_deref()) {
+        (Some(id), Some(created_at)) => {
+            let is_system = last_message_is_system.unwrap_or(false);
+            let (author_user_id, author_name, author_avatar_url) = resolve_author(
+                is_system,
+                last_message_author_user_id,
+                last_message_author_name,
+                last_message_author_avatar_url,
+            );
+            Some(ChatMessageDto {
+                id: id.to_string(),
+                thread_id: thread_id.to_string(),
+                author_user_id,
+                author_name,
+                author_avatar_url,
+                body: last_message_body.unwrap_or_default(),
+                is_system,
+                created_at: created_at.to_string(),
+            })
+        }
+        _ => None,
+    };
+
+    ChatThreadSummary {
+        id: thread_id.to_string(),
+        kind,
+        group_id: group_id.map(|id| id.to_string()),
+        group_name,
+        direct_peer_name,
+        direct_peer_avatar_url,
+        activity_slug,
+        activity_title,
+        organizer_name,
+        cover_image_url,
+        member_count,
+        unread_count,
+        last_message,
+        last_message_at,
+        created_at: created_at.to_rfc3339(),
+    }
+}
+
+async fn load_thread_summaries(
+    pool: &PgPool,
+    user_id: Uuid,
+) -> Result<Vec<ChatThreadSummary>, AppError> {
+    let sql = format!(
+        "{THREAD_SUMMARY_SELECT} WHERE my.user_id = $1 \
+         ORDER BY COALESCE(lm.created_at, t.created_at) DESC, t.created_at DESC"
+    );
+    let rows = sqlx::query_as::<_, ThreadSummaryRow>(AssertSqlSafe(sql))
+        .bind(user_id)
+        .fetch_all(pool)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+    Ok(rows.into_iter().map(into_thread_summary).collect())
+}
+
+async fn load_thread_summary(
+    pool: &PgPool,
+    user_id: Uuid,
+    thread_id: Uuid,
+) -> Result<ChatThreadSummary, AppError> {
+    let sql = format!("{THREAD_SUMMARY_SELECT} WHERE my.user_id = $1 AND t.id = $2");
+    let row = sqlx::query_as::<_, ThreadSummaryRow>(AssertSqlSafe(sql))
+        .bind(user_id)
+        .bind(thread_id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?
+        .ok_or(AppError::NotFound)?;
+
+    Ok(into_thread_summary(row))
+}
+
+async fn require_member(pool: &PgPool, user_id: Uuid, thread_id: Uuid) -> Result<(), AppError> {
+    let member = sqlx::query_scalar::<_, Uuid>(
+        "SELECT user_id FROM chat_thread_members WHERE thread_id = $1 AND user_id = $2",
+    )
+    .bind(thread_id)
+    .bind(user_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    member.map(|_| ()).ok_or(AppError::NotFound)
+}
+
+async fn load_unread_total(pool: &PgPool, user_id: Uuid) -> Result<i64, AppError> {
+    sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*)
+         FROM chat_messages msg
+         INNER JOIN chat_thread_members my
+             ON my.thread_id = msg.thread_id AND my.user_id = $1
+         WHERE msg.created_at > COALESCE(my.last_read_at, my.joined_at)
+           AND (msg.author_user_id IS NULL OR msg.author_user_id <> $1)",
+    )
+    .bind(user_id)
+    .fetch_one(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))
+}
+
+#[derive(sqlx::FromRow)]
+struct MessageRow {
+    id: Uuid,
+    thread_id: Uuid,
+    author_user_id: Option<Uuid>,
+    body: String,
+    is_system: bool,
+    created_at: DateTime<Utc>,
+    author_name: Option<String>,
+    author_avatar_url: Option<String>,
+}
+
+fn into_message_dto(row: MessageRow) -> ChatMessageDto {
+    let (author_user_id, author_name, author_avatar_url) = resolve_author(
+        row.is_system,
+        row.author_user_id,
+        row.author_name,
+        row.author_avatar_url,
+    );
+    ChatMessageDto {
+        id: row.id.to_string(),
+        thread_id: row.thread_id.to_string(),
+        author_user_id,
+        author_name,
+        author_avatar_url,
+        body: row.body,
+        is_system: row.is_system,
+        created_at: row.created_at.to_rfc3339(),
+    }
+}
+
+#[derive(sqlx::FromRow)]
+struct MemberRow {
+    user_id: Uuid,
+    display_name: String,
+    avatar_url: Option<String>,
+    role: String,
+}
+
+#[derive(sqlx::FromRow)]
+struct ActivityThreadRow {
+    activity_id: Uuid,
+    organizer_user_id: Uuid,
+}
+
+#[derive(sqlx::FromRow)]
+struct InsertedMessageRow {
+    id: Uuid,
+    created_at: DateTime<Utc>,
+}
+
+/// Ensures the activity's general chat thread and organizer membership exist.
+pub(crate) async fn ensure_general_thread(
+    tx: &mut sqlx::Transaction<'_, Postgres>,
+    activity_id: Uuid,
+    organizer_user_id: Uuid,
+) -> Result<Uuid, AppError> {
+    let inserted = sqlx::query_scalar::<_, Uuid>(
+        "INSERT INTO chat_threads (activity_id, thread_type)
+         VALUES ($1, 'activity_general')
+         ON CONFLICT (activity_id) WHERE thread_type = 'activity_general' DO NOTHING
+         RETURNING id",
+    )
+    .bind(activity_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    let (thread_id, created) = match inserted {
+        Some(id) => (id, true),
+        None => {
+            let id = sqlx::query_scalar::<_, Uuid>(
+                "SELECT id FROM chat_threads
+                 WHERE activity_id = $1 AND thread_type = 'activity_general'",
+            )
+            .bind(activity_id)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))?;
+            (id, false)
+        }
+    };
+
+    sqlx::query(
+        "INSERT INTO chat_thread_members (thread_id, user_id, role)
+         VALUES ($1, $2, 'organizer')
+         ON CONFLICT (thread_id, user_id) DO UPDATE SET role = 'organizer'",
+    )
+    .bind(thread_id)
+    .bind(organizer_user_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    if created {
+        sqlx::query(
+            "INSERT INTO chat_messages (thread_id, author_user_id, body, is_system)
+             VALUES ($1, NULL, $2, TRUE)",
+        )
+        .bind(thread_id)
+        .bind("Czat ogólny zajęć został utworzony.")
+        .execute(&mut **tx)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+    }
+
+    Ok(thread_id)
+}
+
+/// Ensures a dedicated group chat thread and organizer membership exist for `group_id`.
+pub(crate) async fn ensure_group_thread(
+    tx: &mut sqlx::Transaction<'_, Postgres>,
+    activity_id: Uuid,
+    group_id: Uuid,
+    group_name: &str,
+    organizer_user_id: Uuid,
+) -> Result<Uuid, AppError> {
+    let inserted = sqlx::query_scalar::<_, Uuid>(
+        "INSERT INTO chat_threads (activity_id, group_id, thread_type)
+         VALUES ($1, $2, 'group')
+         ON CONFLICT (group_id) WHERE thread_type = 'group' DO NOTHING
+         RETURNING id",
+    )
+    .bind(activity_id)
+    .bind(group_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    let (thread_id, created) = match inserted {
+        Some(id) => (id, true),
+        None => {
+            let id = sqlx::query_scalar::<_, Uuid>(
+                "SELECT id FROM chat_threads
+                 WHERE group_id = $1 AND thread_type = 'group'",
+            )
+            .bind(group_id)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))?;
+            (id, false)
+        }
+    };
+
+    sqlx::query(
+        "INSERT INTO chat_thread_members (thread_id, user_id, role)
+         VALUES ($1, $2, 'organizer')
+         ON CONFLICT (thread_id, user_id) DO UPDATE SET role = 'organizer'",
+    )
+    .bind(thread_id)
+    .bind(organizer_user_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    if created {
+        sqlx::query(
+            "INSERT INTO chat_messages (thread_id, author_user_id, body, is_system)
+             VALUES ($1, NULL, $2, TRUE)",
+        )
+        .bind(thread_id)
+        .bind(format!("Czat grupy „{group_name}” został utworzony."))
+        .execute(&mut **tx)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+    }
+
+    Ok(thread_id)
+}
+
+/// Ensures a private 1-on-1 direct thread between `direct_user_id` and `organizer_user_id`.
+pub(crate) async fn ensure_direct_thread(
+    tx: &mut sqlx::Transaction<'_, Postgres>,
+    activity_id: Uuid,
+    organizer_user_id: Uuid,
+    direct_user_id: Uuid,
+) -> Result<Uuid, AppError> {
+    let inserted = sqlx::query_scalar::<_, Uuid>(
+        "INSERT INTO chat_threads (activity_id, direct_user_id, thread_type)
+         VALUES ($1, $2, 'direct')
+         ON CONFLICT (activity_id, direct_user_id) WHERE thread_type = 'direct' DO NOTHING
+         RETURNING id",
+    )
+    .bind(activity_id)
+    .bind(direct_user_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    let thread_id = match inserted {
+        Some(id) => id,
+        None => sqlx::query_scalar::<_, Uuid>(
+            "SELECT id FROM chat_threads
+             WHERE activity_id = $1 AND direct_user_id = $2 AND thread_type = 'direct'",
+        )
+        .bind(activity_id)
+        .bind(direct_user_id)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?,
+    };
+
+    sqlx::query(
+        "INSERT INTO chat_thread_members (thread_id, user_id, role)
+         VALUES ($1, $2, 'organizer')
+         ON CONFLICT (thread_id, user_id) DO UPDATE SET role = 'organizer'",
+    )
+    .bind(thread_id)
+    .bind(organizer_user_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    sqlx::query(
+        "INSERT INTO chat_thread_members (thread_id, user_id, role)
+         VALUES ($1, $2, 'member')
+         ON CONFLICT (thread_id, user_id) DO NOTHING",
+    )
+    .bind(thread_id)
+    .bind(direct_user_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    Ok(thread_id)
+}
+
+/// Enrolls a user as a member of `thread_id`, inserting a system notice on first join.
+pub(crate) async fn enroll_member_in_thread(
+    tx: &mut sqlx::Transaction<'_, Postgres>,
+    thread_id: Uuid,
+    user_id: Uuid,
+    join_message: &str,
+) -> Result<(), AppError> {
+    let joined = sqlx::query(
+        "INSERT INTO chat_thread_members (thread_id, user_id, role)
+         VALUES ($1, $2, 'member')
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(thread_id)
+    .bind(user_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    if joined.rows_affected() > 0 {
+        sqlx::query(
+            "INSERT INTO chat_messages (thread_id, author_user_id, body, is_system)
+             VALUES ($1, NULL, $2, TRUE)",
+        )
+        .bind(thread_id)
+        .bind(join_message)
+        .execute(&mut **tx)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+    }
+
+    Ok(())
+}
+
+/// `GET /api/v1/chat/threads` — caller's chat inbox, newest activity first.
+pub async fn list_threads(
+    AuthenticatedUser(user): AuthenticatedUser,
+    State(state): State<AppState>,
+) -> Result<Json<ChatThreadListResponse>, AppError> {
+    let pool = require_pg(&state)?;
+    let user_id = Uuid::parse_str(&user.id).map_err(|err| AppError::Internal(err.into()))?;
+
+    let items = load_thread_summaries(pool, user_id).await?;
+    let unread_total: i64 = items.iter().map(|thread| thread.unread_count).sum();
+
+    Ok(Json(ChatThreadListResponse {
+        items,
+        unread_total,
+    }))
+}
+
+/// `GET /api/v1/chat/unread` — header badge total.
+pub async fn unread_count(
+    AuthenticatedUser(user): AuthenticatedUser,
+    State(state): State<AppState>,
+) -> Result<Json<ChatUnreadResponse>, AppError> {
+    let pool = require_pg(&state)?;
+    let user_id = Uuid::parse_str(&user.id).map_err(|err| AppError::Internal(err.into()))?;
+
+    Ok(Json(ChatUnreadResponse {
+        unread_total: load_unread_total(pool, user_id).await?,
+    }))
+}
+
+/// `GET /api/v1/chat/threads/{id}` — thread summary plus its participants.
+pub async fn get_thread(
+    AuthenticatedUser(user): AuthenticatedUser,
+    State(state): State<AppState>,
+    Path(thread_id): Path<String>,
+) -> Result<Json<ChatThreadDetailResponse>, AppError> {
+    let pool = require_pg(&state)?;
+    let user_id = Uuid::parse_str(&user.id).map_err(|err| AppError::Internal(err.into()))?;
+    let thread_id = parse_thread_id(&thread_id)?;
+
+    let thread = load_thread_summary(pool, user_id, thread_id).await?;
+
+    let rows = sqlx::query_as::<_, MemberRow>(
+        "SELECT m.user_id, u.display_name, u.avatar_url, m.role
+         FROM chat_thread_members m
+         INNER JOIN users u ON u.id = m.user_id
+         WHERE m.thread_id = $1
+         ORDER BY CASE WHEN m.role = 'organizer' THEN 0 ELSE 1 END, u.display_name ASC",
+    )
+    .bind(thread_id)
+    .fetch_all(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    let members = rows
+        .into_iter()
+        .map(|row| ChatMemberDto {
+            user_id: row.user_id.to_string(),
+            display_name: row.display_name,
+            avatar_url: row.avatar_url,
+            is_organizer: row.role == "organizer",
+        })
+        .collect();
+
+    Ok(Json(ChatThreadDetailResponse { thread, members }))
+}
+
+/// `GET /api/v1/chat/threads/{id}/messages` — latest 200 messages, oldest first.
+pub async fn list_messages(
+    AuthenticatedUser(user): AuthenticatedUser,
+    State(state): State<AppState>,
+    Path(thread_id): Path<String>,
+) -> Result<Json<ChatMessageListResponse>, AppError> {
+    let pool = require_pg(&state)?;
+    let user_id = Uuid::parse_str(&user.id).map_err(|err| AppError::Internal(err.into()))?;
+    let thread_id = parse_thread_id(&thread_id)?;
+
+    require_member(pool, user_id, thread_id).await?;
+
+    let mut rows = sqlx::query_as::<_, MessageRow>(MESSAGE_SELECT)
+        .bind(thread_id)
+        .fetch_all(pool)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+    rows.reverse();
+
+    let items = rows.into_iter().map(into_message_dto).collect();
+
+    Ok(Json(ChatMessageListResponse { items }))
+}
+
+/// `POST /api/v1/chat/threads/{id}/messages` — post a plain-text message.
+pub async fn send_message(
+    AuthenticatedUser(user): AuthenticatedUser,
+    State(state): State<AppState>,
+    Path(thread_id): Path<String>,
+    Json(payload): Json<SendChatMessageRequest>,
+) -> Result<(StatusCode, Json<ChatMessageDto>), AppError> {
+    let pool = require_pg(&state)?;
+    let user_id = Uuid::parse_str(&user.id).map_err(|err| AppError::Internal(err.into()))?;
+    let thread_id = parse_thread_id(&thread_id)?;
+
+    require_member(pool, user_id, thread_id).await?;
+
+    let body = normalize_chat_message(&payload.body)
+        .map_err(|message| AppError::BadRequest(message.to_string()))?;
+
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+    let inserted = sqlx::query_as::<_, InsertedMessageRow>(
+        "INSERT INTO chat_messages (thread_id, author_user_id, body, is_system)
+         VALUES ($1, $2, $3, FALSE)
+         RETURNING id, created_at",
+    )
+    .bind(thread_id)
+    .bind(user_id)
+    .bind(body.as_str())
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    sqlx::query(
+        "UPDATE chat_thread_members SET last_read_at = NOW()
+         WHERE thread_id = $1 AND user_id = $2",
+    )
+    .bind(thread_id)
+    .bind(user_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    tx.commit()
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+    Ok((
+        StatusCode::CREATED,
+        Json(ChatMessageDto {
+            id: inserted.id.to_string(),
+            thread_id: thread_id.to_string(),
+            author_user_id: Some(user.id.clone()),
+            author_name: user.display_name.clone(),
+            author_avatar_url: user.avatar_url.clone(),
+            body,
+            is_system: false,
+            created_at: inserted.created_at.to_rfc3339(),
+        }),
+    ))
+}
+
+/// `POST /api/v1/chat/threads/{id}/read` — clear the caller's unread counter.
+pub async fn mark_read(
+    AuthenticatedUser(user): AuthenticatedUser,
+    State(state): State<AppState>,
+    Path(thread_id): Path<String>,
+) -> Result<Json<ChatUnreadResponse>, AppError> {
+    let pool = require_pg(&state)?;
+    let user_id = Uuid::parse_str(&user.id).map_err(|err| AppError::Internal(err.into()))?;
+    let thread_id = parse_thread_id(&thread_id)?;
+
+    require_member(pool, user_id, thread_id).await?;
+
+    sqlx::query(
+        "UPDATE chat_thread_members SET last_read_at = NOW()
+         WHERE thread_id = $1 AND user_id = $2",
+    )
+    .bind(thread_id)
+    .bind(user_id)
+    .execute(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    Ok(Json(ChatUnreadResponse {
+        unread_total: load_unread_total(pool, user_id).await?,
+    }))
+}
+
+/// `POST /api/v1/chat/activities/{slug}/thread` — open (or join) the activity chat.
+pub async fn ensure_activity_thread(
+    AuthenticatedUser(user): AuthenticatedUser,
+    State(state): State<AppState>,
+    Path(slug): Path<String>,
+) -> Result<Json<ChatThreadSummary>, AppError> {
+    let pool = require_pg(&state)?;
+    let user_id = Uuid::parse_str(&user.id).map_err(|err| AppError::Internal(err.into()))?;
+
+    let activity = sqlx::query_as::<_, ActivityThreadRow>(
+        "SELECT a.id AS activity_id, op.user_id AS organizer_user_id
+         FROM activities a
+         INNER JOIN organizer_profiles op ON op.id = a.organizer_id
+         WHERE a.slug = $1 AND a.status = 'published'",
+    )
+    .bind(slug.trim())
+    .fetch_optional(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?
+    .ok_or(AppError::NotFound)?;
+
+    let is_organizer = user_id == activity.organizer_user_id;
+
+    if !is_organizer {
+        let booking = sqlx::query_scalar::<_, Uuid>(
+            "SELECT id FROM bookings
+             WHERE activity_id = $1 AND user_id = $2 AND status IN ('confirmed', 'attended')
+             LIMIT 1",
+        )
+        .bind(activity.activity_id)
+        .bind(user_id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+        if booking.is_none() {
+            return Err(AppError::Forbidden(
+                "Czat grupy jest dostępny po zapisaniu się na zajęcia.".to_string(),
+            ));
+        }
+    }
+
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+    let thread_id =
+        ensure_general_thread(&mut tx, activity.activity_id, activity.organizer_user_id).await?;
+
+    if !is_organizer {
+        enroll_member_in_thread(
+            &mut tx,
+            thread_id,
+            user_id,
+            &format!("{} dołączył(a) do czatu ogólnego.", user.display_name),
+        )
+        .await?;
+    }
+
+    tx.commit()
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+    let summary = load_thread_summary(pool, user_id, thread_id).await?;
+
+    Ok(Json(summary))
+}
+
+/// `POST /api/v1/chat/activities/{slug}/direct` — start or open a private 1-on-1 chat with the organizer.
+pub async fn start_direct_thread(
+    AuthenticatedUser(user): AuthenticatedUser,
+    State(state): State<AppState>,
+    Path(slug): Path<String>,
+    payload: Option<Json<StartDirectChatRequest>>,
+) -> Result<Json<ChatThreadSummary>, AppError> {
+    let pool = require_pg(&state)?;
+    let user_id = Uuid::parse_str(&user.id).map_err(|err| AppError::Internal(err.into()))?;
+
+    let activity = sqlx::query_as::<_, ActivityThreadRow>(
+        "SELECT a.id AS activity_id, op.user_id AS organizer_user_id
+         FROM activities a
+         INNER JOIN organizer_profiles op ON op.id = a.organizer_id
+         WHERE a.slug = $1 AND a.status = 'published'",
+    )
+    .bind(slug.trim())
+    .fetch_optional(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?
+    .ok_or(AppError::NotFound)?;
+
+    if user_id == activity.organizer_user_id {
+        return Err(AppError::BadRequest(
+            "Nie możesz napisać prywatnej wiadomości do samego siebie.".to_string(),
+        ));
+    }
+
+    let initial_body = match payload.and_then(|Json(p)| p.initial_message) {
+        Some(raw) if !raw.trim().is_empty() => Some(
+            normalize_chat_message(&raw).map_err(|msg| AppError::BadRequest(msg.to_string()))?,
+        ),
+        _ => None,
+    };
+
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+    let thread_id = ensure_direct_thread(
+        &mut tx,
+        activity.activity_id,
+        activity.organizer_user_id,
+        user_id,
+    )
+    .await?;
+
+    if let Some(body) = initial_body {
+        sqlx::query(
+            "INSERT INTO chat_messages (thread_id, author_user_id, body, is_system)
+             VALUES ($1, $2, $3, FALSE)",
+        )
+        .bind(thread_id)
+        .bind(user_id)
+        .bind(body)
+        .execute(&mut *tx)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+        sqlx::query(
+            "UPDATE chat_thread_members SET last_read_at = NOW()
+             WHERE thread_id = $1 AND user_id = $2",
+        )
+        .bind(thread_id)
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+    }
+
+    tx.commit()
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+    let summary = load_thread_summary(pool, user_id, thread_id).await?;
+    Ok(Json(summary))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn trims_valid_message_bodies() {
+        assert_eq!(
+            normalize_chat_message("  Cześć grupie!  ").unwrap(),
+            "Cześć grupie!"
+        );
+    }
+
+    #[test]
+    fn rejects_empty_message_bodies() {
+        assert_eq!(
+            normalize_chat_message("   ").unwrap_err(),
+            "Wpisz treść wiadomości."
+        );
+    }
+
+    #[test]
+    fn resolves_system_deleted_and_active_authors() {
+        assert_eq!(
+            resolve_author(true, None, None, None),
+            (None, "System".to_string(), None)
+        );
+        assert_eq!(
+            resolve_author(false, Some(Uuid::nil()), None, None),
+            (None, "Usunięte konto".to_string(), None)
+        );
+        assert_eq!(
+            resolve_author(
+                false,
+                Some(Uuid::nil()),
+                Some("Ola".to_string()),
+                Some("/uploads/ola.png".to_string())
+            ),
+            (
+                Some(Uuid::nil().to_string()),
+                "Ola".to_string(),
+                Some("/uploads/ola.png".to_string())
+            )
+        );
+    }
+}

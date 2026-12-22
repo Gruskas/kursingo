@@ -89,6 +89,48 @@ pub async fn put_json<B: Serialize, T: DeserializeOwned>(
     }
 }
 
+/// `POST` raw bytes (e.g. an image) and decode the JSON response.
+pub async fn post_bytes<T: DeserializeOwned>(
+    url: &str,
+    bytes: Vec<u8>,
+    content_type: &str,
+) -> Result<T, String> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let body = js_sys::Uint8Array::from(bytes.as_slice());
+        let response = gloo_net::http::Request::post(url)
+            .header("Content-Type", content_type)
+            .body(body)
+            .map_err(|_| "Nie udało się wysłać żądania.".to_string())?
+            .send()
+            .await
+            .map_err(|_| "Brak połączenia z serwerem. Spróbuj ponownie.".to_string())?;
+        parse_response(response).await
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = (url, bytes, content_type);
+        Err("Operacja jest dostępna po załadowaniu strony w przeglądarce.".to_string())
+    }
+}
+
+/// `DELETE` a resource and decode the JSON response.
+pub async fn delete_json<T: DeserializeOwned>(url: &str) -> Result<T, String> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let response = gloo_net::http::Request::delete(url)
+            .send()
+            .await
+            .map_err(|_| "Brak połączenia z serwerem. Spróbuj ponownie.".to_string())?;
+        parse_response(response).await
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = url;
+        Err("Operacja jest dostępna po załadowaniu strony w przeglądarce.".to_string())
+    }
+}
+
 /// `DELETE` a resource, mapping non-2xx responses to a user-facing message.
 pub async fn delete(url: &str) -> Result<(), String> {
     #[cfg(target_arch = "wasm32")]

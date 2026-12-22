@@ -3,6 +3,7 @@
 
 pub mod auth;
 pub mod booking;
+pub mod chat;
 pub mod marketplace;
 pub mod organizer;
 pub mod participants;

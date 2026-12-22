@@ -54,6 +54,12 @@ pub struct OrganizerProfileDto {
     pub commission_bps: i32,
 }
 
+/// `POST /api/v1/organizer/uploads` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UploadedImageResponse {
+    pub url: String,
+}
+
 /// Request body for `PUT /api/v1/organizer/profile`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OrganizerProfileUpdate {
@@ -92,6 +98,9 @@ pub struct ActivityUpsertRequest {
     pub cover_image_url: Option<String>,
     #[serde(default)]
     pub status: ActivityStatusDto,
+    /// Optional groups created atomically alongside a new activity.
+    #[serde(default)]
+    pub initial_groups: Vec<GroupUpsertRequest>,
 }
 
 /// Trimmed and validated activity authoring payload.
@@ -112,6 +121,7 @@ pub struct NormalizedActivityUpsert {
     pub address_line: Option<String>,
     pub cover_image_url: Option<String>,
     pub status: ActivityStatusDto,
+    pub initial_groups: Vec<GroupUpsertRequest>,
 }
 
 impl ActivityUpsertRequest {
@@ -162,6 +172,13 @@ impl ActivityUpsertRequest {
             return Err("Adres (slug) może zawierać tylko małe litery, cyfry i myślniki.");
         }
 
+        if self.initial_groups.len() > 50 {
+            return Err("Jednorazowo możesz utworzyć maksymalnie 50 grup.");
+        }
+        for group in &self.initial_groups {
+            group.validate()?;
+        }
+
         Ok(NormalizedActivityUpsert {
             slug,
             title,
@@ -178,6 +195,7 @@ impl ActivityUpsertRequest {
             address_line: trim_non_empty(self.address_line),
             cover_image_url: trim_non_empty(self.cover_image_url),
             status: self.status,
+            initial_groups: self.initial_groups,
         })
     }
 }
@@ -238,6 +256,8 @@ pub struct OrganizerGroupDto {
     pub starts_on: Option<String>,
     pub ends_on: Option<String>,
     pub is_active: bool,
+    #[serde(default)]
+    pub chat_thread_id: Option<String>,
     pub sessions: Vec<OrganizerSessionDto>,
 }
 
@@ -245,6 +265,8 @@ pub struct OrganizerGroupDto {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OrganizerActivityDetail {
     pub activity: OrganizerActivitySummary,
+    #[serde(default)]
+    pub general_chat_thread_id: Option<String>,
     pub groups: Vec<OrganizerGroupDto>,
 }
 
@@ -385,6 +407,7 @@ mod tests {
             address_line: None,
             cover_image_url: None,
             status: ActivityStatusDto::Draft,
+            initial_groups: Vec::new(),
         }
     }
 

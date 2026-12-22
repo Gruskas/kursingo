@@ -139,7 +139,7 @@ fn AuthShell(
             />
 
             <header class="relative px-5 py-5 sm:px-8">
-                <div class="mx-auto flex max-w-5xl items-center justify-between">
+                <div class="flex w-full items-center justify-between px-4 sm:px-6 lg:px-10 xl:px-12">
                     <a href="/" class="inline-flex items-center gap-2.5 rounded-lg focus-ring">
                         <BrandMark class="h-8 w-8 shrink-0"/>
                         <span class="font-display text-lg font-bold tracking-[-0.02em] text-ink">
@@ -499,7 +499,7 @@ pub fn RegisterPage() -> impl IntoView {
         <AuthShell
             page_title="Załóż konto — Kursingo"
             heading="Utwórz darmowe konto"
-            subtitle="Jedno konto do zapisów na zajęcia — w każdej chwili możesz przełączyć się w tryb organizatora."
+            subtitle="Zakładasz konto klienta do zapisów na zajęcia. Konto organizatora możesz utworzyć później w swoim profilu."
         >
             <Show
                 when=move || auth.is_logged_in() && success_name.get().is_none()

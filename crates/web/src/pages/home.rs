@@ -5,7 +5,9 @@ use leptos::prelude::*;
 use crate::components::footer::Footer;
 use crate::components::hero::HeroSection;
 use crate::components::navbar::Navbar;
-use crate::components::parallax_backdrop::{HomeParallaxBackdrop, ScrollProgressBar};
+use crate::components::parallax_backdrop::{
+    HomeParallaxBackdrop, HomeParallaxMedallions, ScrollProgressBar,
+};
 use crate::components::sections::{
     BenefitsSection, CategoriesSection, CtaSection, FeaturedSection, HowItWorksSection,
     NearbySection, RecommendedSection,
@@ -23,6 +25,7 @@ pub fn HomePage() -> impl IntoView {
         >
             <ScrollProgressBar/>
             <HomeParallaxBackdrop/>
+            <HomeParallaxMedallions/>
             <Navbar/>
             <main class="relative z-10 flex-1">
                 <HeroSection/>

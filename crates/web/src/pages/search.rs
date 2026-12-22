@@ -389,7 +389,7 @@ pub fn SearchPage() -> impl IntoView {
                     {move || {
                         if loading.get() {
                             return view! {
-                                <div class="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+                                <div class="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
                                     {(0..6)
                                         .map(|_| view! {
                                             <div class="h-[26rem] animate-pulse rounded-[var(--radius-card)] border border-line bg-surface-subtle"></div>
@@ -465,7 +465,7 @@ pub fn SearchPage() -> impl IntoView {
                                     {format!("Znaleziono {total} · strona {page} z {total_pages}")}
                                 </p>
 
-                                <div class="mt-4 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+                                <div class="mt-4 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
                                     {payload
                                         .items
                                         .into_iter()

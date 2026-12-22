@@ -6,8 +6,8 @@ use leptos_router::hooks::use_navigate;
 use crate::auth::use_auth;
 use crate::data::api::encode_query;
 use crate::design_system::{
-    Badge, BadgeTone, Button, ButtonSize, ButtonVariant, Container, IconGrid, IconMapPin,
-    IconSearch, IconSparkles,
+    Badge, BadgeTone, Button, ButtonSize, ButtonVariant, Container, IconChevronDown, IconGrid,
+    IconMapPin, IconSearch, IconSparkles,
 };
 
 const QUICK_TAGS: [&str; 6] = [
@@ -73,13 +73,11 @@ pub fn HeroSection() -> impl IntoView {
         >
             <div
                 aria-hidden="true"
-                data-parallax-el=""
-                data-parallax-speed="0.34"
-                class="parallax-el pointer-events-none absolute inset-x-0 -top-24 h-[28rem] bg-[radial-gradient(ellipse_65%_55%_at_50%_0%,rgba(109,74,255,0.12),transparent_72%)] dark:bg-[radial-gradient(ellipse_65%_55%_at_50%_0%,rgba(120,88,255,0.22),transparent_72%)]"
+                class="pointer-events-none absolute inset-x-0 top-0 h-[30rem] bg-[radial-gradient(ellipse_75%_55%_at_50%_0%,rgba(109,74,255,0.12),transparent_72%)] dark:bg-[radial-gradient(ellipse_75%_55%_at_50%_0%,rgba(120,88,255,0.22),transparent_72%)]"
             />
 
             <Container class="relative py-16 sm:py-20 lg:py-24">
-                <div class="mx-auto max-w-3xl text-center">
+                <div class="mx-auto max-w-4xl text-center">
                     <Badge tone=BadgeTone::Brand>
                         <IconSparkles class="h-3.5 w-3.5"/>
                         "Zajęcia, kursy i warsztaty w jednym miejscu"
@@ -108,9 +106,9 @@ pub fn HeroSection() -> impl IntoView {
 
                 <form
                     on:submit=on_submit
-                    class="mx-auto mt-9 max-w-4xl rounded-[var(--radius-panel)] border border-line bg-surface p-2.5 shadow-popover sm:p-3"
+                    class="mx-auto mt-9 max-w-5xl rounded-[var(--radius-panel)] border border-line bg-surface p-2.5 shadow-popover sm:p-3"
                 >
-                    <div class="grid gap-2 md:grid-cols-[1.35fr_1fr_1fr_auto] md:items-center md:gap-0">
+                    <div class="grid gap-2 md:grid-cols-[1.25fr_0.95fr_1.15fr_auto] md:items-center md:gap-0">
                         <div class="relative flex items-center md:border-r md:border-line md:pr-2">
                             <span class="pointer-events-none absolute left-3 text-ink-muted flex items-center">
                                 <IconSearch class="h-4 w-4"/>
@@ -150,7 +148,7 @@ pub fn HeroSection() -> impl IntoView {
                                 id="hero-category"
                                 prop:value=move || category.get()
                                 on:change=move |ev| set_category.set(event_target_value(&ev))
-                                class="h-12 w-full appearance-none rounded-[var(--radius-control)] bg-transparent pl-9 pr-6 text-sm text-ink focus:bg-surface-subtle/60 focus-ring cursor-pointer"
+                                class="h-12 w-full appearance-none rounded-[var(--radius-control)] bg-transparent pl-9 pr-8 text-sm leading-normal text-ink truncate focus:bg-surface-subtle/60 focus-ring cursor-pointer"
                             >
                                 <option value="">"Wszystkie kategorie"</option>
                                 <option value="sport">"Sport i ruch"</option>
@@ -162,6 +160,9 @@ pub fn HeroSection() -> impl IntoView {
                                 <option value="cooking">"Warsztaty kulinarne"</option>
                                 <option value="kids">"Dla dzieci i młodzieży"</option>
                             </select>
+                            <span class="pointer-events-none absolute right-2.5 md:right-4 text-ink-muted flex items-center">
+                                <IconChevronDown class="h-4 w-4"/>
+                            </span>
                         </div>
 
                         <div class="md:pl-2">
@@ -177,7 +178,7 @@ pub fn HeroSection() -> impl IntoView {
                     </div>
                 </form>
 
-                <div class="mx-auto mt-5 flex max-w-3xl flex-wrap items-center justify-center gap-2">
+                <div class="mx-auto mt-5 flex max-w-4xl flex-wrap items-center justify-center gap-2">
                     <span class="mr-1 text-xs font-medium text-ink-muted">"Popularne:"</span>
                     {QUICK_TAGS.into_iter().map(|tag| view! {
                         <button
@@ -197,7 +198,7 @@ pub fn HeroSection() -> impl IntoView {
                     }).collect_view()}
                 </div>
 
-                <dl class="mx-auto mt-14 grid max-w-3xl grid-cols-2 gap-6 border-t border-line pt-8 text-center sm:grid-cols-3">
+                <dl class="mx-auto mt-14 grid max-w-4xl grid-cols-2 gap-6 border-t border-line pt-8 text-center sm:grid-cols-3">
                     <div>
                         <dt class="text-xs font-medium text-ink-muted">"Kategorii zajęć"</dt>
                         <dd class="mt-1 font-display text-2xl font-bold tracking-tight text-ink tabular-nums">"8 głównych"</dd>

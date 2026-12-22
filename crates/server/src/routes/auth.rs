@@ -116,6 +116,7 @@ struct LoginUserRow {
     display_name: String,
     preferred_locale: String,
     is_active: bool,
+    avatar_url: Option<String>,
 }
 
 async fn perform_register(
@@ -204,6 +205,7 @@ async fn perform_register(
             display_name,
             preferred_locale,
             roles: vec![role],
+            avatar_url: None,
         }
     } else if let Some(dev_store) = state.dev_store.as_ref() {
         let user =
@@ -237,7 +239,7 @@ async fn perform_login(
 
     let response_body = if let Some(pool) = state.db.as_ref() {
         let user = sqlx::query_as::<_, LoginUserRow>(
-            "SELECT id, email, password_hash, display_name, preferred_locale, is_active
+            "SELECT id, email, password_hash, display_name, preferred_locale, is_active, avatar_url
              FROM users
              WHERE LOWER(email) = $1",
         )
@@ -279,6 +281,7 @@ async fn perform_login(
             display_name: user.display_name,
             preferred_locale: user.preferred_locale,
             roles,
+            avatar_url: user.avatar_url,
         }
     } else if let Some(dev_store) = state.dev_store.as_ref() {
         let Some((user, password_hash)) = dev_store.find_user_for_login(&email)? else {

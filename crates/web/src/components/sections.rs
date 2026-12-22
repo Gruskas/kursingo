@@ -3,6 +3,7 @@
 
 use leptos::prelude::*;
 
+use crate::auth::use_auth;
 use crate::components::activity_card::ActivityCard;
 use crate::data::demo::{
     CategoryIcon, DEMO_CATEGORIES, DEMO_CITIES, FEATURED_ACTIVITIES, RECOMMENDED_ACTIVITIES,
@@ -263,6 +264,7 @@ pub fn HowItWorksSection() -> impl IntoView {
 
 #[component]
 pub fn BenefitsSection() -> impl IntoView {
+    let auth = use_auth();
     let participant_points = [
         "Wiarygodne informacje o wieku, poziomie i wielkości grupy",
         "Przejrzysty podział na zajęcia stacjonarne i online",
@@ -407,10 +409,18 @@ pub fn BenefitsSection() -> impl IntoView {
                     </ul>
 
                     <div class="mt-8 flex flex-wrap gap-3">
-                        <LinkButton href="/rejestracja" variant=ButtonVariant::Primary size=ButtonSize::Lg>
+                        <a
+                            href=move || if auth.is_logged_in() { "/konto#profil" } else { "/rejestracja" }
+                            class=crate::design_system::button::compose_button_classes(
+                                ButtonVariant::Primary,
+                                ButtonSize::Lg,
+                                false,
+                                "",
+                            )
+                        >
                             "Dołącz jako organizator"
                             <IconArrowRight class="h-4 w-4"/>
-                        </LinkButton>
+                        </a>
                     </div>
                 </div>
             </div>
@@ -441,7 +451,7 @@ pub fn CtaSection() -> impl IntoView {
                     class="parallax-el pointer-events-none absolute -bottom-24 -left-24 h-64 w-64 rounded-full bg-brand-600/12 blur-2xl"
                 />
 
-                <div class="relative mx-auto max-w-2xl">
+                <div class="relative mx-auto max-w-3xl">
                     <h2 class="font-display text-2xl font-bold tracking-[-0.02em] text-ink sm:text-3xl lg:text-4xl">
                         "Gotowy na nowe zajęcia lub nowych uczestników?"
                     </h2>

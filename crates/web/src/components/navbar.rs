@@ -4,11 +4,52 @@ use leptos::prelude::*;
 use leptos_router::hooks::{use_location, use_navigate};
 
 use crate::auth::use_auth;
+use crate::components::chat_badge::ChatBadge;
 use crate::components::theme_toggle::ThemeToggle;
 use crate::design_system::{
-    BrandMark, ButtonSize, ButtonVariant, Container, IconMenu, IconX, LinkButton,
+    BrandMark, ButtonSize, ButtonVariant, IconMenu, IconX, LinkButton,
     button::compose_button_classes,
 };
+
+fn initial_of(name: &str) -> String {
+    name.chars()
+        .next()
+        .map(|first| first.to_uppercase().to_string())
+        .unwrap_or_else(|| "?".to_string())
+}
+
+/// Round profile thumbnail shown next to the account link in the header.
+#[component]
+fn NavAvatar() -> impl IntoView {
+    let auth = use_auth();
+
+    view! {
+        {move || {
+            match auth.user.get() {
+                Some(user) => {
+                    match user.avatar_url {
+                        Some(src) => view! {
+                            <img
+                                src=src
+                                alt=user.display_name
+                                loading="lazy"
+                                class="h-8 w-8 shrink-0 rounded-full object-cover"
+                            />
+                        }
+                            .into_any(),
+                        None => view! {
+                            <span class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-100 text-xs font-bold text-brand-700">
+                                {initial_of(&user.display_name)}
+                            </span>
+                        }
+                            .into_any(),
+                    }
+                }
+                None => ().into_any(),
+            }
+        }}
+    }
+}
 
 #[component]
 pub fn Navbar() -> impl IntoView {
@@ -41,7 +82,7 @@ pub fn Navbar() -> impl IntoView {
 
     view! {
         <header class="sticky top-0 z-30 border-b border-line/80 bg-surface/85 backdrop-blur-md">
-            <Container class="flex h-16 items-center justify-between gap-4">
+            <div class="flex h-16 w-full items-center justify-between gap-4 px-4 sm:px-6 lg:px-10 xl:px-12">
                 <a href="/" class="flex items-center gap-2.5 focus-ring rounded-lg">
                     <BrandMark class="h-8 w-8 shrink-0"/>
                     <span class="font-display text-lg font-bold tracking-[-0.02em] text-ink">
@@ -57,6 +98,7 @@ pub fn Navbar() -> impl IntoView {
                 </nav>
 
                 <div class="hidden md:flex items-center gap-2.5">
+                    <ChatBadge/>
                     <ThemeToggle/>
                     <Show
                         when=move || auth.is_logged_in()
@@ -71,9 +113,12 @@ pub fn Navbar() -> impl IntoView {
                     >
                         <a
                             href="/konto"
-                            class="rounded-lg px-2 py-1 text-sm font-medium text-ink transition-colors hover:bg-surface-subtle hover:text-brand-600 focus-ring"
+                            class="flex items-center gap-2 rounded-lg px-2 py-1 text-sm font-medium text-ink transition-colors hover:bg-surface-subtle hover:text-brand-600 focus-ring"
                         >
-                            {move || auth.user.get().map(|u| u.display_name).unwrap_or_default()}
+                            <NavAvatar/>
+                            <span class="max-w-[9rem] truncate">
+                                {move || auth.user.get().map(|u| u.display_name).unwrap_or_default()}
+                            </span>
                         </a>
                         <button
                             type="button"
@@ -86,6 +131,7 @@ pub fn Navbar() -> impl IntoView {
                 </div>
 
                 <div class="flex items-center gap-2 md:hidden">
+                    <ChatBadge/>
                     <ThemeToggle class="h-10 w-10"/>
                     <button
                         type="button"
@@ -99,11 +145,11 @@ pub fn Navbar() -> impl IntoView {
                         </Show>
                     </button>
                 </div>
-            </Container>
+            </div>
 
             <Show when=move || menu_open.get()>
                 <div class="border-t border-line bg-surface md:hidden">
-                    <Container class="flex flex-col gap-1 py-4">
+                    <div class="flex flex-col gap-1 px-4 py-4 sm:px-6">
                         <a
                             href="/#kategorie"
                             on:click=move |_| set_menu_open.set(false)
@@ -147,9 +193,12 @@ pub fn Navbar() -> impl IntoView {
                                 <a
                                     href="/konto"
                                     on:click=move |_| set_menu_open.set(false)
-                                    class="flex items-center rounded-[var(--radius-control)] px-2 text-sm font-medium text-ink truncate hover:bg-surface-subtle hover:text-brand-600"
+                                    class="flex items-center gap-2 rounded-[var(--radius-control)] px-2 py-1.5 text-sm font-medium text-ink hover:bg-surface-subtle hover:text-brand-600"
                                 >
-                                    {move || auth.user.get().map(|u| u.display_name).unwrap_or_default()}
+                                    <NavAvatar/>
+                                    <span class="truncate">
+                                        {move || auth.user.get().map(|u| u.display_name).unwrap_or_default()}
+                                    </span>
                                 </a>
                                 <button
                                     type="button"
@@ -160,9 +209,10 @@ pub fn Navbar() -> impl IntoView {
                                 </button>
                             </Show>
                         </div>
-                    </Container>
+                    </div>
                 </div>
             </Show>
         </header>
     }
+    .into_any()
 }

@@ -11,7 +11,12 @@ use kurs_shared::booking::{BookingListResponse, BookingStatus, BookingSummary, C
 use sqlx::{AssertSqlSafe, PgPool};
 use uuid::Uuid;
 
-use crate::{auth::extractors::AuthenticatedUser, error::AppError, state::AppState};
+use crate::{
+    auth::extractors::AuthenticatedUser,
+    error::AppError,
+    routes::chat as chat_routes,
+    state::AppState,
+};
 
 const BOOKING_SUMMARY_SELECT: &str = "\
 SELECT
@@ -29,6 +34,8 @@ SELECT
     b.price_minor,
     b.currency,
     a.cover_image_url,
+    ct_general.id AS chat_thread_id,
+    ct_group.id AS group_chat_thread_id,
     b.created_at
 FROM bookings b
 INNER JOIN activities a ON a.id = b.activity_id
@@ -36,6 +43,10 @@ INNER JOIN organizer_profiles op ON op.id = a.organizer_id
 INNER JOIN activity_groups g ON g.id = b.group_id
 INNER JOIN activity_sessions s ON s.id = b.session_id
 INNER JOIN participants p ON p.id = b.participant_id
+LEFT JOIN chat_threads ct_general
+    ON ct_general.activity_id = a.id AND ct_general.thread_type = 'activity_general'
+LEFT JOIN chat_threads ct_group
+    ON ct_group.group_id = b.group_id AND ct_group.thread_type = 'group'
 ";
 
 fn require_pg(state: &AppState) -> Result<&PgPool, AppError> {
@@ -82,6 +93,8 @@ struct BookingSummaryRow {
     price_minor: i64,
     currency: String,
     cover_image_url: Option<String>,
+    chat_thread_id: Option<Uuid>,
+    group_chat_thread_id: Option<Uuid>,
     created_at: DateTime<Utc>,
 }
 
@@ -110,6 +123,8 @@ fn into_booking_summary(
         price_minor: row.price_minor,
         currency: row.currency,
         cover_image_url: row.cover_image_url,
+        chat_thread_id: row.chat_thread_id.map(|id| id.to_string()),
+        group_chat_thread_id: row.group_chat_thread_id.map(|id| id.to_string()),
         created_at: row.created_at.to_rfc3339(),
         cancellable,
     })
@@ -136,7 +151,9 @@ async fn load_booking_summary(
 struct BookableSessionRow {
     id: Uuid,
     group_id: Uuid,
+    group_name: String,
     activity_id: Uuid,
+    organizer_user_id: Uuid,
     starts_at: DateTime<Utc>,
     session_status: String,
     capacity_override: Option<i32>,
@@ -151,6 +168,42 @@ struct BookableSessionRow {
 struct CancellableBookingRow {
     status: String,
     starts_at: DateTime<Utc>,
+}
+
+
+/// Enrolls the account owner in both the activity's general chat and the booked group's chat
+/// inside the booking transaction so confirmed seats and chat access commit atomically.
+async fn enroll_in_activity_chats(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    activity_id: Uuid,
+    group_id: Uuid,
+    group_name: &str,
+    organizer_user_id: Uuid,
+    user_id: Uuid,
+    display_name: &str,
+) -> Result<(), AppError> {
+    let general_id =
+        chat_routes::ensure_general_thread(tx, activity_id, organizer_user_id).await?;
+    chat_routes::enroll_member_in_thread(
+        tx,
+        general_id,
+        user_id,
+        &format!("{display_name} dołączył(a) do czatu ogólnego."),
+    )
+    .await?;
+
+    let group_thread_id =
+        chat_routes::ensure_group_thread(tx, activity_id, group_id, group_name, organizer_user_id)
+            .await?;
+    chat_routes::enroll_member_in_thread(
+        tx,
+        group_thread_id,
+        user_id,
+        &format!("{display_name} dołączył(a) do czatu grupy „{group_name}”."),
+    )
+    .await?;
+
+    Ok(())
 }
 
 /// `GET /api/v1/bookings` — current user's reservations.
@@ -199,7 +252,9 @@ pub async fn create_booking(
         "SELECT
             s.id,
             s.group_id,
+            g.name AS group_name,
             g.activity_id,
+            op.user_id AS organizer_user_id,
             s.starts_at,
             s.status AS session_status,
             s.capacity_override,
@@ -211,6 +266,7 @@ pub async fn create_booking(
          FROM activity_sessions s
          INNER JOIN activity_groups g ON g.id = s.group_id
          INNER JOIN activities a ON a.id = g.activity_id
+         INNER JOIN organizer_profiles op ON op.id = a.organizer_id
          WHERE s.id = $1
          FOR UPDATE OF s",
     )
@@ -293,6 +349,17 @@ pub async fn create_booking(
         }
         Err(err) => return Err(AppError::Internal(err.into())),
     };
+
+    enroll_in_activity_chats(
+        &mut tx,
+        session.activity_id,
+        session.group_id,
+        &session.group_name,
+        session.organizer_user_id,
+        user_id,
+        &user.display_name,
+    )
+    .await?;
 
     tx.commit()
         .await
@@ -415,6 +482,8 @@ mod tests {
             price_minor: 9_500,
             currency: "PLN".to_string(),
             cover_image_url: None,
+            chat_thread_id: None,
+            group_chat_thread_id: None,
             created_at: Utc::now(),
         }
     }

@@ -26,6 +26,7 @@ use uuid::Uuid;
 use crate::{
     auth::extractors::{AuthenticatedUser, require_role},
     error::AppError,
+    routes::chat as chat_routes,
     state::AppState,
 };
 
@@ -474,6 +475,7 @@ struct OrganizerGroupRow {
     starts_on: Option<NaiveDate>,
     ends_on: Option<NaiveDate>,
     is_active: bool,
+    chat_thread_id: Option<Uuid>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -501,11 +503,30 @@ async fn load_activity_detail(
         .ok_or(AppError::NotFound)?;
     let activity = map_activity_row(row)?;
 
+    let general_chat_thread_id = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM chat_threads
+         WHERE activity_id = $1 AND thread_type = 'activity_general'",
+    )
+    .bind(activity_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
     let group_rows = sqlx::query_as::<_, OrganizerGroupRow>(
-        "SELECT id, name, schedule_label, capacity, starts_on, ends_on, is_active
-         FROM activity_groups
-         WHERE activity_id = $1
-         ORDER BY created_at ASC",
+        "SELECT
+            g.id,
+            g.name,
+            g.schedule_label,
+            g.capacity,
+            g.starts_on,
+            g.ends_on,
+            g.is_active,
+            ct.id AS chat_thread_id
+         FROM activity_groups g
+         LEFT JOIN chat_threads ct
+             ON ct.group_id = g.id AND ct.thread_type = 'group'
+         WHERE g.activity_id = $1
+         ORDER BY g.created_at ASC",
     )
     .bind(activity_id)
     .fetch_all(pool)
@@ -560,11 +581,16 @@ async fn load_activity_detail(
             starts_on: group.starts_on.map(|date| date.to_string()),
             ends_on: group.ends_on.map(|date| date.to_string()),
             is_active: group.is_active,
+            chat_thread_id: group.chat_thread_id.map(|id| id.to_string()),
             sessions: sessions_by_group.remove(&group.id).unwrap_or_default(),
         })
         .collect();
 
-    Ok(OrganizerActivityDetail { activity, groups })
+    Ok(OrganizerActivityDetail {
+        activity,
+        general_chat_thread_id: general_chat_thread_id.map(|id| id.to_string()),
+        groups,
+    })
 }
 
 /// `GET /api/v1/organizer/activities`
@@ -606,11 +632,21 @@ pub async fn create_activity(
 ) -> Result<(StatusCode, Json<OrganizerActivityDetail>), AppError> {
     require_organizer(&user)?;
     let pool = require_db(&state)?;
+    let user_id = parse_user_id(&user.id)?;
     let profile = load_or_create_profile(pool, &user).await?;
     let activity = validate_activity_payload(payload)?;
+    let mut normalized_groups = Vec::with_capacity(activity.initial_groups.len());
+    for group_req in activity.initial_groups {
+        normalized_groups.push(normalize_group(group_req)?);
+    }
     let category_id = resolve_category_id(pool, &activity.category_slug).await?;
     let slug = resolve_activity_slug(pool, activity.slug, &activity.title, None).await?;
     let published_at = (activity.status == ActivityStatusDto::Published).then(Utc::now);
+
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
 
     let activity_id = sqlx::query_scalar::<_, Uuid>(
         "INSERT INTO activities
@@ -642,9 +678,37 @@ pub async fn create_activity(
     .bind(&activity.address_line)
     .bind(&activity.cover_image_url)
     .bind(published_at)
-    .fetch_one(pool)
+    .fetch_one(&mut *tx)
     .await
     .map_err(|err| AppError::Internal(err.into()))?;
+
+    chat_routes::ensure_general_thread(&mut tx, activity_id, user_id).await?;
+
+    for group in normalized_groups {
+        let group_id = sqlx::query_scalar::<_, Uuid>(
+            "INSERT INTO activity_groups
+                (activity_id, name, schedule_label, capacity, starts_on, ends_on, is_active)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)
+             RETURNING id",
+        )
+        .bind(activity_id)
+        .bind(&group.name)
+        .bind(&group.schedule_label)
+        .bind(group.capacity)
+        .bind(group.starts_on)
+        .bind(group.ends_on)
+        .bind(group.is_active)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+        chat_routes::ensure_group_thread(&mut tx, activity_id, group_id, &group.name, user_id)
+            .await?;
+    }
+
+    tx.commit()
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
 
     let detail = load_activity_detail(pool, profile.id, activity_id).await?;
     Ok((StatusCode::CREATED, Json(detail)))
@@ -831,6 +895,7 @@ pub async fn create_group(
 ) -> Result<(StatusCode, Json<OrganizerActivityDetail>), AppError> {
     require_organizer(&user)?;
     let pool = require_db(&state)?;
+    let user_id = parse_user_id(&user.id)?;
     let profile = load_or_create_profile(pool, &user).await?;
     let activity_id = parse_path_id(&activity_id)?;
     let group = normalize_group(payload)?;
@@ -839,10 +904,16 @@ pub async fn create_group(
         return Err(AppError::NotFound);
     }
 
-    sqlx::query(
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+    let group_id = sqlx::query_scalar::<_, Uuid>(
         "INSERT INTO activity_groups
             (activity_id, name, schedule_label, capacity, starts_on, ends_on, is_active)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         RETURNING id",
     )
     .bind(activity_id)
     .bind(&group.name)
@@ -851,9 +922,16 @@ pub async fn create_group(
     .bind(group.starts_on)
     .bind(group.ends_on)
     .bind(group.is_active)
-    .execute(pool)
+    .fetch_one(&mut *tx)
     .await
     .map_err(|err| AppError::Internal(err.into()))?;
+
+    chat_routes::ensure_general_thread(&mut tx, activity_id, user_id).await?;
+    chat_routes::ensure_group_thread(&mut tx, activity_id, group_id, &group.name, user_id).await?;
+
+    tx.commit()
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
 
     let detail = load_activity_detail(pool, profile.id, activity_id).await?;
     Ok((StatusCode::CREATED, Json(detail)))

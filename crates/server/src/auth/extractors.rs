@@ -86,6 +86,7 @@ struct SessionUserRow {
     email: String,
     display_name: String,
     preferred_locale: String,
+    avatar_url: Option<String>,
 }
 
 async fn load_user_by_session_hash(
@@ -93,7 +94,7 @@ async fn load_user_by_session_hash(
     token_hash: &[u8; 32],
 ) -> Result<Option<AuthUserResponse>, AppError> {
     let user_row = sqlx::query_as::<_, SessionUserRow>(
-        "SELECT u.id, u.email, u.display_name, u.preferred_locale
+        "SELECT u.id, u.email, u.display_name, u.preferred_locale, u.avatar_url
          FROM user_sessions s
          INNER JOIN users u ON u.id = s.user_id
          WHERE s.token_hash = $1
@@ -118,6 +119,7 @@ async fn load_user_by_session_hash(
         display_name: user.display_name,
         preferred_locale: user.preferred_locale,
         roles,
+        avatar_url: user.avatar_url,
     }))
 }
 

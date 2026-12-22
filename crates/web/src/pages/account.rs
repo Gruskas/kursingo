@@ -1,6 +1,8 @@
 //! Account dashboard page (`/konto`): profile, participants, and bookings.
 
 use kurs_shared::auth::{AccountMode, AccountRole};
+#[cfg(target_arch = "wasm32")]
+use kurs_shared::auth::AuthUserResponse;
 use kurs_shared::booking::{BookingStatus, BookingSummary};
 use kurs_shared::marketplace::format_price_minor;
 use kurs_shared::participants::{
@@ -27,11 +29,73 @@ use kurs_shared::booking::BookingListResponse;
 #[cfg(target_arch = "wasm32")]
 use kurs_shared::participants::ParticipantListResponse;
 #[cfg(target_arch = "wasm32")]
-use crate::data::api::{delete, get_json, post_json, put_json};
+use crate::data::api::{delete, delete_json, get_json, post_json, put_json};
+
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen::prelude::wasm_bindgen(inline_js = r#"
+export async function uploadAvatarFromEvent(event) {
+    const target = event && event.target;
+    const files = target && target.files && target.files.length ? target.files : null;
+    if (!files) return '';
+    const file = files[0];
+    if (target && 'value' in target) {
+        try { target.value = ''; } catch (_) {}
+    }
+    const allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+    if (file.type && !allowed.includes(file.type)) {
+        throw new Error('Obsługiwane są tylko pliki graficzne JPG, PNG, WebP lub GIF.');
+    }
+    if (file.size > 5 * 1024 * 1024) {
+        throw new Error('Zdjęcie jest za duże. Maksymalny rozmiar pliku to 5 MB.');
+    }
+    const response = await fetch('/api/v1/account/avatar', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': file.type || 'application/octet-stream' },
+        body: file
+    });
+    const text = await response.text();
+    let data = null;
+    try { data = JSON.parse(text); } catch (_) {}
+    if (!response.ok) {
+        throw new Error((data && data.message) || 'Nie udało się zapisać zdjęcia. Spróbuj ponownie.');
+    }
+    return text;
+}
+"#)]
+extern "C" {
+    #[wasm_bindgen(js_name = uploadAvatarFromEvent)]
+    fn js_upload_avatar_from_event(event: &wasm_bindgen::JsValue) -> js_sys::Promise;
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn upload_avatar_from_js_event(
+    event: wasm_bindgen::JsValue,
+) -> Result<AuthUserResponse, String> {
+    let promise = js_upload_avatar_from_event(&event);
+    match wasm_bindgen_futures::JsFuture::from(promise).await {
+        Ok(value) => {
+            let text = value.as_string().unwrap_or_default();
+            if text.is_empty() {
+                return Err("Nie wybrano pliku graficznego.".to_string());
+            }
+            serde_json::from_str::<AuthUserResponse>(&text)
+                .map_err(|_| "Otrzymano nieprawidłową odpowiedź serwera.".to_string())
+        }
+        Err(err) => {
+            let message = js_sys::Reflect::get(&err, &wasm_bindgen::JsValue::from_str("message"))
+                .ok()
+                .and_then(|value| value.as_string())
+                .filter(|value| !value.is_empty())
+                .unwrap_or_else(|| "Nie udało się zapisać zdjęcia. Spróbuj ponownie.".to_string());
+            Err(message)
+        }
+    }
+}
 
 fn role_label_pl(role: AccountRole) -> &'static str {
     match role {
-        AccountRole::Customer => "Uczestnik / rodzic",
+        AccountRole::Customer => "Klient",
         AccountRole::Organizer => "Organizator",
         AccountRole::Admin => "Administrator",
     }
@@ -183,9 +247,213 @@ fn GuestPanel() -> impl IntoView {
 }
 
 #[component]
+fn AvatarEditor(auth: AuthState) -> impl IntoView {
+    let (busy, set_busy) = signal(false);
+    let (error_msg, set_error_msg) = signal(Option::<String>::None);
+    let (success_msg, set_success_msg) = signal(Option::<String>::None);
+
+    let has_avatar = move || {
+        auth.user
+            .get()
+            .and_then(|user| user.avatar_url)
+            .is_some()
+    };
+
+    let on_file_change = move |#[allow(unused_variables)] event: leptos::ev::Event| {
+        if busy.get_untracked() {
+            return;
+        }
+        set_error_msg.set(None);
+        set_success_msg.set(None);
+        #[cfg(target_arch = "wasm32")]
+        {
+            use wasm_bindgen::JsCast;
+            let js_event: wasm_bindgen::JsValue = event.unchecked_into();
+            set_busy.set(true);
+            leptos::task::spawn_local(async move {
+                match upload_avatar_from_js_event(js_event).await {
+                    Ok(updated) => {
+                        auth.user.set(Some(updated));
+                        set_success_msg
+                            .set(Some("Zdjęcie profilowe zostało zapisane.".to_string()));
+                    }
+                    Err(message) => set_error_msg.set(Some(message)),
+                }
+                set_busy.set(false);
+            });
+        }
+    };
+
+    let on_remove = move |_| {
+        if busy.get_untracked() {
+            return;
+        }
+        set_error_msg.set(None);
+        set_success_msg.set(None);
+        set_busy.set(true);
+        #[cfg(target_arch = "wasm32")]
+        {
+            leptos::task::spawn_local(async move {
+                match delete_json::<AuthUserResponse>("/api/v1/account/avatar").await {
+                    Ok(updated) => {
+                        auth.user.set(Some(updated));
+                        set_success_msg
+                            .set(Some("Zdjęcie profilowe zostało usunięte.".to_string()));
+                    }
+                    Err(message) => set_error_msg.set(Some(message)),
+                }
+                set_busy.set(false);
+            });
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            set_busy.set(false);
+        }
+    };
+
+    view! {
+        <div class="flex flex-col gap-4 border-b border-line pb-5 sm:flex-row sm:items-center sm:justify-between">
+            <div class="flex items-center gap-4">
+                {move || match auth.user.get().and_then(|user| user.avatar_url) {
+                    Some(src) => view! {
+                        <img
+                            src=src
+                            alt="Zdjęcie profilowe"
+                            class="h-20 w-20 shrink-0 rounded-full object-cover"
+                        />
+                    }
+                        .into_any(),
+                    None => view! {
+                        <div class="flex h-20 w-20 shrink-0 items-center justify-center rounded-full bg-brand-100 font-display text-2xl font-bold text-brand-700">
+                            {move || {
+                                auth.user
+                                    .get()
+                                    .map(|user| initial_of(&user.display_name))
+                                    .unwrap_or_default()
+                            }}
+                        </div>
+                    }
+                        .into_any(),
+                }}
+                <div class="min-w-0">
+                    <p class="text-sm font-semibold text-ink">"Zdjęcie profilowe"</p>
+                    <p class="mt-1 text-xs leading-relaxed text-ink-secondary">
+                        "JPG, PNG, WebP lub GIF, maks. 5 MB."
+                    </p>
+                    {move || error_msg.get().map(|message| view! {
+                        <p role="alert" class="mt-1.5 text-xs font-medium text-danger-600">
+                            {message}
+                        </p>
+                    })}
+                    {move || success_msg.get().map(|message| view! {
+                        <p role="status" class="mt-1.5 text-xs font-medium text-success-600">
+                            {message}
+                        </p>
+                    })}
+                </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+                <label
+                    for="account-avatar-file"
+                    class=move || {
+                        compose_button_classes(
+                            ButtonVariant::Secondary,
+                            ButtonSize::Sm,
+                            false,
+                            if busy.get() { "pointer-events-none opacity-50" } else { "cursor-pointer" },
+                        )
+                    }
+                >
+                    {move || if busy.get() {
+                        "Przesyłanie..."
+                    } else if has_avatar() {
+                        "Zmień zdjęcie"
+                    } else {
+                        "Dodaj zdjęcie"
+                    }}
+                </label>
+                <input
+                    id="account-avatar-file"
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,image/gif"
+                    class="sr-only"
+                    disabled=move || busy.get()
+                    on:change=on_file_change
+                />
+                <Show when=has_avatar>
+                    <button
+                        type="button"
+                        disabled=move || busy.get()
+                        on:click=on_remove
+                        class="inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-[var(--radius-control)] px-3.5 text-sm font-medium text-ink-secondary transition-colors hover:bg-danger-50 hover:text-danger-600 focus-ring disabled:pointer-events-none disabled:opacity-50 cursor-pointer"
+                    >
+                        "Usuń zdjęcie"
+                    </button>
+                </Show>
+            </div>
+        </div>
+    }
+}
+
+#[component]
+fn CreateOrganizerAction(
+    auth: AuthState,
+    #[prop(optional)] variant: Option<ButtonVariant>,
+    #[prop(optional)] size: Option<ButtonSize>,
+    #[prop(optional, into)] class: String,
+    #[prop(optional, into)] label: String,
+) -> impl IntoView {
+    let navigate = StoredValue::new(use_navigate());
+    let (error_msg, set_error_msg) = signal(Option::<String>::None);
+    let variant = variant.unwrap_or(ButtonVariant::Primary);
+    let size = size.unwrap_or(ButtonSize::Md);
+    let idle_label = if label.is_empty() {
+        "Utwórz konto organizatora".to_string()
+    } else {
+        label
+    };
+
+    let on_create = move |_| {
+        set_error_msg.set(None);
+        switch_account_mode(auth, AccountMode::Organizer, move |result| match result {
+            Ok(()) => navigate.with_value(|nav| nav("/organizer", Default::default())),
+            Err(message) => set_error_msg.set(Some(message)),
+        });
+    };
+
+    view! {
+        <div class="inline-flex flex-col items-start gap-1.5">
+            <button
+                type="button"
+                disabled=move || auth.switching_mode.get()
+                on:click=on_create
+                class=compose_button_classes(variant, size, false, &class)
+            >
+                {move || {
+                    if auth.switching_mode.get() {
+                        "Tworzenie konta organizatora...".to_string()
+                    } else {
+                        idle_label.clone()
+                    }
+                }}
+            </button>
+            {move || error_msg.get().map(|message| view! {
+                <p role="alert" class="text-xs font-medium text-danger-600">{message}</p>
+            })}
+        </div>
+    }
+}
+
+#[component]
 fn ProfileHeader(auth: AuthState) -> impl IntoView {
     let navigate = StoredValue::new(use_navigate());
     let (logging_out, set_logging_out) = signal(false);
+    let is_organizer = move || {
+        auth.user
+            .get()
+            .is_some_and(|user| user_has_organizer_access(&user))
+    };
 
     let on_logout = move |_| {
         #[cfg(target_arch = "wasm32")]
@@ -243,21 +511,32 @@ fn ProfileHeader(auth: AuthState) -> impl IntoView {
                     </div>
                 </div>
 
-                <button
-                    type="button"
-                    disabled=move || logging_out.get()
-                    on:click=on_logout
-                    class=compose_button_classes(ButtonVariant::Secondary, ButtonSize::Sm, false, "w-full shrink-0 sm:w-auto")
-                >
-                    {move || if logging_out.get() { "Wylogowywanie..." } else { "Wyloguj się" }}
-                </button>
+                <div class="flex w-full shrink-0 flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+                    <Show when=move || !is_organizer()>
+                        <CreateOrganizerAction
+                            auth=auth
+                            variant=ButtonVariant::Soft
+                            size=ButtonSize::Sm
+                            class="w-full sm:w-auto"
+                            label="Załóż konto organizatora"
+                        />
+                    </Show>
+                    <button
+                        type="button"
+                        disabled=move || logging_out.get()
+                        on:click=on_logout
+                        class=compose_button_classes(ButtonVariant::Secondary, ButtonSize::Sm, false, "w-full shrink-0 sm:w-auto")
+                    >
+                        {move || if logging_out.get() { "Wylogowywanie..." } else { "Wyloguj się" }}
+                    </button>
+                </div>
             </div>
         </Card>
     }
 }
 
 #[component]
-fn OrganizerCta(auth: AuthState, has_organizer: bool) -> impl IntoView {
+fn OrganizerCta(auth: AuthState) -> impl IntoView {
     let navigate = StoredValue::new(use_navigate());
     let (error_msg, set_error_msg) = signal(Option::<String>::None);
 
@@ -304,10 +583,8 @@ fn OrganizerCta(auth: AuthState, has_organizer: bool) -> impl IntoView {
                         <p class="mt-1 text-sm leading-relaxed text-ink-secondary">
                             {move || if auth.is_organizer_mode() {
                                 "Możesz zarządzać swoimi zajęciami w panelu organizatora albo wrócić do trybu klienta."
-                            } else if has_organizer {
-                                "Przełącz się na tryb organizatora, aby zarządzać ofertą, terminami i zapisami."
                             } else {
-                                "Przełącz się w tryb organizatora jednym kliknięciem — możesz publikować zajęcia na tym samym koncie."
+                                "Przełącz się na tryb organizatora, aby zarządzać ofertą, terminami i zapisami."
                             }}
                         </p>
                         {move || error_msg.get().map(|message| view! {
@@ -521,6 +798,14 @@ fn BookingsSection() -> impl IntoView {
                                     let status = booking.status;
                                     let cancellable = booking.cancellable;
                                     let cover = booking.cover_image_url.clone();
+                                    let general_chat_href = booking
+                                        .chat_thread_id
+                                        .clone()
+                                        .map(|thread_id| format!("/wiadomosci?watek={thread_id}"));
+                                    let group_chat_href = booking
+                                        .group_chat_thread_id
+                                        .clone()
+                                        .map(|thread_id| format!("/wiadomosci?watek={thread_id}"));
                                     let cancel_target = booking.clone();
 
                                     view! {
@@ -585,22 +870,40 @@ fn BookingsSection() -> impl IntoView {
                                                             </p>
                                                         </div>
 
-                                                        {cancellable.then(|| {
-                                                            let target = cancel_target.clone();
-                                                            view! {
-                                                                <button
-                                                                    type="button"
-                                                                    disabled=move || cancelling.get()
-                                                                    on:click=move |_| {
-                                                                        set_action_error.set(None);
-                                                                        set_pending_cancel.set(Some(target.clone()));
-                                                                    }
-                                                                    class=outline_danger_button_classes()
+                                                        <div class="flex flex-wrap items-center gap-3">
+                                                            {group_chat_href.map(|href| view! {
+                                                                <a
+                                                                    href=href
+                                                                    class="text-xs font-medium text-brand-600 hover:text-brand-700"
                                                                 >
-                                                                    "Anuluj rezerwację"
-                                                                </button>
-                                                            }
-                                                        })}
+                                                                    "Czat grupy"
+                                                                </a>
+                                                            })}
+                                                            {general_chat_href.map(|href| view! {
+                                                                <a
+                                                                    href=href
+                                                                    class="text-xs font-medium text-ink-secondary hover:text-brand-600"
+                                                                >
+                                                                    "Czat ogólny"
+                                                                </a>
+                                                            })}
+                                                            {cancellable.then(|| {
+                                                                let target = cancel_target.clone();
+                                                                view! {
+                                                                    <button
+                                                                        type="button"
+                                                                        disabled=move || cancelling.get()
+                                                                        on:click=move |_| {
+                                                                            set_action_error.set(None);
+                                                                            set_pending_cancel.set(Some(target.clone()));
+                                                                        }
+                                                                        class=outline_danger_button_classes()
+                                                                    >
+                                                                        "Anuluj rezerwację"
+                                                                    </button>
+                                                                }
+                                                            })}
+                                                        </div>
                                                     </div>
                                                 </div>
                                             </div>
@@ -1187,7 +1490,8 @@ fn ProfileDetails(auth: AuthState) -> impl IntoView {
             />
 
             <Card padding=CardPadding::Lg>
-                <dl class="grid gap-5 sm:grid-cols-2">
+                <AvatarEditor auth=auth/>
+                <dl class="mt-6 grid gap-5 sm:grid-cols-2">
                     <div>
                         <dt class="text-xs font-medium uppercase tracking-[0.06em] text-ink-muted">
                             "Imię i nazwisko"
@@ -1236,6 +1540,28 @@ fn ProfileDetails(auth: AuthState) -> impl IntoView {
                     </div>
                 </dl>
 
+                <Show when=move || !is_organizer()>
+                    <div class="mt-6 rounded-[var(--radius-card)] border border-brand-200 bg-gradient-to-br from-brand-50 via-surface to-surface p-4 sm:p-5">
+                        <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                            <div class="min-w-0">
+                                <p class="font-display text-base font-semibold text-ink">
+                                    "Konto organizatora"
+                                </p>
+                                <p class="mt-1 text-sm leading-relaxed text-ink-secondary">
+                                    "Masz obecnie konto klienta. Chcesz dodawać własne zajęcia i zarządzać grupami? Utwórz konto organizatora w dowolnym momencie."
+                                </p>
+                            </div>
+                            <CreateOrganizerAction
+                                auth=auth
+                                variant=ButtonVariant::Primary
+                                size=ButtonSize::Md
+                                class="shrink-0"
+                                label="Utwórz konto organizatora"
+                            />
+                        </div>
+                    </div>
+                </Show>
+
                 <div class="mt-6 flex flex-wrap gap-2 border-t border-line pt-5">
                     <LinkButton href="/szukaj" variant=ButtonVariant::Secondary size=ButtonSize::Sm>
                         "Przeglądaj zajęcia"
@@ -1277,10 +1603,7 @@ pub fn AccountPage() -> impl IntoView {
 
                         match auth.user.get() {
                             None => view! { <GuestPanel/> }.into_any(),
-                            Some(user) => {
-                                let has_organizer = user_has_organizer_access(&user);
-                                account_dashboard(auth, has_organizer).into_any()
-                            }
+                            Some(_user) => account_dashboard(auth).into_any(),
                         }
                     }}
                 </Container>
@@ -1290,12 +1613,20 @@ pub fn AccountPage() -> impl IntoView {
     }
 }
 
-fn account_dashboard(auth: AuthState, has_organizer: bool) -> impl IntoView {
+fn account_dashboard(auth: AuthState) -> impl IntoView {
+    let is_organizer = move || {
+        auth.user
+            .get()
+            .is_some_and(|user| user_has_organizer_access(&user))
+    };
+
     view! {
         <div class="space-y-6">
             <ProfileHeader auth=auth/>
 
-            <OrganizerCta auth=auth has_organizer=has_organizer/>
+            <Show when=is_organizer>
+                <OrganizerCta auth=auth/>
+            </Show>
 
             <AnchorNav/>
 

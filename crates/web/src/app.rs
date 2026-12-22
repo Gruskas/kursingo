@@ -14,6 +14,7 @@ use crate::i18n;
 use crate::pages::account::AccountPage;
 use crate::pages::activity_detail::ActivityDetailPage;
 use crate::pages::auth::{LoginPage, RegisterPage};
+use crate::pages::chat::ChatPage;
 use crate::pages::home::HomePage;
 use crate::pages::organizer::OrganizerPage;
 use crate::pages::search::SearchPage;
@@ -68,6 +69,7 @@ pub fn App() -> impl IntoView {
                 <Route path=StaticSegment("logowanie") view=LoginPage/>
                 <Route path=StaticSegment("rejestracja") view=RegisterPage/>
                 <Route path=StaticSegment("konto") view=AccountPage/>
+                <Route path=StaticSegment("wiadomosci") view=ChatPage/>
                 <Route path=StaticSegment("szukaj") view=SearchPage/>
                 <Route path=StaticSegment("organizer") view=OrganizerPage/>
                 <Route

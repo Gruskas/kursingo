@@ -73,10 +73,29 @@ pub fn IconGrid(#[prop(optional, into)] class: String) -> impl IntoView {
 }
 
 #[component]
+pub fn IconMessage(#[prop(optional, into)] class: String) -> impl IntoView {
+    view! {
+        <svg class=icon_class(class) viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M20.5 11.5a8.5 8.5 0 0 1-8.5 8.5 8.6 8.6 0 0 1-3.8-.9L3 20.5l1.4-5.2a8.6 8.6 0 0 1-.9-3.8 8.5 8.5 0 0 1 8.5-8.5h.5a8.5 8.5 0 0 1 8 8v.5Z"/>
+        </svg>
+    }
+}
+
+#[component]
 pub fn IconChevronDown(#[prop(optional, into)] class: String) -> impl IntoView {
     view! {
         <svg class=icon_class(class) viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="m6 9 6 6 6-6"/>
+        </svg>
+    }
+}
+
+#[component]
+pub fn IconArrowLeft(#[prop(optional, into)] class: String) -> impl IntoView {
+    view! {
+        <svg class=icon_class(class) viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M19 12H5"/>
+            <path d="m11 18-6-6 6-6"/>
         </svg>
     }
 }
@@ -87,6 +106,16 @@ pub fn IconArrowRight(#[prop(optional, into)] class: String) -> impl IntoView {
         <svg class=icon_class(class) viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M5 12h14"/>
             <path d="m13 6 6 6-6 6"/>
+        </svg>
+    }
+}
+
+#[component]
+pub fn IconSend(#[prop(optional, into)] class: String) -> impl IntoView {
+    view! {
+        <svg class=icon_class(class) viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21.5 2.5 10.5 13.5"/>
+            <path d="m21.5 2.5-6.8 19-4.2-8-8-4.2 19-6.8Z"/>
         </svg>
     }
 }
@@ -317,6 +346,29 @@ pub fn IconMoon(#[prop(optional, into)] class: String) -> impl IntoView {
     view! {
         <svg class=icon_class(class) viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11Z"/>
+        </svg>
+    }
+}
+
+#[component]
+pub fn IconUpload(#[prop(optional, into)] class: String) -> impl IntoView {
+    view! {
+        <svg class=icon_class(class) viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <path d="m17 8-5-5-5 5"/>
+            <path d="M12 3v12"/>
+        </svg>
+    }
+}
+
+#[component]
+pub fn IconTrash(#[prop(optional, into)] class: String) -> impl IntoView {
+    view! {
+        <svg class=icon_class(class) viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 6h18"/>
+            <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/>
+            <path d="M10 11v6M14 11v6"/>
         </svg>
     }
 }

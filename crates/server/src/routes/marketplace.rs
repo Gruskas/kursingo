@@ -395,6 +395,7 @@ struct ActivityDetailRow {
     category_slug: String,
     category_name: String,
     organizer_slug: String,
+    organizer_user_id: Uuid,
     organizer_name: String,
     organizer_bio: Option<String>,
     organizer_website_url: Option<String>,
@@ -469,6 +470,7 @@ pub async fn get_activity(
             c.slug AS category_slug,
             COALESCE(t_req.name, t_pl.name, c.slug) AS category_name,
             o.slug AS organizer_slug,
+            o.user_id AS organizer_user_id,
             o.display_name AS organizer_name,
             o.bio AS organizer_bio,
             o.website_url AS organizer_website_url,
@@ -596,6 +598,7 @@ pub async fn get_activity(
         category_slug: row.category_slug,
         category_name: row.category_name,
         organizer: OrganizerSummary {
+            user_id: Some(row.organizer_user_id.to_string()),
             slug: row.organizer_slug,
             display_name: row.organizer_name,
             bio: row.organizer_bio,

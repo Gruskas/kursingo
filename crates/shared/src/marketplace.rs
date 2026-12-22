@@ -120,6 +120,8 @@ pub struct CategorySummary {
 /// Public organizer summary shown on activity detail pages.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OrganizerSummary {
+    #[serde(default)]
+    pub user_id: Option<String>,
     pub slug: String,
     pub display_name: String,
     pub bio: Option<String>,

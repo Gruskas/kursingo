@@ -8,6 +8,8 @@ use kurs_shared::booking::BookingSummary;
 #[cfg(target_arch = "wasm32")]
 use kurs_shared::booking::CreateBookingRequest;
 #[cfg(target_arch = "wasm32")]
+use kurs_shared::chat::{ChatThreadSummary, StartDirectChatRequest};
+#[cfg(target_arch = "wasm32")]
 use kurs_shared::marketplace::is_valid_slug;
 use kurs_shared::marketplace::{
     ActivityDetail, ActivityGroupDto, ActivitySessionDto, DeliveryModeDto, format_price_minor,
@@ -18,7 +20,7 @@ use kurs_shared::participants::ParticipantListResponse;
 use leptos::prelude::*;
 use leptos_meta::Title;
 #[cfg(target_arch = "wasm32")]
-use leptos_router::hooks::use_params_map;
+use leptos_router::hooks::{use_navigate, use_params_map};
 
 use crate::auth::{AuthState, use_auth};
 use crate::components::footer::Footer;
@@ -31,7 +33,8 @@ use crate::data::format::{
 };
 use crate::design_system::{
     Badge, BadgeTone, ButtonSize, ButtonVariant, Card, CardPadding, Container, IconArrowRight,
-    IconCalendar, IconCheckCircle, IconMapPin, IconShieldCheck, IconSparkles, IconStar, IconUsers,
+    IconCalendar, IconCheckCircle, IconMapPin, IconMessage, IconShieldCheck, IconSparkles, IconStar,
+    IconUsers,
     LinkButton, button::compose_button_classes,
 };
 
@@ -258,6 +261,39 @@ fn BookingSection(
                                     {format!("Uczestnik: {}", summary.participant_name)}
                                 </p>
                             </div>
+                            {(summary.group_chat_thread_id.is_some() || summary.chat_thread_id.is_some()).then(|| {
+                                let group_thread = summary.group_chat_thread_id.clone();
+                                let general_thread = summary.chat_thread_id.clone();
+                                view! {
+                                    <div class="rounded-[var(--radius-control)] border border-brand-500/20 bg-brand-50 p-4 space-y-2">
+                                        <p class="text-xs leading-relaxed text-ink-secondary">
+                                            "Dołączono Cię automatycznie do czatu Twojej grupy oraz czatu ogólnego zajęć."
+                                        </p>
+                                        {group_thread.map(|thread_id| view! {
+                                            <LinkButton
+                                                href=format!("/wiadomosci?watek={thread_id}")
+                                                variant=ButtonVariant::Primary
+                                                size=ButtonSize::Sm
+                                                full_width=true
+                                            >
+                                                <IconMessage class="h-4 w-4"/>
+                                                "Otwórz czat grupy"
+                                            </LinkButton>
+                                        })}
+                                        {general_thread.map(|thread_id| view! {
+                                            <LinkButton
+                                                href=format!("/wiadomosci?watek={thread_id}")
+                                                variant=ButtonVariant::Secondary
+                                                size=ButtonSize::Sm
+                                                full_width=true
+                                            >
+                                                <IconMessage class="h-4 w-4"/>
+                                                "Czat ogólny zajęć"
+                                            </LinkButton>
+                                        })}
+                                    </div>
+                                }
+                            })}
                             <button
                                 type="button"
                                 on:click=move |_| booking_success.set(None)
@@ -435,12 +471,17 @@ pub fn ActivityDetailPage() -> impl IntoView {
     let auth = use_auth();
     #[cfg(target_arch = "wasm32")]
     let params = use_params_map();
+    #[cfg(target_arch = "wasm32")]
+    let navigate = StoredValue::new(use_navigate());
 
     let detail = RwSignal::new(Option::<ActivityDetail>::None);
     let loading = RwSignal::new(true);
     let load_error = RwSignal::new(Option::<String>::None);
     #[cfg(target_arch = "wasm32")]
     let reload_token = RwSignal::new(0u32);
+
+    let dm_busy = RwSignal::new(false);
+    let dm_error = RwSignal::new(Option::<String>::None);
 
     let participants = RwSignal::new(Option::<Vec<ParticipantDto>>::None);
     let participants_loading = RwSignal::new(false);
@@ -648,6 +689,8 @@ pub fn ActivityDetailPage() -> impl IntoView {
         let is_featured = activity.is_featured;
         let groups = activity.groups.clone();
         let organizer = activity.organizer.clone();
+        let organizer_user_id = organizer.user_id.clone();
+        let activity_slug_for_dm = activity.slug.clone();
         let organizer_initial = organizer
             .display_name
             .chars()
@@ -655,8 +698,43 @@ pub fn ActivityDetailPage() -> impl IntoView {
             .map(|character| character.to_string())
             .unwrap_or_default();
 
+        let on_message_organizer = move |_| {
+            if dm_busy.get_untracked() {
+                return;
+            }
+            dm_error.set(None);
+            dm_busy.set(true);
+
+            #[cfg(target_arch = "wasm32")]
+            {
+                let slug = activity_slug_for_dm.clone();
+                leptos::task::spawn_local(async move {
+                    let url = format!("/api/v1/chat/activities/{slug}/direct");
+                    let payload = StartDirectChatRequest {
+                        initial_message: None,
+                    };
+                    match post_json::<StartDirectChatRequest, ChatThreadSummary>(&url, &payload)
+                        .await
+                    {
+                        Ok(thread) => {
+                            let target = format!("/wiadomosci?watek={}", thread.id);
+                            navigate.with_value(|nav| nav(&target, Default::default()));
+                        }
+                        Err(message) => dm_error.set(Some(message)),
+                    }
+                    dm_busy.set(false);
+                });
+            }
+
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                let _ = &activity_slug_for_dm;
+                dm_busy.set(false);
+            }
+        };
+
         view! {
-            <div class="mt-6 grid gap-8 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start">
+            <div class="mt-6 grid gap-8 lg:grid-cols-[minmax(0,1fr)_24rem] xl:grid-cols-[minmax(0,1fr)_27rem] lg:items-start">
                 <div class="min-w-0 space-y-7">
                     <div class="overflow-hidden rounded-[var(--radius-panel)] border border-line bg-surface shadow-card">
                         <div class="relative aspect-[16/9] w-full overflow-hidden bg-gradient-to-br from-brand-100 via-surface-subtle to-brand-50">
@@ -751,6 +829,62 @@ pub fn ActivityDetailPage() -> impl IntoView {
                                     </a>
                                 })}
                             </div>
+                        </div>
+                        <div class="mt-4 border-t border-line pt-3">
+                            {move || {
+                                if !auth.is_logged_in() {
+                                    return view! {
+                                        <a
+                                            href="/logowanie"
+                                            class="inline-flex items-center gap-1.5 text-xs font-medium text-brand-600 transition-colors hover:text-brand-700"
+                                        >
+                                            <IconMessage class="h-3.5 w-3.5"/>
+                                            "Zaloguj się, aby napisać do organizatora"
+                                        </a>
+                                    }
+                                    .into_any();
+                                }
+
+                                let is_self = auth
+                                    .user
+                                    .get()
+                                    .zip(organizer_user_id.as_deref())
+                                    .is_some_and(|(u, org_uid)| u.id == org_uid);
+
+                                if is_self {
+                                    return view! {
+                                        <a
+                                            href="/wiadomosci"
+                                            class="inline-flex items-center gap-1.5 text-xs font-medium text-brand-600 transition-colors hover:text-brand-700"
+                                        >
+                                            <IconMessage class="h-3.5 w-3.5"/>
+                                            "Otwórz wiadomości do tych zajęć"
+                                        </a>
+                                    }
+                                    .into_any();
+                                }
+
+                                let on_click = on_message_organizer.clone();
+                                view! {
+                                    <div class="flex flex-col items-start gap-2">
+                                        <button
+                                            type="button"
+                                            disabled=move || dm_busy.get()
+                                            on:click=on_click
+                                            class=compose_button_classes(ButtonVariant::Soft, ButtonSize::Sm, false, "")
+                                        >
+                                            <IconMessage class="h-4 w-4"/>
+                                            {move || if dm_busy.get() { "Otwieranie rozmowy..." } else { "Napisz wiadomość prywatną" }}
+                                        </button>
+                                        {move || dm_error.get().map(|message| view! {
+                                            <p role="alert" class="text-xs font-medium text-danger-600">
+                                                {message}
+                                            </p>
+                                        })}
+                                    </div>
+                                }
+                                .into_any()
+                            }}
                         </div>
                     </Card>
 

@@ -80,6 +80,9 @@ pub struct AuthUserResponse {
     pub display_name: String,
     pub preferred_locale: String,
     pub roles: Vec<AccountRole>,
+    /// Server-hosted avatar path (e.g. `/uploads/av-….png`), or `None` when unset.
+    #[serde(default)]
+    pub avatar_url: Option<String>,
 }
 
 /// Non-failing session check payload returned by `GET /api/v1/auth/session`.

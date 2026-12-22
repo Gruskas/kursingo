@@ -185,6 +185,7 @@ impl DevStore {
             display_name,
             preferred_locale,
             roles,
+            avatar_url: None,
         })
     }
 
@@ -212,6 +213,7 @@ impl DevStore {
                 display_name: user.display_name.clone(),
                 preferred_locale: user.preferred_locale.clone(),
                 roles: user.roles.clone(),
+                avatar_url: None,
             },
             user.password_hash.clone(),
         )))
@@ -269,6 +271,7 @@ impl DevStore {
             display_name: user.display_name.clone(),
             preferred_locale: user.preferred_locale.clone(),
             roles: user.roles.clone(),
+            avatar_url: None,
         }))
     }
 
@@ -317,6 +320,7 @@ impl DevStore {
             display_name: user.display_name.clone(),
             preferred_locale: user.preferred_locale.clone(),
             roles: user.roles.clone(),
+            avatar_url: None,
         })
     }
 
@@ -566,6 +570,7 @@ fn build_seed_catalog(now: DateTime<Utc>) -> Vec<DevCatalogRecord> {
                     category_slug: cat.slug.to_string(),
                     category_name: cat.name.to_string(),
                     organizer: OrganizerSummary {
+                        user_id: None,
                         slug: org.slug.to_string(),
                         display_name: org.display_name.to_string(),
                         bio: Some(org.bio.to_string()),
