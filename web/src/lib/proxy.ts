@@ -1,0 +1,94 @@
+/**
+ * Runtime HTTP reverse proxy to the Rust API server (`API_ORIGIN`).
+ *
+ * Unlike `next.config.ts` `rewrites()` (which bake `API_ORIGIN` at build time),
+ * reading `process.env.API_ORIGIN` inside Route Handlers ensures `next start`
+ * always honors the runtime `API_ORIGIN` environment variable while preserving
+ * same-origin `HttpOnly` session cookies, query strings, raw binary uploads
+ * (avatars/covers), and binary image downloads (`/uploads/*`).
+ */
+export async function proxyRequest(
+  request: Request,
+  upstreamPath: string,
+): Promise<Response> {
+  const apiOrigin = (process.env.API_ORIGIN || 'http://127.0.0.1:8080').replace(
+    /\/+$/,
+    '',
+  );
+  const incomingUrl = new URL(request.url);
+  const targetUrl = `${apiOrigin}${upstreamPath}${incomingUrl.search}`;
+
+  const headers = new Headers();
+  const forwardHeaders = [
+    'cookie',
+    'content-type',
+    'accept',
+    'authorization',
+    'if-none-match',
+    'if-modified-since',
+    'user-agent',
+  ] as const;
+
+  for (const name of forwardHeaders) {
+    const value = request.headers.get(name);
+    if (value) headers.set(name, value);
+  }
+
+  const method = request.method.toUpperCase();
+  const hasBody = method !== 'GET' && method !== 'HEAD';
+  const body = hasBody ? await request.arrayBuffer() : undefined;
+
+  let upstream: Response;
+  try {
+    upstream = await fetch(targetUrl, {
+      method,
+      headers,
+      body: body && body.byteLength > 0 ? body : undefined,
+      cache: 'no-store',
+      redirect: 'manual',
+    });
+  } catch {
+    return Response.json(
+      {
+        code: 'upstream_unreachable',
+        message: 'Brak połączenia z serwerem API. Spróbuj ponownie.',
+      },
+      { status: 502 },
+    );
+  }
+
+  const responseHeaders = new Headers();
+  const passthroughHeaders = [
+    'content-type',
+    'cache-control',
+    'etag',
+    'last-modified',
+    'content-disposition',
+    'x-content-type-options',
+    'location',
+  ] as const;
+
+  for (const name of passthroughHeaders) {
+    const value = upstream.headers.get(name);
+    if (value) responseHeaders.set(name, value);
+  }
+
+  const setCookies = (
+    upstream.headers as Headers & { getSetCookie?: () => string[] }
+  ).getSetCookie?.();
+  for (const setCookie of setCookies ?? []) {
+    responseHeaders.append('set-cookie', setCookie);
+  }
+
+  if (upstream.status === 204 || upstream.status === 304 || method === 'HEAD') {
+    return new Response(null, {
+      status: upstream.status,
+      headers: responseHeaders,
+    });
+  }
+
+  return new Response(await upstream.arrayBuffer(), {
+    status: upstream.status,
+    headers: responseHeaders,
+  });
+}

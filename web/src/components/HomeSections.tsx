@@ -1,0 +1,502 @@
+'use client';
+
+import { useState, type CSSProperties } from 'react';
+import Link from 'next/link';
+
+import { ActivityCard } from '@/components/ActivityCard';
+import { Badge } from '@/components/design-system/Badge';
+import { composeButtonClasses } from '@/components/design-system/Button';
+import { Card } from '@/components/design-system/Card';
+import {
+  IconActivity,
+  IconArrowRight,
+  IconCalendar,
+  IconCheckCircle,
+  IconCode,
+  IconDumbbell,
+  IconGlobe,
+  IconLayers,
+  IconMusic,
+  IconPalette,
+  IconShieldCheck,
+  IconSmile,
+  IconUsers,
+  IconUtensils,
+} from '@/components/design-system/icons';
+import { Section, SectionHeading } from '@/components/design-system/Layout';
+import {
+  allDemoActivities,
+  DEMO_CATEGORIES,
+  DEMO_CITIES,
+  FEATURED_ACTIVITIES,
+  RECOMMENDED_ACTIVITIES,
+  type CategoryIcon,
+} from '@/lib/demo';
+import { useAuth } from '@/providers/AuthProvider';
+
+function renderCategoryIcon(icon: CategoryIcon) {
+  switch (icon) {
+    case 'sport':
+      return <IconDumbbell className="h-5 w-5" />;
+    case 'languages':
+      return <IconGlobe className="h-5 w-5" />;
+    case 'music':
+      return <IconMusic className="h-5 w-5" />;
+    case 'dance':
+      return <IconActivity className="h-5 w-5" />;
+    case 'art':
+      return <IconPalette className="h-5 w-5" />;
+    case 'coding':
+      return <IconCode className="h-5 w-5" />;
+    case 'cooking':
+      return <IconUtensils className="h-5 w-5" />;
+    case 'kids':
+      return <IconSmile className="h-5 w-5" />;
+  }
+}
+
+function revealStyle(delayMs: number): CSSProperties {
+  return { '--reveal-delay': `${delayMs}ms` } as CSSProperties;
+}
+
+export function CategoriesSection() {
+  return (
+    <Section id="kategorie" surface="canvas" className="home-section-canvas">
+      <div
+        data-scroll-reveal=""
+        className="scroll-reveal flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between"
+      >
+        <SectionHeading
+          eyebrow="Kategorie"
+          title="Popularne kategorie zajęć"
+          subtitle="Wybierz obszar, który najbardziej pasuje do Twoich celów lub zainteresowań dziecka."
+        />
+        <a
+          href="#wyroznione"
+          className="inline-flex items-center gap-1.5 text-sm font-medium text-brand-600 hover:text-brand-700 transition-colors shrink-0"
+        >
+          Zobacz przykładowe zajęcia
+          <IconArrowRight className="h-4 w-4" />
+        </a>
+      </div>
+
+      <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {DEMO_CATEGORIES.map((cat, idx) => (
+          <a
+            key={cat.slug}
+            href="#w-okolicy"
+            data-scroll-reveal=""
+            style={revealStyle((idx % 4) * 55)}
+            className="scroll-reveal group focus-ring rounded-[var(--radius-card)]"
+          >
+            <Card padding="md" interactive className="h-full">
+              <div className="flex items-start justify-between gap-3">
+                <span className="inline-flex h-11 w-11 items-center justify-center rounded-[var(--radius-control)] bg-brand-100 text-brand-600 transition-colors group-hover:bg-brand-500 group-hover:text-white">
+                  {renderCategoryIcon(cat.icon)}
+                </span>
+                <span className="text-xs font-semibold text-ink-muted tabular-nums">
+                  {cat.listingCount}
+                </span>
+              </div>
+              <h3 className="mt-4 font-display text-base font-semibold text-ink group-hover:text-brand-600 transition-colors">
+                {cat.label}
+              </h3>
+              <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
+                {cat.subtitle}
+              </p>
+            </Card>
+          </a>
+        ))}
+      </div>
+    </Section>
+  );
+}
+
+export function FeaturedSection() {
+  return (
+    <Section
+      id="wyroznione"
+      surface="white"
+      className="home-section-surface border-y border-line"
+    >
+      <div
+        data-scroll-reveal=""
+        className="scroll-reveal flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between"
+      >
+        <SectionHeading
+          eyebrow="Wybrane dla Ciebie"
+          title="Wyróżnione zajęcia"
+          subtitle="Przykładowe oferty pokazujące, jak przejrzyście prezentujemy grupy, terminy i ceny."
+        />
+        <Badge tone="outline">Dane przykładowe</Badge>
+      </div>
+
+      <div className="mt-10 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+        {FEATURED_ACTIVITIES.map((item, idx) => (
+          <div
+            key={item.id}
+            data-scroll-reveal=""
+            style={revealStyle(idx * 70)}
+            className="scroll-reveal h-full [&>*]:h-full"
+          >
+            <ActivityCard activity={item} />
+          </div>
+        ))}
+      </div>
+    </Section>
+  );
+}
+
+export function RecommendedSection() {
+  return (
+    <Section id="polecane" surface="canvas" className="home-section-canvas">
+      <div data-scroll-reveal="" className="scroll-reveal">
+        <SectionHeading
+          eyebrow="Rekomendacje"
+          title="Polecane zajęcia i warsztaty"
+          subtitle="Małe grupy, sprawdzeni instruktorzy i czytelny harmonogram — stacjonarnie oraz online."
+        />
+      </div>
+
+      <div className="mt-10 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+        {RECOMMENDED_ACTIVITIES.map((item, idx) => (
+          <div
+            key={item.id}
+            data-scroll-reveal=""
+            style={revealStyle(idx * 70)}
+            className="scroll-reveal h-full [&>*]:h-full"
+          >
+            <ActivityCard activity={item} />
+          </div>
+        ))}
+      </div>
+    </Section>
+  );
+}
+
+export function NearbySection() {
+  const [selectedCity, setSelectedCity] = useState('Wszystkie');
+
+  const all = allDemoActivities();
+  const filtered =
+    selectedCity === 'Wszystkie'
+      ? all.slice(0, 3)
+      : all.filter((item) => item.city === selectedCity);
+
+  return (
+    <Section id="w-okolicy" surface="white" className="home-section-surface border-y border-line">
+      <div
+        data-scroll-reveal=""
+        className="scroll-reveal flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between"
+      >
+        <SectionHeading
+          eyebrow="Blisko Ciebie"
+          title="Popularne w Twojej okolicy"
+          subtitle="Przełącz miasto, aby zobaczyć podgląd filtrowania zajęć po lokalizacji lub trybie online."
+        />
+
+        <div className="flex flex-wrap gap-2" role="tablist" aria-label="Filtr miasta">
+          {DEMO_CITIES.map((city) => {
+            const isActive = selectedCity === city;
+            return (
+              <button
+                key={city}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                onClick={() => setSelectedCity(city)}
+                className={
+                  isActive
+                    ? 'rounded-full bg-brand-500 px-3.5 py-1.5 text-xs font-medium text-white shadow-xs transition-colors cursor-pointer focus-ring'
+                    : 'rounded-full border border-line bg-canvas px-3.5 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:border-brand-300 hover:text-ink cursor-pointer focus-ring'
+                }
+              >
+                {city}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div
+        data-scroll-reveal=""
+        style={revealStyle(80)}
+        className="scroll-reveal mt-10 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3"
+      >
+        {filtered.map((item) => (
+          <ActivityCard key={item.id} activity={item} />
+        ))}
+      </div>
+    </Section>
+  );
+}
+
+const HOW_STEPS = [
+  {
+    number: '01',
+    title: 'Odkryj zajęcia',
+    body: 'Przeszukuj kursy, lekcje indywidualne i warsztaty według kategorii, wieku, miasta lub zajęć online.',
+  },
+  {
+    number: '02',
+    title: 'Wybierz grupę i termin',
+    body: 'Sprawdź harmonogram, wolne miejsca, poziom zaawansowania i jasne zasady uczestnictwa przed zapisem.',
+  },
+  {
+    number: '03',
+    title: 'Zapisz się i zarządzaj wszystkim',
+    body: 'Wszystkie rezerwacje, przypomnienia i informacje od organizatora będą dostępne w jednym panelu.',
+  },
+];
+
+export function HowItWorksSection() {
+  return (
+    <Section id="jak-to-dziala" surface="tint" className="home-section-tint">
+      <div data-scroll-reveal="" className="scroll-reveal">
+        <SectionHeading
+          eyebrow="Jak to działa"
+          title="Od pomysłu do pierwszych zajęć w trzech krokach"
+          subtitle="Projektujemy platformę tak, aby zapis na zajęcia trwał minutę — bez telefonów i rozrzuconych wiadomości."
+          align="center"
+        />
+      </div>
+
+      <div className="mt-12 grid grid-cols-1 gap-6 md:grid-cols-3">
+        {HOW_STEPS.map((step, idx) => (
+          <div key={step.number} data-scroll-reveal="" style={revealStyle(idx * 80)} className="scroll-reveal h-full">
+            <Card padding="lg" className="relative h-full border-brand-200/70">
+              <span className="font-display text-sm font-bold text-brand-500 tabular-nums">
+                {step.number}
+              </span>
+              <h3 className="mt-3 font-display text-lg font-semibold text-ink">
+                {step.title}
+              </h3>
+              <p className="mt-2 text-sm leading-relaxed text-ink-secondary">{step.body}</p>
+            </Card>
+          </div>
+        ))}
+      </div>
+    </Section>
+  );
+}
+
+const PARTICIPANT_POINTS = [
+  'Wiarygodne informacje o wieku, poziomie i wielkości grupy',
+  'Przejrzysty podział na zajęcia stacjonarne i online',
+  'Wygodne zarządzanie zapisami dla siebie i dzieci w jednym miejscu',
+  'Czytelne zasady rezygnacji i przypomnienia o nadchodzących spotkaniach',
+];
+
+const ORGANIZER_POINTS = [
+  'Tworzenie zajęć, cyklicznych grup i limitów miejsc w kilku kliknięciach',
+  'Przejrzyste listy uczestników oraz wygodne sprawdzanie obecności',
+  'Dotarcie do lokalnych rodziców, uczniów i dorosłych szukających zajęć',
+  'Prosty, uczciwy model biznesowy: 2% prowizji od kwalifikowanych transakcji',
+];
+
+export function BenefitsSection() {
+  const { isLoggedIn } = useAuth();
+
+  return (
+    <Section id="korzysci" surface="white" className="home-section-surface">
+      <div className="grid gap-12 lg:grid-cols-2 lg:items-center lg:gap-16">
+        <div data-scroll-reveal="" className="scroll-reveal">
+          <p className="text-xs font-semibold uppercase tracking-[0.08em] text-brand-600">
+            Dla uczestników i rodziców
+          </p>
+          <h2 className="mt-2.5 font-display text-2xl font-semibold tracking-[-0.02em] text-ink sm:text-3xl">
+            Mniej szukania, więcej spokoju w tygodniu
+          </h2>
+          <p className="mt-3 text-base leading-relaxed text-ink-secondary">
+            Zaprojektowane z myślą o rodzinach i dorosłych, którzy cenią czas,
+            przejrzystość i bezpieczeństwo danych.
+          </p>
+
+          <ul className="mt-6 space-y-3.5">
+            {PARTICIPANT_POINTS.map((point) => (
+              <li key={point} className="flex items-start gap-3 text-sm text-ink-secondary">
+                <span className="mt-0.5 text-brand-500">
+                  <IconCheckCircle className="h-5 w-5" />
+                </span>
+                <span>{point}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        <div data-scroll-reveal="" style={revealStyle(100)} className="scroll-reveal">
+          <Card padding="lg" className="bg-canvas border-line">
+            <div className="flex items-center justify-between border-b border-line pb-4">
+              <div>
+                <p className="text-xs font-medium text-ink-muted">Podgląd harmonogramu</p>
+                <p className="mt-0.5 font-display text-base font-semibold text-ink">
+                  Najbliższe zajęcia
+                </p>
+              </div>
+              <Badge tone="brand">Ten tydzień</Badge>
+            </div>
+            <div className="mt-4 space-y-3">
+              <div className="flex items-center justify-between rounded-[var(--radius-control)] border border-line bg-surface p-3.5">
+                <div className="flex items-center gap-3">
+                  <span className="flex h-9 w-9 items-center justify-center rounded-[var(--radius-control)] bg-brand-100 text-brand-600">
+                    <IconCalendar className="h-4 w-4" />
+                  </span>
+                  <div>
+                    <p className="text-sm font-semibold text-ink">Tenis ziemny · grupa A</p>
+                    <p className="text-xs text-ink-muted">Wtorek, 18:30 · Mokotów</p>
+                  </div>
+                </div>
+                <Badge tone="success">Zapisano</Badge>
+              </div>
+              <div className="flex items-center justify-between rounded-[var(--radius-control)] border border-line bg-surface p-3.5">
+                <div className="flex items-center gap-3">
+                  <span className="flex h-9 w-9 items-center justify-center rounded-[var(--radius-control)] bg-brand-100 text-brand-600">
+                    <IconUsers className="h-4 w-4" />
+                  </span>
+                  <div>
+                    <p className="text-sm font-semibold text-ink">Robotyka i Python</p>
+                    <p className="text-xs text-ink-muted">Piątek, 16:30 · Śródmieście</p>
+                  </div>
+                </div>
+                <Badge tone="neutral">10–14 lat</Badge>
+              </div>
+              <div className="flex items-center justify-between rounded-[var(--radius-control)] border border-line bg-surface p-3.5">
+                <div className="flex items-center gap-3">
+                  <span className="flex h-9 w-9 items-center justify-center rounded-[var(--radius-control)] bg-brand-100 text-brand-600">
+                    <IconShieldCheck className="h-4 w-4" />
+                  </span>
+                  <div>
+                    <p className="text-sm font-semibold text-ink">Bezpieczeństwo i prywatność</p>
+                    <p className="text-xs text-ink-muted">Osobne profile opiekuna i uczestnika</p>
+                  </div>
+                </div>
+                <Badge tone="outline">Plan</Badge>
+              </div>
+            </div>
+          </Card>
+        </div>
+      </div>
+
+      <div
+        id="dla-organizatorow"
+        className="mt-20 grid gap-12 border-t border-line pt-20 lg:grid-cols-2 lg:items-center lg:gap-16"
+      >
+        <div data-scroll-reveal="" className="scroll-reveal order-2 lg:order-1">
+          <Card
+            padding="lg"
+            className="bg-[#191827] text-white border-[#191827] dark:bg-[#19172c] dark:border-brand-400/25"
+          >
+            <div className="flex items-center justify-between gap-4 border-b border-white/10 pb-5">
+              <div>
+                <p className="text-xs font-medium text-white/60">Model prowizyjny</p>
+                <p className="mt-1 font-display text-3xl font-bold tracking-tight tabular-nums">
+                  2%
+                </p>
+              </div>
+              <span className="inline-flex h-11 w-11 items-center justify-center rounded-[var(--radius-control)] bg-brand-500/25 text-brand-300 dark:text-brand-400">
+                <IconLayers className="h-5 w-5" />
+              </span>
+            </div>
+            <p className="mt-4 text-sm leading-relaxed text-white/75">
+              Bez ukrytych abonamentów na start. Płatności online (w tym karty i BLIK)
+              zintegrujemy poprzez licencjonowanego operatora marketplace — bez własnego
+              portfela środków.
+            </p>
+            <div className="mt-6 grid grid-cols-2 gap-3 text-xs">
+              <div className="rounded-[var(--radius-control)] border border-white/10 bg-white/5 p-3.5">
+                <p className="font-semibold text-white">Grupy i limity</p>
+                <p className="mt-1 text-white/60">Cykliczne harmonogramy</p>
+              </div>
+              <div className="rounded-[var(--radius-control)] border border-white/10 bg-white/5 p-3.5">
+                <p className="font-semibold text-white">Lista obecności</p>
+                <p className="mt-1 text-white/60">Historia i frekwencja</p>
+              </div>
+            </div>
+          </Card>
+        </div>
+
+        <div data-scroll-reveal="" style={revealStyle(100)} className="scroll-reveal order-1 lg:order-2">
+          <p className="text-xs font-semibold uppercase tracking-[0.08em] text-brand-600">
+            Dla organizatorów i instruktorów
+          </p>
+          <h2 className="mt-2.5 font-display text-2xl font-semibold tracking-[-0.02em] text-ink sm:text-3xl">
+            Jedno narzędzie do promocji i prowadzenia grup
+          </h2>
+          <p className="mt-3 text-base leading-relaxed text-ink-secondary">
+            Niezależnie od tego, czy prowadzisz szkołę tańca, klub sportowy, pracownię
+            czy lekcje indywidualne — Kursingo porządkuje zapisy i obecność.
+          </p>
+
+          <ul className="mt-6 space-y-3.5">
+            {ORGANIZER_POINTS.map((point) => (
+              <li key={point} className="flex items-start gap-3 text-sm text-ink-secondary">
+                <span className="mt-0.5 text-brand-500">
+                  <IconCheckCircle className="h-5 w-5" />
+                </span>
+                <span>{point}</span>
+              </li>
+            ))}
+          </ul>
+
+          <div className="mt-8 flex flex-wrap gap-3">
+            <Link
+              href={isLoggedIn ? '/konto#profil' : '/rejestracja'}
+              className={composeButtonClasses('primary', 'lg', false)}
+            >
+              Dołącz jako organizator
+              <IconArrowRight className="h-4 w-4" />
+            </Link>
+          </div>
+        </div>
+      </div>
+    </Section>
+  );
+}
+
+export function CtaSection() {
+  return (
+    <Section surface="canvas" className="home-section-canvas">
+      <div
+        data-scroll-reveal=""
+        className="scroll-reveal relative overflow-hidden rounded-[var(--radius-panel)] border border-brand-200 bg-brand-100/90 backdrop-blur-sm px-6 py-12 text-center sm:px-12 sm:py-16"
+      >
+        <div
+          aria-hidden="true"
+          data-parallax-el=""
+          data-parallax-speed="0.22"
+          data-parallax-x="-0.03"
+          className="parallax-el pointer-events-none absolute -right-24 -top-24 h-64 w-64 rounded-full bg-brand-500/15 blur-2xl"
+        />
+        <div
+          aria-hidden="true"
+          data-parallax-el=""
+          data-parallax-speed="-0.18"
+          data-parallax-x="0.03"
+          className="parallax-el pointer-events-none absolute -bottom-24 -left-24 h-64 w-64 rounded-full bg-brand-600/12 blur-2xl"
+        />
+
+        <div className="relative mx-auto max-w-3xl">
+          <h2 className="font-display text-2xl font-bold tracking-[-0.02em] text-ink sm:text-3xl lg:text-4xl">
+            Gotowy na nowe zajęcia lub nowych uczestników?
+          </h2>
+          <p className="mt-3.5 text-base leading-relaxed text-ink-secondary">
+            Budujemy platformę etap po etapie. Sprawdź przykładową ofertę lub wróć do
+            wyszukiwarki, aby przetestować interfejs.
+          </p>
+          <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
+            <a
+              href="#wyszukiwarka"
+              className={composeButtonClasses('primary', 'lg', false)}
+            >
+              Znajdź zajęcia
+              <IconArrowRight className="h-4 w-4" />
+            </a>
+            <a href="#dla-organizatorow" className={composeButtonClasses('secondary', 'lg', false)}>
+              Poznaj ofertę dla organizatorów
+            </a>
+          </div>
+        </div>
+      </div>
+    </Section>
+  );
+}

@@ -1,0 +1,391 @@
+'use client';
+
+import { useMemo, useState } from 'react';
+import Link from 'next/link';
+
+import { Badge, type BadgeTone } from '@/components/design-system/Badge';
+import { LinkButton, composeButtonClasses } from '@/components/design-system/Button';
+import { Card } from '@/components/design-system/Card';
+import { ConfirmDialog } from '@/components/design-system/Modal';
+import {
+  IconCalendar,
+  IconClock,
+  IconMessage,
+  IconSearch,
+  IconUsers,
+} from '@/components/design-system/icons';
+import { errorMessage, postJson } from '@/lib/api';
+import {
+  bookingStatusLabelPl,
+  formatDatetimeLocalPl,
+  formatPriceMinor,
+  formatTimeLocalPl,
+  initialOf,
+} from '@/lib/format';
+import type { BookingStatus, BookingSummary } from '@/lib/types';
+
+type BookingFilter = 'all' | 'upcoming' | 'cancelled';
+
+function statusBadgeTone(status: BookingStatus): BadgeTone {
+  switch (status) {
+    case 'confirmed':
+      return 'success';
+    case 'attended':
+      return 'brand';
+    case 'no_show':
+      return 'warning';
+    case 'cancelled':
+      return 'neutral';
+  }
+}
+
+function bookingRank(booking: BookingSummary): number {
+  if (booking.status === 'confirmed' && booking.cancellable) return 0;
+  if (booking.status === 'confirmed') return 1;
+  if (booking.status === 'attended') return 2;
+  if (booking.status === 'no_show') return 3;
+  return 4;
+}
+
+export function AccountBookingsTab({
+  bookings,
+  loading,
+  error,
+  participantCount,
+  onReload,
+  onBookingUpdated,
+  onNotify,
+}: {
+  bookings: BookingSummary[];
+  loading: boolean;
+  error: string | null;
+  participantCount: number;
+  onReload: () => void;
+  onBookingUpdated: (updated: BookingSummary) => void;
+  onNotify: (notice: { isError: boolean; message: string }) => void;
+}) {
+  const [filter, setFilter] = useState<BookingFilter>('all');
+  const [search, setSearch] = useState('');
+  const [cancelTarget, setCancelTarget] = useState<BookingSummary | null>(null);
+  const [cancelling, setCancelling] = useState(false);
+
+  const sorted = useMemo(
+    () =>
+      [...bookings].sort(
+        (a, b) =>
+          bookingRank(a) - bookingRank(b) ||
+          b.session_starts_at.localeCompare(a.session_starts_at),
+      ),
+    [bookings],
+  );
+
+  const counts = useMemo(() => {
+    const upcoming = bookings.filter((b) => b.status === 'confirmed').length;
+    const cancelled = bookings.filter((b) => b.status === 'cancelled').length;
+    return { all: bookings.length, upcoming, cancelled };
+  }, [bookings]);
+
+  const visible = useMemo(() => {
+    const needle = search.trim().toLowerCase();
+    return sorted.filter((b) => {
+      if (filter === 'upcoming' && b.status !== 'confirmed') return false;
+      if (filter === 'cancelled' && b.status !== 'cancelled') return false;
+      if (!needle) return true;
+      return (
+        b.activity_title.toLowerCase().includes(needle) ||
+        b.organizer_name.toLowerCase().includes(needle) ||
+        b.participant_name.toLowerCase().includes(needle) ||
+        b.group_name.toLowerCase().includes(needle)
+      );
+    });
+  }, [sorted, filter, search]);
+
+  const confirmCancel = async () => {
+    if (!cancelTarget || cancelling) return;
+    setCancelling(true);
+    try {
+      const updated = await postJson<undefined, BookingSummary>(
+        `/api/v1/bookings/${cancelTarget.id}/cancel`,
+      );
+      onBookingUpdated(updated);
+      setCancelTarget(null);
+      onNotify({
+        isError: false,
+        message: `Rezerwacja na „${updated.activity_title}” została anulowana.`,
+      });
+    } catch (err) {
+      onNotify({ isError: true, message: errorMessage(err) });
+    } finally {
+      setCancelling(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h1 className="font-display text-2xl font-bold tracking-[-0.025em] text-ink">
+            Moje rezerwacje
+          </h1>
+          <p className="mt-1 text-sm text-ink-secondary">
+            Zarządzaj swoimi zapisami, sprawdzaj terminy i przechodź bezpośrednio do czatu grupy.
+          </p>
+        </div>
+        <LinkButton href="/szukaj" variant="primary" size="sm">
+          Znajdź zajęcia
+        </LinkButton>
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-3">
+        <div className="rounded-[var(--radius-card)] border border-line bg-surface p-4 shadow-xs">
+          <div className="flex items-center justify-between text-xs font-medium text-ink-muted">
+            <span>Aktywne zapisy</span>
+            <IconCalendar className="h-4 w-4 text-brand-500" />
+          </div>
+          <p className="mt-2 font-display text-2xl font-bold tabular-nums text-ink">
+            {counts.upcoming}
+          </p>
+          <p className="mt-0.5 text-xs text-ink-secondary">Potwierdzone terminy</p>
+        </div>
+        <div className="rounded-[var(--radius-card)] border border-line bg-surface p-4 shadow-xs">
+          <div className="flex items-center justify-between text-xs font-medium text-ink-muted">
+            <span>Wszystkie rezerwacje</span>
+            <IconClock className="h-4 w-4 text-ink-muted" />
+          </div>
+          <p className="mt-2 font-display text-2xl font-bold tabular-nums text-ink">
+            {counts.all}
+          </p>
+          <p className="mt-0.5 text-xs text-ink-secondary">Łączna historia konta</p>
+        </div>
+        <div className="rounded-[var(--radius-card)] border border-line bg-surface p-4 shadow-xs">
+          <div className="flex items-center justify-between text-xs font-medium text-ink-muted">
+            <span>Profile uczestników</span>
+            <IconUsers className="h-4 w-4 text-brand-500" />
+          </div>
+          <p className="mt-2 font-display text-2xl font-bold tabular-nums text-ink">
+            {participantCount}
+          </p>
+          <p className="mt-0.5 text-xs text-ink-secondary">Gotowe do szybkich zapisów</p>
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div
+          className="inline-flex w-fit items-center gap-1 rounded-[var(--radius-control)] border border-line bg-surface p-1 shadow-xs"
+          role="tablist"
+          aria-label="Filtr rezerwacji"
+        >
+          {(
+            [
+              ['all', `Wszystkie (${counts.all})`],
+              ['upcoming', `Potwierdzone (${counts.upcoming})`],
+              ['cancelled', `Anulowane (${counts.cancelled})`],
+            ] as const
+          ).map(([value, label]) => {
+            const active = filter === value;
+            return (
+              <button
+                key={value}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setFilter(value)}
+                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-all cursor-pointer focus-ring ${
+                  active
+                    ? 'bg-brand-500 text-white shadow-xs'
+                    : 'text-ink-secondary hover:bg-surface-subtle hover:text-ink'
+                }`}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="relative w-full sm:max-w-xs">
+          <IconSearch className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
+          <input
+            type="search"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Szukaj zajęć lub uczestnika..."
+            aria-label="Szukaj rezerwacji"
+            className="h-9 w-full rounded-[var(--radius-control)] border border-line-strong bg-surface pl-9 pr-3 text-sm text-ink placeholder:text-ink-muted shadow-xs focus:border-brand-500 focus-ring"
+          />
+        </div>
+      </div>
+
+      {error ? (
+        <Card padding="md" className="border-danger-600/20 bg-danger-50/60">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm font-medium text-danger-600">{error}</p>
+            <button
+              type="button"
+              onClick={onReload}
+              className={composeButtonClasses('secondary', 'sm', false)}
+            >
+              Spróbuj ponownie
+            </button>
+          </div>
+        </Card>
+      ) : loading ? (
+        <div className="space-y-3">
+          {[1, 2].map((key) => (
+            <div
+              key={key}
+              className="h-32 animate-pulse rounded-[var(--radius-card)] border border-line bg-surface"
+            />
+          ))}
+        </div>
+      ) : bookings.length === 0 ? (
+        <Card padding="lg" className="text-center">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-100 text-brand-600">
+            <IconCalendar className="h-6 w-6" />
+          </div>
+          <h2 className="mt-4 font-display text-lg font-semibold text-ink">
+            Nie masz jeszcze rezerwacji
+          </h2>
+          <p className="mx-auto mt-1.5 max-w-sm text-sm text-ink-secondary">
+            Gdy zapiszesz siebie lub dziecko na zajęcia, wszystkie terminy i czaty grupowe pojawią się w tym miejscu.
+          </p>
+          <div className="mt-5 flex justify-center">
+            <LinkButton href="/szukaj" variant="primary" size="md">
+              Przeglądaj zajęcia
+            </LinkButton>
+          </div>
+        </Card>
+      ) : visible.length === 0 ? (
+        <Card padding="md" className="text-center">
+          <p className="text-sm text-ink-secondary">
+            Brak rezerwacji pasujących do wybranego filtra.
+          </p>
+        </Card>
+      ) : (
+        <div className="space-y-3">
+          {visible.map((booking) => {
+            const primaryChatId = booking.group_chat_thread_id || booking.chat_thread_id;
+            const hasBothChats =
+              Boolean(booking.group_chat_thread_id) &&
+              Boolean(booking.chat_thread_id) &&
+              booking.group_chat_thread_id !== booking.chat_thread_id;
+
+            return (
+              <div
+                key={booking.id}
+                className="group rounded-[var(--radius-card)] border border-line bg-surface p-4 shadow-xs transition-all duration-150 hover:border-brand-200 hover:shadow-card sm:p-5"
+              >
+                <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
+                  <Link
+                    href={`/zajecia/${booking.activity_slug}`}
+                    className="relative block h-20 w-full shrink-0 overflow-hidden rounded-xl bg-brand-100 sm:h-20 sm:w-28"
+                  >
+                    {booking.cover_image_url ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={booking.cover_image_url}
+                        alt={booking.activity_title}
+                        loading="lazy"
+                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                      />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center font-display text-xl font-bold text-brand-700">
+                        {initialOf(booking.activity_title)}
+                      </div>
+                    )}
+                  </Link>
+
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Badge tone={statusBadgeTone(booking.status)}>
+                            {bookingStatusLabelPl(booking.status)}
+                          </Badge>
+                          <span className="text-xs text-ink-muted">
+                            {booking.organizer_name}
+                          </span>
+                        </div>
+                        <Link
+                          href={`/zajecia/${booking.activity_slug}`}
+                          className="mt-1.5 block truncate font-display text-base font-semibold text-ink transition-colors hover:text-brand-600"
+                        >
+                          {booking.activity_title}
+                        </Link>
+                      </div>
+                      <p className="font-display text-base font-bold tabular-nums text-ink">
+                        {formatPriceMinor(booking.price_minor, booking.currency)}
+                      </p>
+                    </div>
+
+                    <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-ink-secondary">
+                      <span className="inline-flex items-center gap-1.5">
+                        <IconCalendar className="h-3.5 w-3.5 text-ink-muted" />
+                        {formatDatetimeLocalPl(booking.session_starts_at)} –{' '}
+                        {formatTimeLocalPl(booking.session_ends_at)}
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <IconUsers className="h-3.5 w-3.5 text-ink-muted" />
+                        {booking.participant_name}
+                      </span>
+                      <span className="rounded-md bg-surface-subtle px-2 py-0.5 font-medium text-ink-secondary">
+                        {booking.group_name}
+                      </span>
+                    </div>
+
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {primaryChatId ? (
+                          <Link
+                            href={`/wiadomosci?watek=${primaryChatId}`}
+                            className={composeButtonClasses('soft', 'sm', false, 'h-8 px-3 text-xs')}
+                          >
+                            <IconMessage className="h-3.5 w-3.5" />
+                            {booking.group_chat_thread_id ? 'Czat grupy' : 'Czat zajęć'}
+                          </Link>
+                        ) : null}
+                        {hasBothChats && booking.chat_thread_id ? (
+                          <Link
+                            href={`/wiadomosci?watek=${booking.chat_thread_id}`}
+                            className={composeButtonClasses('ghost', 'sm', false, 'h-8 px-3 text-xs')}
+                          >
+                            Czat ogólny
+                          </Link>
+                        ) : null}
+                      </div>
+
+                      {booking.cancellable ? (
+                        <button
+                          type="button"
+                          onClick={() => setCancelTarget(booking)}
+                          className="inline-flex h-8 items-center rounded-[var(--radius-control)] border border-danger-600/25 px-3 text-xs font-medium text-danger-600 transition-colors hover:bg-danger-50 focus-ring cursor-pointer"
+                        >
+                          Anuluj rezerwację
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      <ConfirmDialog
+        open={Boolean(cancelTarget)}
+        onClose={() => setCancelTarget(null)}
+        onConfirm={() => void confirmCancel()}
+        title="Anulować rezerwację?"
+        description={
+          cancelTarget
+            ? `Rezerwacja dla „${cancelTarget.participant_name}” na zajęcia „${cancelTarget.activity_title}” (${formatDatetimeLocalPl(cancelTarget.session_starts_at)}) zostanie anulowana, a miejsce wróci do puli.`
+            : ''
+        }
+        confirmLabel={cancelling ? 'Anulowanie...' : 'Tak, anuluj rezerwację'}
+        cancelLabel="Zostaw rezerwację"
+        tone="danger"
+        busy={cancelling}
+      />
+    </div>
+  );
+}

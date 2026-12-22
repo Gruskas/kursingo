@@ -1,0 +1,369 @@
+import type {
+  ActivityStatusDto,
+  BookingStatus,
+  ChatThreadKind,
+  DeliveryModeDto,
+  PriceUnitDto,
+} from './types';
+
+const MONTHS_PL = [
+  'stycznia',
+  'lutego',
+  'marca',
+  'kwietnia',
+  'maja',
+  'czerwca',
+  'lipca',
+  'sierpnia',
+  'września',
+  'października',
+  'listopada',
+  'grudnia',
+];
+
+const MONTHS_PL_NOMINATIVE = [
+  'styczeń',
+  'luty',
+  'marzec',
+  'kwiecień',
+  'maj',
+  'czerwiec',
+  'lipiec',
+  'sierpień',
+  'wrzesień',
+  'październik',
+  'listopad',
+  'grudzień',
+];
+
+function pad2(value: number): string {
+  return String(value).padStart(2, '0');
+}
+
+interface ParsedTimestamp {
+  year: number;
+  month: number;
+  day: number;
+  time: string;
+}
+
+function parseRfc3339(raw: string): ParsedTimestamp | null {
+  const [date, rest] = raw.split('T');
+  if (!date || !rest) return null;
+  const [yearRaw, monthRaw, dayRaw] = date.split('-');
+  const year = Number(yearRaw);
+  const month = Number(monthRaw);
+  const day = Number(dayRaw);
+  if (!Number.isFinite(year) || !Number.isFinite(month) || !Number.isFinite(day)) {
+    return null;
+  }
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  const time = rest.slice(0, 5);
+  if (!/^\d{2}:\d{2}$/.test(time)) return null;
+  return { year, month, day, time };
+}
+
+export function formatPriceMinor(priceMinor: number, currency: string): string {
+  const major = Math.trunc(priceMinor / 100);
+  const minor = Math.abs(priceMinor % 100);
+  const sign = priceMinor < 0 && major === 0 ? '-' : '';
+
+  if (currency.toUpperCase() === 'PLN') {
+    return minor === 0
+      ? `${sign}${major} zł`
+      : `${sign}${major},${pad2(minor)} zł`;
+  }
+
+  const code = currency.toUpperCase();
+  return minor === 0
+    ? `${sign}${major} ${code}`
+    : `${sign}${major}.${pad2(minor)} ${code}`;
+}
+
+export function formatDatetimePl(raw: string): string {
+  const parsed = parseRfc3339(raw);
+  if (!parsed) return raw;
+  return `${parsed.day} ${MONTHS_PL[parsed.month - 1]} ${parsed.year} · ${parsed.time}`;
+}
+
+export function formatDatePl(raw: string): string {
+  const parsed = parseRfc3339(raw);
+  if (!parsed) return raw;
+  return `${parsed.day} ${MONTHS_PL[parsed.month - 1]} ${parsed.year}`;
+}
+
+export function formatTimePl(raw: string): string {
+  return parseRfc3339(raw)?.time ?? raw;
+}
+
+/** Converts an RFC 3339 instant to the browser's local time, e.g. `2 marca 2026 · 18:30`. */
+export function formatDatetimeLocalPl(raw: string): string {
+  const date = new Date(raw);
+  if (Number.isNaN(date.getTime())) return formatDatetimePl(raw);
+  return `${date.getDate()} ${MONTHS_PL[date.getMonth()]} ${date.getFullYear()} · ${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+}
+
+/** Local-time prompt for a session end, e.g. `19:30`. */
+export function formatTimeLocalPl(raw: string): string {
+  const date = new Date(raw);
+  if (Number.isNaN(date.getTime())) return formatTimePl(raw);
+  return `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+}
+
+/** Local-time date only, e.g. `2 marca 2026`. */
+export function formatDateLocalPl(raw: string): string {
+  const date = new Date(raw);
+  if (Number.isNaN(date.getTime())) return formatDatePl(raw);
+  return `${date.getDate()} ${MONTHS_PL[date.getMonth()]} ${date.getFullYear()}`;
+}
+
+/** Formats `YYYY-MM-DD` as `2 marca 2026`. */
+export function formatIsoDatePl(raw: string): string {
+  const [year, monthRaw, dayRaw] = raw.split('-');
+  const month = Number(monthRaw);
+  const day = Number(dayRaw);
+  if (!year || !Number.isFinite(month) || !Number.isFinite(day)) return raw;
+  if (month < 1 || month > 12) return raw;
+  return `${day} ${MONTHS_PL[month - 1]} ${year}`;
+}
+
+/** Formats `YYYY-MM` as `marzec 2026`. */
+export function formatMonthPl(year: number, month: number): string {
+  if (month < 1 || month > 12) return String(year);
+  return `${MONTHS_PL_NOMINATIVE[month - 1]} ${year}`;
+}
+
+export function formatAgeRangePl(
+  minAge: number | null,
+  maxAge: number | null,
+): string | null {
+  if (minAge !== null && maxAge !== null) return `${minAge}–${maxAge} lat`;
+  if (minAge === 18) return 'Dorośli 18+';
+  if (minAge !== null) return `${minAge}+ lat`;
+  if (maxAge !== null) return `do ${maxAge} lat`;
+  return null;
+}
+
+export function formatAgeRangeOr(
+  minAge: number | null,
+  maxAge: number | null,
+): string {
+  return formatAgeRangePl(minAge, maxAge) ?? 'Wszystkie grupy wiekowe';
+}
+
+export function participantDisplayName(
+  first: string,
+  last: string | null | undefined,
+): string {
+  const trimmed = last?.trim();
+  return trimmed ? `${first} ${trimmed}` : first;
+}
+
+export function resultsCountLabel(total: number): string {
+  if (total === 1) return '1 zajęcie';
+  const lastDigit = total % 10;
+  const lastTwo = total % 100;
+  if (lastDigit >= 2 && lastDigit <= 4 && !(lastTwo >= 12 && lastTwo <= 14)) {
+    return `${total} zajęcia`;
+  }
+  return `${total} zajęć`;
+}
+
+export function membersLabel(count: number): string {
+  return count === 1 ? '1 uczestnik' : `${Math.max(0, count)} uczestników`;
+}
+
+export function unreadLabel(count: number): string {
+  return count > 99 ? '99+' : String(count);
+}
+
+export function ageLabelPl(birthYear: number, currentYear: number): string | null {
+  const age = currentYear - birthYear;
+  if (age < 0) return null;
+  if (age === 1) return '1 rok';
+  if (age >= 2 && age <= 4) return `${age} lata`;
+  return `${age} lat`;
+}
+
+export function initialOf(name: string): string {
+  const first = Array.from(name.trim())[0];
+  return first ? first.toUpperCase() : '?';
+}
+
+export function commissionLabel(commissionBps: number): string {
+  const whole = Math.trunc(commissionBps / 100);
+  const fraction = Math.abs(commissionBps % 100);
+  if (fraction === 0) return `${whole}%`;
+  if (fraction % 10 === 0) return `${whole},${fraction / 10}%`;
+  return `${whole},${pad2(fraction)}%`;
+}
+
+const POLISH_MAP: Record<string, string> = {
+  ą: 'a',
+  ć: 'c',
+  ę: 'e',
+  ł: 'l',
+  ń: 'n',
+  ó: 'o',
+  ś: 's',
+  ź: 'z',
+  ż: 'z',
+};
+
+export function slugify(input: string): string {
+  let out = '';
+  let pendingDash = false;
+
+  for (const original of input) {
+    const ch = original.toLowerCase();
+    const mapped = POLISH_MAP[ch] ?? ch;
+    if (/[a-z0-9]/.test(mapped)) {
+      if (pendingDash && out.length > 0) out += '-';
+      pendingDash = false;
+      out += mapped;
+    } else {
+      pendingDash = true;
+    }
+  }
+
+  const trimmed = out.replace(/^-+|-+$/g, '');
+  return trimmed || 'zajecia';
+}
+
+export function isValidSlug(slug: string): boolean {
+  return (
+    slug.length >= 1 &&
+    slug.length <= 120 &&
+    /^[a-z0-9-]+$/.test(slug) &&
+    !slug.startsWith('-') &&
+    !slug.endsWith('-')
+  );
+}
+
+export function safeWebsiteUrl(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  const lower = trimmed.toLowerCase();
+  if (lower.startsWith('http://') || lower.startsWith('https://')) {
+    return trimmed;
+  }
+  return null;
+}
+
+export function deliveryModeLabelPl(mode: DeliveryModeDto): string {
+  switch (mode) {
+    case 'in_person':
+      return 'Stacjonarnie';
+    case 'online':
+      return 'Online';
+    case 'hybrid':
+      return 'Hybrydowo';
+  }
+}
+
+export function priceUnitSuffixPl(unit: PriceUnitDto): string {
+  switch (unit) {
+    case 'session':
+      return '/ zajęcia';
+    case 'course':
+      return '/ kurs';
+    case 'month':
+      return '/ mies.';
+    case 'workshop':
+      return '/ warsztat';
+  }
+}
+
+export function bookingStatusLabelPl(status: BookingStatus): string {
+  switch (status) {
+    case 'confirmed':
+      return 'Potwierdzona';
+    case 'cancelled':
+      return 'Anulowana';
+    case 'attended':
+      return 'Odbyta';
+    case 'no_show':
+      return 'Nieobecność';
+  }
+}
+
+export function activityStatusLabelPl(status: ActivityStatusDto): string {
+  switch (status) {
+    case 'draft':
+      return 'Szkic';
+    case 'published':
+      return 'Opublikowane';
+    case 'archived':
+      return 'Zarchiwizowane';
+  }
+}
+
+export function chatThreadKindLabelPl(kind: ChatThreadKind): string {
+  switch (kind) {
+    case 'activity_general':
+      return 'Ogólny';
+    case 'group':
+      return 'Grupa';
+    case 'direct':
+      return 'Prywatna';
+  }
+}
+
+export function parsePriceMinorInput(raw: string): number {
+  const normalized = raw
+    .trim()
+    .replace(/[\s\u00a0]/g, '')
+    .replace(/zł/g, '')
+    .replace(/ZŁ/g, '')
+    .replace(/pln/g, '')
+    .replace(/PLN/g, '');
+
+  if (normalized === '') {
+    throw new Error('Podaj cenę zajęć w PLN.');
+  }
+  if (!/^[0-9.,]*$/.test(normalized)) {
+    throw new Error('Podaj cenę w PLN, np. 95 lub 95,50.');
+  }
+
+  const parts = normalized.split(/[.,]/);
+  const whole = parts[0] ?? '';
+  const fraction = parts[1];
+  if (parts.length > 2) {
+    throw new Error('Podaj cenę w PLN, np. 95 lub 95,50.');
+  }
+  if (whole === '' && fraction === undefined) {
+    throw new Error('Podaj cenę zajęć w PLN.');
+  }
+  if (!/^[0-9]*$/.test(whole)) {
+    throw new Error('Podaj cenę w PLN, np. 95 lub 95,50.');
+  }
+
+  const major = whole === '' ? 0 : Number(whole);
+  if (!Number.isSafeInteger(major)) {
+    throw new Error('Cena jest zbyt duża.');
+  }
+
+  let cents = 0;
+  if (fraction !== undefined) {
+    if (!/^[0-9]*$/.test(fraction) || fraction.length > 2) {
+      throw new Error('Część groszowa ceny może mieć maksymalnie 2 cyfry.');
+    }
+    cents = fraction === '' ? 0 : Number(fraction.padEnd(2, '0'));
+  }
+
+  const minor = major * 100 + cents;
+  if (!Number.isSafeInteger(minor)) {
+    throw new Error('Cena jest zbyt duża.');
+  }
+  return minor;
+}
+
+export function priceInputValue(priceMinor: number): string {
+  const major = Math.trunc(priceMinor / 100);
+  const cents = Math.abs(priceMinor % 100);
+  return cents === 0 ? String(major) : `${major},${pad2(cents)}`;
+}
+
+export function currentYear(): number {
+  return new Date().getFullYear();
+}

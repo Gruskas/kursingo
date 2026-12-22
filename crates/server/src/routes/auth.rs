@@ -2,10 +2,10 @@
 //! (`POST /logowanie`, `POST /rejestracja`, `POST /wyloguj`).
 
 use axum::{
-    Form, Json,
+    Json,
     extract::State,
     http::{HeaderMap, HeaderValue, StatusCode, header},
-    response::{IntoResponse, Redirect, Response},
+    response::{IntoResponse, Response},
 };
 use chrono::{Duration, Utc};
 use kurs_shared::auth::{
@@ -13,7 +13,6 @@ use kurs_shared::auth::{
     SessionStatusResponse, SwitchModeRequest, normalize_and_validate_display_name,
     normalize_and_validate_email, validate_password,
 };
-use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::{
@@ -419,71 +418,3 @@ pub async fn switch_mode(
     Ok(Json(updated_user))
 }
 
-#[derive(Debug, Deserialize)]
-pub struct LoginForm {
-    pub email: String,
-    pub password: String,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct RegisterForm {
-    pub display_name: String,
-    pub email: String,
-    pub password: String,
-}
-
-fn error_message_for_redirect(err: &AppError) -> &'static str {
-    match err {
-        AppError::BadRequest(_) => "invalid_input",
-        AppError::Unauthorized(_) => "invalid_credentials",
-        AppError::Conflict(_) => "email_exists",
-        _ => "server_error",
-    }
-}
-
-/// Progressive-enhancement `POST /logowanie` handler (works even before WASM hydrates).
-pub async fn login_form(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Form(form): Form<LoginForm>,
-) -> Response {
-    let payload = LoginRequest {
-        email: form.email,
-        password: form.password,
-    };
-    match perform_login(&state, &headers, payload).await {
-        Ok((_user, cookie)) => ([(header::SET_COOKIE, cookie)], Redirect::to("/")).into_response(),
-        Err(err) => {
-            let code = error_message_for_redirect(&err);
-            Redirect::to(&format!("/logowanie?error={code}")).into_response()
-        }
-    }
-}
-
-/// Progressive-enhancement `POST /rejestracja` handler (works even before WASM hydrates).
-pub async fn register_form(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Form(form): Form<RegisterForm>,
-) -> Response {
-    let payload = RegisterRequest {
-        email: form.email,
-        password: form.password,
-        display_name: form.display_name,
-    };
-    match perform_register(&state, &headers, payload).await {
-        Ok((_user, cookie)) => ([(header::SET_COOKIE, cookie)], Redirect::to("/")).into_response(),
-        Err(err) => {
-            let code = error_message_for_redirect(&err);
-            Redirect::to(&format!("/rejestracja?error={code}")).into_response()
-        }
-    }
-}
-
-/// Progressive-enhancement `POST /wyloguj` handler.
-pub async fn logout_form(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    match perform_logout(&state, &headers).await {
-        Ok(clear) => ([(header::SET_COOKIE, clear)], Redirect::to("/")).into_response(),
-        Err(_) => Redirect::to("/").into_response(),
-    }
-}

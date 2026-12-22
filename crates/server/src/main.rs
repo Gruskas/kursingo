@@ -19,12 +19,12 @@ use axum::{
     extract::DefaultBodyLimit,
     routing::{delete, get, post, put},
 };
-use http::{HeaderValue, header};
-use kurs_web::app::{App, shell};
-use leptos::config::get_configuration;
-use leptos_axum::{LeptosRoutes, generate_route_list};
+use http::{HeaderValue, Method, header};
 use tower_http::{
-    compression::CompressionLayer, set_header::SetResponseHeaderLayer, trace::TraceLayer,
+    compression::CompressionLayer,
+    cors::CorsLayer,
+    set_header::SetResponseHeaderLayer,
+    trace::TraceLayer,
 };
 use tracing_subscriber::{EnvFilter, fmt};
 
@@ -49,23 +49,9 @@ async fn main() -> anyhow::Result<()> {
     init_tracing();
 
     let app_config = AppConfig::from_env().context("failed to load application config")?;
-    let conf = get_configuration(None).context("failed to load Leptos configuration")?;
-    let mut leptos_options = conf.leptos_options;
-    // Ensure WASM hydration always resolves `/pkg/kurs.js` and `/pkg/kurs_bg.wasm`
-    // even when running the server directly without `cargo-leptos`.
-    if leptos_options.output_name.is_empty() {
-        leptos_options.output_name = "kurs".into();
-    }
-    if std::env::var("LEPTOS_SITE_ADDR")
-        .ok()
-        .filter(|v| !v.trim().is_empty())
-        .is_none()
-        && let (Ok(host), Ok(port)) = (std::env::var("HOST"), std::env::var("PORT"))
-        && let Ok(parsed) = format!("{}:{}", host.trim(), port.trim()).parse::<SocketAddr>()
-    {
-        leptos_options.site_addr = parsed;
-    }
-    let addr: SocketAddr = leptos_options.site_addr;
+    let addr: SocketAddr = app_config
+        .bind_addr()
+        .context("failed to resolve API bind address")?;
 
     #[cfg(feature = "embedded-db")]
     let mut embedded_pg: Option<db::embedded::EmbeddedPostgres> = None;
@@ -144,7 +130,6 @@ async fn main() -> anyhow::Result<()> {
     let pool_for_shutdown = pool.clone();
 
     let app_state = AppState {
-        leptos_options: leptos_options.clone(),
         config: app_config.clone(),
         db: pool,
         dev_store,
@@ -183,10 +168,8 @@ async fn main() -> anyhow::Result<()> {
 }
 
 fn build_router(state: AppState) -> Router {
-    let routes = generate_route_list(App);
-    let leptos_options = state.leptos_options.clone();
-
     let is_dev = state.config.env == AppEnv::Dev;
+    let cors_allowed_origins = state.config.cors_allowed_origins.clone();
     let router = Router::new()
         .route("/health", get(health_check))
         .route("/health/ready", get(readiness_check))
@@ -196,9 +179,6 @@ fn build_router(state: AppState) -> Router {
         .route("/api/v1/auth/me", get(auth_routes::me))
         .route("/api/v1/auth/session", get(auth_routes::session_status))
         .route("/api/v1/auth/mode", post(auth_routes::switch_mode))
-        .route("/logowanie", post(auth_routes::login_form))
-        .route("/rejestracja", post(auth_routes::register_form))
-        .route("/wyloguj", post(auth_routes::logout_form))
         .route(
             "/api/v1/categories",
             get(marketplace_routes::list_categories),
@@ -303,11 +283,7 @@ fn build_router(state: AppState) -> Router {
             "/uploads/{filename}",
             get(upload_routes::serve_uploaded_image),
         )
-        .leptos_routes(&state, routes, {
-            let leptos_options = leptos_options.clone();
-            move || shell(leptos_options.clone())
-        })
-        .fallback(leptos_axum::file_and_error_handler::<AppState, _>(shell))
+        .fallback(api_not_found)
         .layer(SetResponseHeaderLayer::if_not_present(
             header::X_CONTENT_TYPE_OPTIONS,
             HeaderValue::from_static("nosniff"),
@@ -324,6 +300,12 @@ fn build_router(state: AppState) -> Router {
         .layer(TraceLayer::new_for_http())
         .with_state(state);
 
+    let router = if let Some(cors) = build_cors_layer(&cors_allowed_origins) {
+        router.layer(cors)
+    } else {
+        router
+    };
+
     if is_dev {
         router.layer(SetResponseHeaderLayer::if_not_present(
             header::CACHE_CONTROL,
@@ -332,6 +314,36 @@ fn build_router(state: AppState) -> Router {
     } else {
         router
     }
+}
+
+/// JSON `404` for unknown routes (the frontend is served by Next.js).
+async fn api_not_found() -> crate::error::AppError {
+    crate::error::AppError::NotFound
+}
+
+fn build_cors_layer(origins: &[String]) -> Option<CorsLayer> {
+    let origins: Vec<HeaderValue> = origins
+        .iter()
+        .filter_map(|origin| origin.parse::<HeaderValue>().ok())
+        .collect();
+
+    if origins.is_empty() {
+        return None;
+    }
+
+    Some(
+        CorsLayer::new()
+            .allow_origin(origins)
+            .allow_credentials(true)
+            .allow_methods([
+                Method::GET,
+                Method::POST,
+                Method::PUT,
+                Method::DELETE,
+                Method::OPTIONS,
+            ])
+            .allow_headers([header::CONTENT_TYPE, header::ACCEPT, header::AUTHORIZATION]),
+    )
 }
 
 fn init_tracing() {

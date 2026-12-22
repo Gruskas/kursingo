@@ -1,0 +1,192 @@
+'use client';
+
+import { useState } from 'react';
+import Link from 'next/link';
+import { usePathname, useRouter } from 'next/navigation';
+
+import { ChatBadge } from '@/components/ChatBadge';
+import { ThemeToggle } from '@/components/ThemeToggle';
+import { composeButtonClasses } from '@/components/design-system/Button';
+import { BrandMark, IconMenu, IconX } from '@/components/design-system/icons';
+import { initialOf } from '@/lib/format';
+import { useAuth } from '@/providers/AuthProvider';
+
+const NAV_LINKS = [
+  { href: '/#kategorie', label: 'Kategorie' },
+  { href: '/szukaj', label: 'Zajęcia' },
+  { href: '/#jak-to-dziala', label: 'Jak to działa' },
+  { href: '/#dla-organizatorow', label: 'Dla organizatorów' },
+];
+
+function NavAvatar() {
+  const { user } = useAuth();
+  if (!user) return null;
+
+  return user.avatar_url ? (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={user.avatar_url}
+      alt={user.display_name}
+      loading="lazy"
+      className="h-8 w-8 shrink-0 rounded-full object-cover"
+    />
+  ) : (
+    <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-100 text-xs font-bold text-brand-700">
+      {initialOf(user.display_name)}
+    </span>
+  );
+}
+
+export function Navbar() {
+  const auth = useAuth();
+  const pathname = usePathname();
+  const router = useRouter();
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  const handleLogout = async () => {
+    await auth.logout();
+    setMenuOpen(false);
+    if (pathname.startsWith('/organizer')) {
+      router.push('/');
+    }
+  };
+
+  return (
+    <header className="sticky top-0 z-30 border-b border-line/80 bg-surface/85 backdrop-blur-md">
+      <div className="flex h-16 w-full items-center justify-between gap-4 px-4 sm:px-6 lg:px-10 xl:px-12">
+        <Link href="/" className="flex items-center gap-2.5 focus-ring rounded-lg">
+          <BrandMark className="h-8 w-8 shrink-0" />
+          <span className="font-display text-lg font-bold tracking-[-0.02em] text-ink">
+            Kursingo
+          </span>
+        </Link>
+
+        <nav
+          aria-label="Nawigacja główna"
+          className="hidden md:flex items-center gap-7 text-sm font-medium text-ink-secondary"
+        >
+          {NAV_LINKS.map((link) => (
+            <Link
+              key={link.href}
+              href={link.href}
+              className="transition-colors hover:text-ink"
+            >
+              {link.label}
+            </Link>
+          ))}
+        </nav>
+
+        <div className="hidden md:flex items-center gap-2.5">
+          <ChatBadge />
+          <ThemeToggle />
+          {auth.isLoggedIn ? (
+            <>
+              <Link
+                href="/konto"
+                className="flex items-center gap-2 rounded-lg px-2 py-1 text-sm font-medium text-ink transition-colors hover:bg-surface-subtle hover:text-brand-600 focus-ring"
+              >
+                <NavAvatar />
+                <span className="max-w-[9rem] truncate">
+                  {auth.user?.display_name ?? ''}
+                </span>
+              </Link>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className={composeButtonClasses('secondary', 'sm', false)}
+              >
+                Wyloguj
+              </button>
+            </>
+          ) : (
+            <>
+              <Link
+                href="/logowanie"
+                className={composeButtonClasses('ghost', 'sm', false)}
+              >
+                Zaloguj się
+              </Link>
+              <Link
+                href="/rejestracja"
+                className={composeButtonClasses('primary', 'sm', false)}
+              >
+                Załóż konto
+              </Link>
+            </>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2 md:hidden">
+          <ChatBadge />
+          <ThemeToggle className="h-10 w-10" />
+          <button
+            type="button"
+            aria-label={menuOpen ? 'Zamknij menu' : 'Otwórz menu'}
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen((open) => !open)}
+            className="inline-flex h-10 w-10 items-center justify-center rounded-[var(--radius-control)] border border-line text-ink transition-colors hover:bg-surface-subtle focus-ring"
+          >
+            {menuOpen ? (
+              <IconX className="h-5 w-5" />
+            ) : (
+              <IconMenu className="h-5 w-5" />
+            )}
+          </button>
+        </div>
+      </div>
+
+      {menuOpen ? (
+        <div className="border-t border-line bg-surface md:hidden">
+          <div className="flex flex-col gap-1 px-4 py-4 sm:px-6">
+            {NAV_LINKS.map((link) => (
+              <Link
+                key={link.href}
+                href={link.href}
+                onClick={() => setMenuOpen(false)}
+                className="rounded-[var(--radius-control)] px-3 py-2.5 text-sm font-medium text-ink-secondary hover:bg-surface-subtle hover:text-ink"
+              >
+                {link.label}
+              </Link>
+            ))}
+            <div className="mt-3 grid grid-cols-2 gap-2.5 border-t border-line pt-4">
+              {auth.isLoggedIn ? (
+                <>
+                  <Link
+                    href="/konto"
+                    onClick={() => setMenuOpen(false)}
+                    className="flex items-center gap-2 rounded-[var(--radius-control)] px-2 py-1.5 text-sm font-medium text-ink hover:bg-surface-subtle hover:text-brand-600"
+                  >
+                    <NavAvatar />
+                    <span className="truncate">{auth.user?.display_name ?? ''}</span>
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    className={composeButtonClasses('secondary', 'md', true)}
+                  >
+                    Wyloguj
+                  </button>
+                </>
+              ) : (
+                <>
+                  <Link
+                    href="/logowanie"
+                    className={composeButtonClasses('secondary', 'md', true)}
+                  >
+                    Zaloguj się
+                  </Link>
+                  <Link
+                    href="/rejestracja"
+                    className={composeButtonClasses('primary', 'md', true)}
+                  >
+                    Załóż konto
+                  </Link>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </header>
+  );
+}

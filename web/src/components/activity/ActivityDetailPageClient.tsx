@@ -1,0 +1,912 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { useParams, useRouter } from 'next/navigation';
+
+import { Footer } from '@/components/Footer';
+import { Navbar } from '@/components/Navbar';
+import { Badge } from '@/components/design-system/Badge';
+import { LinkButton, composeButtonClasses } from '@/components/design-system/Button';
+import { Card } from '@/components/design-system/Card';
+import {
+  IconArrowRight,
+  IconCalendar,
+  IconCheckCircle,
+  IconMapPin,
+  IconMessage,
+  IconShieldCheck,
+  IconSparkles,
+  IconStar,
+  IconUsers,
+} from '@/components/design-system/icons';
+import { Container } from '@/components/design-system/Layout';
+import { errorMessage, getJson, postJson } from '@/lib/api';
+import {
+  formatAgeRangeOr,
+  formatDatetimeLocalPl,
+  formatIsoDatePl,
+  formatPriceMinor,
+  formatTimeLocalPl,
+  isValidSlug,
+  participantDisplayName,
+  priceUnitSuffixPl,
+  safeWebsiteUrl,
+  deliveryModeLabelPl,
+} from '@/lib/format';
+import type {
+  ActivityDetail,
+  ActivityGroupDto,
+  ActivitySessionDto,
+  BookingSummary,
+  ChatThreadSummary,
+  CreateBookingRequest,
+  DeliveryModeDto,
+  ParticipantDto,
+  ParticipantListResponse,
+  StartDirectChatRequest,
+} from '@/lib/types';
+import { useAuth } from '@/providers/AuthProvider';
+
+function locationText(
+  city: string | null,
+  district: string | null,
+  mode: DeliveryModeDto,
+): string {
+  if (mode === 'online') return 'Online';
+  if (city && district) return `${city} · ${district}`;
+  if (city) return city;
+  if (district) return district;
+  return 'Do ustalenia z organizatorem';
+}
+
+function groupDates(group: ActivityGroupDto): string {
+  if (group.starts_on && group.ends_on) {
+    return `${formatIsoDatePl(group.starts_on)} – ${formatIsoDatePl(group.ends_on)}`;
+  }
+  if (group.starts_on) return `od ${formatIsoDatePl(group.starts_on)}`;
+  if (group.ends_on) return `do ${formatIsoDatePl(group.ends_on)}`;
+  return 'Termin ustalany z organizatorem';
+}
+
+function GroupCardView({ group }: { group: ActivityGroupDto }) {
+  const schedule = group.schedule_label ?? 'Elastyczny grafik';
+  const dates = groupDates(group);
+  const hasSessions = group.upcoming_sessions.length > 0;
+
+  return (
+    <Card padding="md">
+      <div className="min-w-0">
+        <h3 className="font-display text-base font-semibold text-ink">{group.name}</h3>
+        <p className="mt-1 inline-flex items-center gap-1.5 text-xs text-ink-secondary">
+          <IconCalendar className="h-3.5 w-3.5 text-ink-muted" />
+          {schedule}
+        </p>
+        <p className="mt-1 inline-flex items-center gap-1.5 text-xs text-ink-secondary">
+          <IconUsers className="h-3.5 w-3.5 text-ink-muted" />
+          Maks. {group.capacity} osób
+        </p>
+        <p className="mt-1 text-xs text-ink-muted">{dates}</p>
+      </div>
+
+      {hasSessions ? (
+        <div className="mt-3 space-y-2">
+          {group.upcoming_sessions.map((session) => {
+            const full = session.seats_left <= 0;
+            return (
+              <div
+                key={session.id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-control)] border border-line bg-canvas px-3 py-2"
+              >
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-ink">
+                  <IconCalendar className="h-3.5 w-3.5 text-ink-muted" />
+                  {formatDatetimeLocalPl(session.starts_at)}
+                </span>
+                <span
+                  className={
+                    full
+                      ? 'text-xs font-medium text-ink-muted'
+                      : 'text-xs font-medium text-success-600'
+                  }
+                >
+                  {full
+                    ? 'Brak wolnych miejsc'
+                    : `${session.seats_left} / ${session.capacity} miejsc wolnych`}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <p className="mt-3 text-xs text-ink-muted">
+          Brak zaplanowanych sesji — organizator poda terminy wkrótce.
+        </p>
+      )}
+    </Card>
+  );
+}
+
+function BookingSessionChoice({
+  session,
+  selected,
+  onSelect,
+}: {
+  session: ActivitySessionDto;
+  selected: string;
+  onSelect: (id: string) => void;
+}) {
+  const full = session.seats_left <= 0;
+  const inputId = `booking-session-${session.id}`;
+  const when = `${formatDatetimeLocalPl(session.starts_at)} – ${formatTimeLocalPl(session.ends_at)}`;
+  const seats = full
+    ? 'Brak wolnych miejsc'
+    : `${session.seats_left} / ${session.capacity} miejsc wolnych`;
+
+  return (
+    <label
+      htmlFor={inputId}
+      className={
+        full
+          ? 'flex cursor-not-allowed items-start gap-2.5 rounded-[var(--radius-control)] border border-line bg-canvas px-3 py-2.5 opacity-60'
+          : 'flex cursor-pointer items-start gap-2.5 rounded-[var(--radius-control)] border border-line bg-canvas px-3 py-2.5 transition-colors hover:border-brand-300 hover:bg-brand-50'
+      }
+    >
+      <input
+        id={inputId}
+        type="radio"
+        name="booking-session"
+        value={session.id}
+        disabled={full}
+        checked={selected === session.id}
+        onChange={() => onSelect(session.id)}
+        className="mt-0.5 h-4 w-4 shrink-0"
+      />
+      <span className="min-w-0">
+        <span className="block text-xs font-medium text-ink">{when}</span>
+        <span className="mt-0.5 block text-[11px] text-ink-muted">{seats}</span>
+      </span>
+    </label>
+  );
+}
+
+interface BookingSectionProps {
+  groups: ActivityGroupDto[];
+  participants: ParticipantDto[] | null;
+  participantsLoading: boolean;
+  participantsError: string | null;
+  selectedParticipant: string;
+  onSelectedParticipant: (id: string) => void;
+  selectedSession: string;
+  onSelectedSession: (id: string) => void;
+  bookingBusy: boolean;
+  bookingError: string | null;
+  bookingSuccess: BookingSummary | null;
+  onBook: () => void;
+  onResetSuccess: () => void;
+}
+
+function BookingSection(props: BookingSectionProps) {
+  const auth = useAuth();
+  const {
+    groups,
+    participants,
+    participantsLoading,
+    participantsError,
+    selectedParticipant,
+    onSelectedParticipant,
+    selectedSession,
+    onSelectedSession,
+    bookingBusy,
+    bookingError,
+    bookingSuccess,
+    onBook,
+    onResetSuccess,
+  } = props;
+
+  const hasSessions = groups.some((group) => group.upcoming_sessions.length > 0);
+  const hasOpenSession = groups.some((group) =>
+    group.upcoming_sessions.some((session) => session.seats_left > 0),
+  );
+
+  let body: React.ReactNode;
+
+  if (!auth.loaded) {
+    body = <p className="mt-3 text-sm text-ink-secondary">Sprawdzanie sesji...</p>;
+  } else if (!auth.isLoggedIn) {
+    body = (
+      <div className="mt-3 space-y-3">
+        <p className="text-sm leading-relaxed text-ink-secondary">
+          Zaloguj się, aby zapisać siebie lub dziecko na wybrane zajęcia.
+        </p>
+        <LinkButton href="/logowanie" variant="primary" size="md" fullWidth>
+          Zaloguj się, aby zarezerwować
+        </LinkButton>
+        <LinkButton href="/rejestracja" variant="secondary" size="sm" fullWidth>
+          Nie masz konta? Zarejestruj się
+        </LinkButton>
+      </div>
+    );
+  } else if (bookingSuccess) {
+    body = (
+      <div className="mt-3 space-y-3">
+        <div className="rounded-[var(--radius-control)] border border-success-600/20 bg-success-50 p-4">
+          <p className="inline-flex items-center gap-1.5 text-sm font-semibold text-success-600">
+            <IconCheckCircle className="h-4 w-4" />
+            Rezerwacja potwierdzona
+          </p>
+          <p className="mt-2 text-sm font-semibold text-ink">
+            {bookingSuccess.activity_title}
+          </p>
+          <p className="mt-1 text-xs text-ink-secondary">
+            {formatDatetimeLocalPl(bookingSuccess.session_starts_at)}
+          </p>
+          <p className="mt-1 text-xs text-ink-secondary">
+            Uczestnik: {bookingSuccess.participant_name}
+          </p>
+        </div>
+        {bookingSuccess.group_chat_thread_id || bookingSuccess.chat_thread_id ? (
+          <div className="space-y-2 rounded-[var(--radius-control)] border border-brand-500/20 bg-brand-50 p-4">
+            <p className="text-xs leading-relaxed text-ink-secondary">
+              Dołączono Cię automatycznie do czatu Twojej grupy oraz czatu ogólnego zajęć.
+            </p>
+            {bookingSuccess.group_chat_thread_id ? (
+              <LinkButton
+                href={`/wiadomosci?watek=${bookingSuccess.group_chat_thread_id}`}
+                variant="primary"
+                size="sm"
+                fullWidth
+              >
+                <IconMessage className="h-4 w-4" />
+                Otwórz czat grupy
+              </LinkButton>
+            ) : null}
+            {bookingSuccess.chat_thread_id ? (
+              <LinkButton
+                href={`/wiadomosci?watek=${bookingSuccess.chat_thread_id}`}
+                variant="secondary"
+                size="sm"
+                fullWidth
+              >
+                <IconMessage className="h-4 w-4" />
+                Czat ogólny zajęć
+              </LinkButton>
+            ) : null}
+          </div>
+        ) : null}
+        <button
+          type="button"
+          onClick={onResetSuccess}
+          className={composeButtonClasses('secondary', 'sm', true)}
+        >
+          Zarezerwuj kolejne miejsce
+        </button>
+        <Link
+          href="/konto"
+          className="block text-center text-xs font-medium text-brand-600 hover:text-brand-700"
+        >
+          Przejdź do mojego konta
+        </Link>
+      </div>
+    );
+  } else if (participantsLoading) {
+    body = <p className="mt-3 text-sm text-ink-secondary">Pobieranie listy uczestników...</p>;
+  } else if (participantsError) {
+    body = (
+      <div className="mt-3 space-y-3">
+        <p
+          role="alert"
+          className="rounded-[var(--radius-control)] border border-danger-600/20 bg-danger-50 px-3 py-2 text-xs font-medium text-danger-600"
+        >
+          {participantsError}
+        </p>
+        <LinkButton href="/konto" variant="secondary" size="sm" fullWidth>
+          Przejdź do konta
+        </LinkButton>
+      </div>
+    );
+  } else if (!participants) {
+    body = <p className="mt-3 text-sm text-ink-secondary">Pobieranie listy uczestników...</p>;
+  } else if (participants.length === 0) {
+    body = (
+      <div className="mt-3 space-y-3">
+        <p className="text-sm leading-relaxed text-ink-secondary">
+          Aby zarezerwować miejsce, dodaj najpierw uczestnika w swoim koncie.
+        </p>
+        <LinkButton href="/konto" variant="primary" size="md" fullWidth>
+          Dodaj uczestnika
+        </LinkButton>
+      </div>
+    );
+  } else {
+    body = (
+      <div className="mt-3 space-y-4">
+        <div>
+          <div className="flex items-center justify-between gap-2">
+            <label
+              htmlFor="booking-participant"
+              className="text-xs font-medium text-ink-secondary"
+            >
+              Uczestnik
+            </label>
+            <Link href="/konto" className="text-xs font-medium text-brand-600 hover:text-brand-700">
+              Dodaj uczestnika
+            </Link>
+          </div>
+          <select
+            id="booking-participant"
+            value={selectedParticipant}
+            onChange={(event) => onSelectedParticipant(event.target.value)}
+            className="mt-1.5 h-10 w-full cursor-pointer appearance-none rounded-[var(--radius-control)] border border-line-strong bg-surface px-3 text-sm text-ink focus:border-brand-500 focus-ring"
+          >
+            {participants.map((participant) => (
+              <option key={participant.id} value={participant.id}>
+                {participantDisplayName(participant.first_name, participant.last_name)}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <p className="text-xs font-medium text-ink-secondary">Termin</p>
+          {hasSessions ? (
+            <div className="mt-1.5 space-y-3">
+              {groups
+                .filter((group) => group.upcoming_sessions.length > 0)
+                .map((group) => (
+                  <div key={group.id}>
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted">
+                      {group.name}
+                    </p>
+                    <div className="mt-1.5 space-y-2">
+                      {group.upcoming_sessions.map((session) => (
+                        <BookingSessionChoice
+                          key={session.id}
+                          session={session}
+                          selected={selectedSession}
+                          onSelect={onSelectedSession}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                ))}
+            </div>
+          ) : (
+            <p className="mt-1.5 text-xs text-ink-muted">
+              Organizator nie ogłosił jeszcze terminów.
+            </p>
+          )}
+        </div>
+
+        {bookingError ? (
+          <p
+            role="alert"
+            className="rounded-[var(--radius-control)] border border-danger-600/20 bg-danger-50 px-3 py-2 text-xs font-medium text-danger-600"
+          >
+            {bookingError}
+          </p>
+        ) : null}
+
+        <button
+          type="button"
+          disabled={
+            bookingBusy ||
+            !hasOpenSession ||
+            selectedSession === '' ||
+            selectedParticipant === ''
+          }
+          onClick={onBook}
+          className={composeButtonClasses('primary', 'md', true)}
+        >
+          {bookingBusy ? 'Rezerwowanie...' : 'Zarezerwuj miejsce'}
+        </button>
+
+        <p className="text-[11px] leading-relaxed text-ink-muted">
+          Rezerwacja jest bezpłatna — płatność ustalasz bezpośrednio z organizatorem.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <Card padding="lg">
+      <h2 className="font-display text-lg font-semibold text-ink">Zarezerwuj miejsce</h2>
+      {body}
+    </Card>
+  );
+}
+
+export default function ActivityDetailPage() {
+  const auth = useAuth();
+  const router = useRouter();
+  const params = useParams<{ slug: string }>();
+  const slug = params?.slug ?? '';
+
+  const [detail, setDetail] = useState<ActivityDetail | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadToken, setReloadToken] = useState(0);
+
+  const [dmBusy, setDmBusy] = useState(false);
+  const [dmError, setDmError] = useState<string | null>(null);
+
+  const [participants, setParticipants] = useState<ParticipantDto[] | null>(null);
+  const [participantsLoading, setParticipantsLoading] = useState(false);
+  const [participantsError, setParticipantsError] = useState<string | null>(null);
+  const [selectedParticipant, setSelectedParticipant] = useState('');
+  const [selectedSession, setSelectedSession] = useState('');
+  const [bookingBusy, setBookingBusy] = useState(false);
+  const [bookingError, setBookingError] = useState<string | null>(null);
+  const [bookingSuccess, setBookingSuccess] = useState<BookingSummary | null>(null);
+
+  useEffect(() => {
+    if (!isValidSlug(slug)) {
+      setLoadError('Nie znaleziono takich zajęć.');
+      return;
+    }
+
+    let active = true;
+    setLoadError(null);
+
+    getJson<ActivityDetail>(`/api/v1/activities/${slug}`)
+      .then((payload) => {
+        if (!active) return;
+        setDetail(payload);
+        setLoadError(null);
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        setLoadError(errorMessage(error, 'Nie znaleziono takich zajęć.'));
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [slug, reloadToken]);
+
+  useEffect(() => {
+    if (!auth.user) {
+      setParticipants(null);
+      setParticipantsError(null);
+      setParticipantsLoading(false);
+      setSelectedParticipant('');
+      return;
+    }
+    if (participants !== null) return;
+
+    let active = true;
+    setParticipantsLoading(true);
+    getJson<ParticipantListResponse>('/api/v1/participants')
+      .then((payload) => {
+        if (!active) return;
+        setParticipants(payload.items);
+        setParticipantsError(null);
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        setParticipantsError(errorMessage(error));
+      })
+      .finally(() => {
+        if (active) setParticipantsLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [auth.user, participants]);
+
+  useEffect(() => {
+    if (!participants) return;
+    if (!participants.some((participant) => participant.id === selectedParticipant)) {
+      setSelectedParticipant(participants[0]?.id ?? '');
+    }
+  }, [participants, selectedParticipant]);
+
+  useEffect(() => {
+    if (!detail) return;
+    const stillAvailable = detail.groups
+      .flatMap((group) => group.upcoming_sessions)
+      .some((session) => session.id === selectedSession && session.seats_left > 0);
+
+    if (!stillAvailable) {
+      const next = detail.groups
+        .flatMap((group) => group.upcoming_sessions)
+        .find((session) => session.seats_left > 0);
+      setSelectedSession(next?.id ?? '');
+    }
+  }, [detail, selectedSession]);
+
+  const onBook = () => {
+    setBookingError(null);
+    if (!selectedSession) {
+      setBookingError('Wybierz termin zajęć.');
+      return;
+    }
+    if (!selectedParticipant) {
+      setBookingError('Wybierz uczestnika.');
+      return;
+    }
+
+    setBookingBusy(true);
+    const payload: CreateBookingRequest = {
+      session_id: selectedSession,
+      participant_id: selectedParticipant,
+    };
+    postJson<CreateBookingRequest, BookingSummary>('/api/v1/bookings', payload)
+      .then((summary) => {
+        setBookingSuccess(summary);
+        setReloadToken((token) => token + 1);
+      })
+      .catch((error: unknown) => setBookingError(errorMessage(error)))
+      .finally(() => setBookingBusy(false));
+  };
+
+  const onMessageOrganizer = () => {
+    if (dmBusy) return;
+    setDmError(null);
+    setDmBusy(true);
+    const payload: StartDirectChatRequest = { initial_message: null };
+    postJson<StartDirectChatRequest, ChatThreadSummary>(
+      `/api/v1/chat/activities/${slug}/direct`,
+      payload,
+    )
+      .then((thread) => router.push(`/wiadomosci?watek=${thread.id}`))
+      .catch((error: unknown) => setDmError(errorMessage(error)))
+      .finally(() => setDmBusy(false));
+  };
+
+  return (
+    <div className="min-h-screen flex flex-col bg-canvas">
+      <Navbar />
+      <main className="flex-1">
+        <Container className="py-8 sm:py-10">
+          <nav
+            aria-label="Ścieżka nawigacji"
+            className="flex flex-wrap items-center gap-2 text-xs text-ink-muted"
+          >
+            <Link href="/" className="transition-colors hover:text-ink">
+              Strona główna
+            </Link>
+            <span aria-hidden="true">/</span>
+            <Link href="/szukaj" className="transition-colors hover:text-ink">
+              Zajęcia
+            </Link>
+            {detail ? (
+              <span className="inline-flex items-center gap-2">
+                <span aria-hidden="true">/</span>
+                <span className="max-w-[16rem] truncate text-ink-secondary">
+                  {detail.title}
+                </span>
+              </span>
+            ) : null}
+          </nav>
+
+          <Link
+            href="/szukaj"
+            className="mt-4 inline-flex items-center gap-1.5 text-sm font-medium text-brand-600 transition-colors hover:text-brand-700"
+          >
+            <IconArrowRight className="h-4 w-4 rotate-180" />
+            Wróć do wyszukiwania
+          </Link>
+
+          {detail ? (
+            <ActivityDetailContent
+              activity={detail}
+              groups={detail.groups}
+              participants={participants}
+              participantsLoading={participantsLoading}
+              participantsError={participantsError}
+              selectedParticipant={selectedParticipant}
+              onSelectedParticipant={setSelectedParticipant}
+              selectedSession={selectedSession}
+              onSelectedSession={setSelectedSession}
+              bookingBusy={bookingBusy}
+              bookingError={bookingError}
+              bookingSuccess={bookingSuccess}
+              onBook={onBook}
+              onResetSuccess={() => setBookingSuccess(null)}
+              dmBusy={dmBusy}
+              dmError={dmError}
+              onMessageOrganizer={onMessageOrganizer}
+            />
+          ) : loadError ? (
+            <Card padding="lg" className="mt-6 text-center">
+              <p className="font-display text-lg font-semibold text-ink">
+                Nie znaleziono zajęć
+              </p>
+              <p className="mt-2 text-sm text-ink-secondary">{loadError}</p>
+              <div className="mt-5 flex justify-center">
+                <LinkButton href="/szukaj" variant="primary" size="md">
+                  Wróć do wyszukiwania
+                </LinkButton>
+              </div>
+            </Card>
+          ) : (
+            <div className="mt-6 space-y-6">
+              <div className="aspect-[16/9] w-full animate-pulse rounded-[var(--radius-panel)] border border-line bg-surface-subtle" />
+              <div className="space-y-3">
+                <div className="h-4 w-32 animate-pulse rounded-full bg-surface-subtle" />
+                <div className="h-8 w-2/3 animate-pulse rounded-full bg-surface-subtle" />
+                <div className="h-4 w-full animate-pulse rounded-full bg-surface-subtle" />
+                <div className="h-4 w-5/6 animate-pulse rounded-full bg-surface-subtle" />
+              </div>
+            </div>
+          )}
+        </Container>
+      </main>
+      <Footer />
+    </div>
+  );
+}
+
+interface ActivityDetailContentProps {
+  activity: ActivityDetail;
+  groups: ActivityGroupDto[];
+  participants: ParticipantDto[] | null;
+  participantsLoading: boolean;
+  participantsError: string | null;
+  selectedParticipant: string;
+  onSelectedParticipant: (id: string) => void;
+  selectedSession: string;
+  onSelectedSession: (id: string) => void;
+  bookingBusy: boolean;
+  bookingError: string | null;
+  bookingSuccess: BookingSummary | null;
+  onBook: () => void;
+  onResetSuccess: () => void;
+  dmBusy: boolean;
+  dmError: string | null;
+  onMessageOrganizer: () => void;
+}
+
+function ActivityDetailContent({
+  activity,
+  groups,
+  participants,
+  participantsLoading,
+  participantsError,
+  selectedParticipant,
+  onSelectedParticipant,
+  selectedSession,
+  onSelectedSession,
+  bookingBusy,
+  bookingError,
+  bookingSuccess,
+  onBook,
+  onResetSuccess,
+  dmBusy,
+  dmError,
+  onMessageOrganizer,
+}: ActivityDetailContentProps) {
+  const auth = useAuth();
+  const deliveryLabel = deliveryModeLabelPl(activity.delivery_mode);
+  const price = formatPriceMinor(activity.price_minor, activity.currency);
+  const priceSuffix = priceUnitSuffixPl(activity.price_unit);
+  const age = formatAgeRangeOr(activity.min_age_years, activity.max_age_years);
+  const location = locationText(
+    activity.city,
+    activity.district,
+    activity.delivery_mode,
+  );
+  const organizer = activity.organizer;
+  const website = safeWebsiteUrl(organizer.website_url);
+  const isSelf =
+    auth.user && organizer.user_id ? auth.user.id === organizer.user_id : false;
+
+  return (
+    <div className="mt-6 grid gap-8 lg:grid-cols-[minmax(0,1fr)_24rem] xl:grid-cols-[minmax(0,1fr)_27rem] lg:items-start">
+      <div className="min-w-0 space-y-7">
+        <div className="overflow-hidden rounded-[var(--radius-panel)] border border-line bg-surface shadow-card">
+          <div className="relative aspect-[16/9] w-full overflow-hidden bg-gradient-to-br from-brand-100 via-surface-subtle to-brand-50">
+            {activity.cover_image_url ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={activity.cover_image_url}
+                alt={activity.title}
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <div className="flex h-full w-full flex-col items-center justify-center gap-3">
+                <span className="flex h-14 w-14 items-center justify-center rounded-full bg-surface/80 text-brand-600 shadow-xs">
+                  <IconSparkles className="h-6 w-6" />
+                </span>
+                <span className="text-xs font-semibold uppercase tracking-[0.08em] text-brand-700">
+                  {activity.category_name}
+                </span>
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge tone="brand">{activity.category_name}</Badge>
+            <Badge tone="neutral">{deliveryLabel}</Badge>
+            {activity.is_featured ? (
+              <Badge tone="brand" className="border-brand-500 bg-brand-500 text-white">
+                <IconStar className="h-3 w-3" />
+                Wyróżnione
+              </Badge>
+            ) : null}
+          </div>
+          <h1 className="mt-3 font-display text-2xl font-bold leading-tight tracking-[-0.02em] text-ink sm:text-3xl lg:text-[2.25rem]">
+            {activity.title}
+          </h1>
+          <p className="mt-3 text-base leading-relaxed text-ink-secondary">
+            {activity.summary}
+          </p>
+        </div>
+
+        <Card padding="md">
+          <div className="flex items-start gap-3">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-brand-100 font-display text-base font-bold text-brand-700">
+              {organizer.display_name.trim().charAt(0).toUpperCase() || '?'}
+            </span>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="font-display text-base font-semibold text-ink">
+                  {organizer.display_name}
+                </p>
+                {organizer.verified ? (
+                  <Badge tone="success">
+                    <IconShieldCheck className="h-3 w-3" />
+                    Zweryfikowany
+                  </Badge>
+                ) : null}
+              </div>
+              {organizer.city ? (
+                <p className="mt-1 inline-flex items-center gap-1.5 text-xs text-ink-secondary">
+                  <IconMapPin className="h-3.5 w-3.5 text-ink-muted" />
+                  {organizer.city}
+                </p>
+              ) : null}
+              {organizer.bio ? (
+                <div className="mt-2 space-y-2">
+                  {organizer.bio
+                    .split('\n')
+                    .filter((line) => line.trim() !== '')
+                    .map((line, index) => (
+                      <p
+                        key={index}
+                        className="text-sm leading-relaxed text-ink-secondary"
+                      >
+                        {line}
+                      </p>
+                    ))}
+                </div>
+              ) : null}
+              {website ? (
+                <a
+                  href={website}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-brand-600 hover:text-brand-700"
+                >
+                  Strona organizatora
+                  <IconArrowRight className="h-3.5 w-3.5" />
+                </a>
+              ) : null}
+            </div>
+          </div>
+          <div className="mt-4 border-t border-line pt-3">
+            {!auth.isLoggedIn ? (
+              <Link
+                href="/logowanie"
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-brand-600 transition-colors hover:text-brand-700"
+              >
+                <IconMessage className="h-3.5 w-3.5" />
+                Zaloguj się, aby napisać do organizatora
+              </Link>
+            ) : isSelf ? (
+              <Link
+                href="/wiadomosci"
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-brand-600 transition-colors hover:text-brand-700"
+              >
+                <IconMessage className="h-3.5 w-3.5" />
+                Otwórz wiadomości do tych zajęć
+              </Link>
+            ) : (
+              <div className="flex flex-col items-start gap-2">
+                <button
+                  type="button"
+                  disabled={dmBusy}
+                  onClick={onMessageOrganizer}
+                  className={composeButtonClasses('soft', 'sm', false)}
+                >
+                  <IconMessage className="h-4 w-4" />
+                  {dmBusy ? 'Otwieranie rozmowy...' : 'Napisz wiadomość prywatną'}
+                </button>
+                {dmError ? (
+                  <p role="alert" className="text-xs font-medium text-danger-600">
+                    {dmError}
+                  </p>
+                ) : null}
+              </div>
+            )}
+          </div>
+        </Card>
+
+        <section className="rounded-[var(--radius-panel)] border border-line bg-surface p-6 shadow-card sm:p-7">
+          <h2 className="font-display text-lg font-semibold text-ink">O zajęciach</h2>
+          <div className="mt-2 space-y-3">
+            {activity.description
+              .split('\n')
+              .filter((line) => line.trim() !== '')
+              .map((line, index) => (
+                <p key={index} className="text-sm leading-relaxed text-ink-secondary">
+                  {line}
+                </p>
+              ))}
+          </div>
+        </section>
+
+        <section>
+          <h2 className="font-display text-lg font-semibold text-ink">Grupy i terminy</h2>
+          {groups.length === 0 ? (
+            <Card padding="md" className="mt-4">
+              <p className="text-sm leading-relaxed text-ink-secondary">
+                Organizator nie ma obecnie aktywnych grup. Skontaktuj się z nim, aby
+                poznać planowane terminy.
+              </p>
+            </Card>
+          ) : (
+            <div className="mt-4 space-y-4">
+              {groups.map((group) => (
+                <GroupCardView key={group.id} group={group} />
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
+
+      <aside className="space-y-5 lg:sticky lg:top-20">
+        <Card padding="md">
+          <div className="flex items-baseline gap-2">
+            <span className="font-display text-3xl font-bold tracking-tight text-ink tabular-nums">
+              {price}
+            </span>
+            <span className="text-xs text-ink-muted">{priceSuffix}</span>
+          </div>
+          <dl className="mt-5 space-y-2.5 border-t border-line pt-4 text-sm">
+            <div className="flex items-start justify-between gap-3">
+              <dt className="text-ink-muted">Forma</dt>
+              <dd className="text-right font-medium text-ink">{deliveryLabel}</dd>
+            </div>
+            <div className="flex items-start justify-between gap-3">
+              <dt className="text-ink-muted">Lokalizacja</dt>
+              <dd className="text-right font-medium text-ink">{location}</dd>
+            </div>
+            <div className="flex items-start justify-between gap-3">
+              <dt className="text-ink-muted">Wiek</dt>
+              <dd className="text-right font-medium text-ink">{age}</dd>
+            </div>
+            <div className="flex items-start justify-between gap-3">
+              <dt className="text-ink-muted">Kategoria</dt>
+              <dd className="text-right font-medium text-ink">{activity.category_name}</dd>
+            </div>
+            {activity.address_line ? (
+              <div className="flex items-start justify-between gap-3">
+                <dt className="text-ink-muted">Adres</dt>
+                <dd className="text-right font-medium text-ink">{activity.address_line}</dd>
+              </div>
+            ) : null}
+          </dl>
+        </Card>
+
+        <BookingSection
+          groups={groups}
+          participants={participants}
+          participantsLoading={participantsLoading}
+          participantsError={participantsError}
+          selectedParticipant={selectedParticipant}
+          onSelectedParticipant={onSelectedParticipant}
+          selectedSession={selectedSession}
+          onSelectedSession={onSelectedSession}
+          bookingBusy={bookingBusy}
+          bookingError={bookingError}
+          bookingSuccess={bookingSuccess}
+          onBook={onBook}
+          onResetSuccess={onResetSuccess}
+        />
+      </aside>
+    </div>
+  );
+}

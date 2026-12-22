@@ -157,12 +157,11 @@ pub async fn upload_avatar(
         }
     }
 
-    if let Some(previous_url) = previous {
-        if let Some(old_filename) = previous_avatar_filename(&previous_url) {
-            if old_filename != filename {
-                remove_uploaded_file(old_filename).await;
-            }
-        }
+    if let Some(previous_url) = previous
+        && let Some(old_filename) = previous_avatar_filename(&previous_url)
+        && old_filename != filename
+    {
+        remove_uploaded_file(old_filename).await;
     }
 
     Ok(Json(load_account(pool, user_id).await?))
@@ -184,10 +183,10 @@ pub async fn delete_avatar(
         .await
         .map_err(|err| AppError::Internal(err.into()))?;
 
-    if let Some(previous_url) = previous {
-        if let Some(filename) = previous_avatar_filename(&previous_url) {
-            remove_uploaded_file(filename).await;
-        }
+    if let Some(previous_url) = previous
+        && let Some(filename) = previous_avatar_filename(&previous_url)
+    {
+        remove_uploaded_file(filename).await;
     }
 
     Ok(Json(load_account(pool, user_id).await?))

@@ -1,10 +1,18 @@
 set windows-shell := ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command"]
 
-# Uruchomienie aplikacji (lokalny PostgreSQL 17 w .data/ lub DATABASE_URL z .env)
+# Uruchomienie calosci: API (Rust) + strona (Next.js)
 start:
     ./start.ps1
 
-# Wymuszenie przebudowy CSS, WASM i serwera przed startem
+# Uruchomienie tylko API (Rust/Axum + baza danych)
+api:
+    ./start.ps1 -ApiOnly
+
+# Uruchomienie tylko strony (Next.js)
+web:
+    ./start.ps1 -WebOnly
+
+# Wymuszenie przebudowy serwera i zaleznosci frontendu przed startem
 build:
     ./start.ps1 -Build
 
@@ -16,10 +24,12 @@ docker:
 db:
     docker compose -f infra/docker-compose.yml up -d --wait
 
-# Build produkcyjny serwera (bez feature embedded-db)
+# Build produkcyjny: serwer (bez feature embedded-db) + Next.js
 prod-build:
     cargo build --release --package kurs-server
+    Set-Location web; npm run build
 
-# Uruchomienie testow workspace
+# Testy workspace + lint/typecheck frontendu
 test:
     cargo test --workspace
+    Set-Location web; npm run lint; npx tsc --noEmit

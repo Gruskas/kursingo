@@ -10,6 +10,13 @@ Cargo.lock.bak
 .env.local
 .env.*.local
 
+# Next.js frontend
+/web/node_modules/
+/web/.next/
+/web/out/
+/web/.env*.local
+/web/AGENTS.md
+
 # Logs and temp files
 *.log
 *.tmp

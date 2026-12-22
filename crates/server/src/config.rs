@@ -1,6 +1,7 @@
 //! Typed server configuration loaded from environment variables.
 
 use std::env;
+use std::net::SocketAddr;
 
 use thiserror::Error;
 
@@ -39,14 +40,19 @@ pub const DEFAULT_EMBEDDED_PG_PORT: u16 = 5439;
 #[derive(Debug, Clone)]
 pub struct AppConfig {
     pub env: AppEnv,
+    pub host: String,
+    pub port: u16,
+    pub cors_allowed_origins: Vec<String>,
     pub default_locale: String,
     pub default_currency: String,
     pub database_url: Option<String>,
     pub db_max_connections: u32,
     pub db_auto_migrate: bool,
     pub db_seed_demo: bool,
+    #[cfg_attr(not(feature = "embedded-db"), allow(dead_code))]
     pub db_seed_demo_explicit: bool,
     pub allow_in_memory_db: bool,
+    #[cfg_attr(not(feature = "embedded-db"), allow(dead_code))]
     pub embedded_pg_port: u16,
 }
 
@@ -66,6 +72,32 @@ impl AppConfig {
             Ok(v) if !v.trim().is_empty() => AppEnv::parse(&v)?,
             _ => AppEnv::Dev,
         };
+
+        let host = env::var("API_HOST")
+            .or_else(|_| env::var("HOST"))
+            .ok()
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| "127.0.0.1".to_string());
+
+        let port = if env::var("API_PORT")
+            .ok()
+            .is_some_and(|v| !v.trim().is_empty())
+        {
+            parse_port_env("API_PORT", 8080)?
+        } else {
+            parse_port_env("PORT", 8080)?
+        };
+
+        let cors_allowed_origins = env::var("CORS_ALLOWED_ORIGINS")
+            .ok()
+            .map(|raw| {
+                raw.split(',')
+                    .map(|origin| origin.trim().to_string())
+                    .filter(|origin| !origin.is_empty())
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
 
         let default_locale = env::var("DEFAULT_LOCALE")
             .ok()
@@ -116,6 +148,9 @@ impl AppConfig {
 
         Ok(Self {
             env,
+            host,
+            port,
+            cors_allowed_origins,
             default_locale,
             default_currency,
             database_url,
@@ -125,6 +160,15 @@ impl AppConfig {
             db_seed_demo_explicit,
             allow_in_memory_db,
             embedded_pg_port,
+        })
+    }
+
+    /// Resolves the TCP address the API server binds to.
+    pub fn bind_addr(&self) -> Result<SocketAddr, ConfigError> {
+        let joined = format!("{}:{}", self.host, self.port);
+        joined.parse().map_err(|_| ConfigError::InvalidValue {
+            var: "API_HOST",
+            value: joined,
         })
     }
 }

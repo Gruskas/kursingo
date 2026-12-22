@@ -1,11 +1,17 @@
 param(
     [switch]$Build,
     [switch]$Docker,
-    [switch]$InMemory
+    [switch]$InMemory,
+    [switch]$ApiOnly,
+    [switch]$WebOnly
 )
 
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
+
+if ($ApiOnly -and $WebOnly) {
+    throw "Nie mozna uzyc -ApiOnly i -WebOnly jednoczesnie. Bez flag uruchamiana jest calosc (API + strona)."
+}
 
 function Read-DotEnvValue {
     param(
@@ -37,63 +43,50 @@ function Read-DotEnvValue {
     return $null
 }
 
-function Get-PinnedWasmBindgenVersion {
-    $lockPath = Join-Path $PSScriptRoot "Cargo.lock"
-    if (-not (Test-Path $lockPath)) {
-        return $null
+function Resolve-ConfigValue {
+    param(
+        [string]$EnvPath,
+        [string]$Key,
+        [string]$Default
+    )
+    $fromEnv = [System.Environment]::GetEnvironmentVariable($Key)
+    if (-not [string]::IsNullOrWhiteSpace($fromEnv)) {
+        return $fromEnv.Trim()
     }
-    $lock = Get-Content -Path $lockPath -Raw
-    $match = [regex]::Match($lock, 'name = "wasm-bindgen"\s+version = "([0-9]+\.[0-9]+\.[0-9]+)"')
-    if ($match.Success) {
-        return $match.Groups[1].Value
+    $fromFile = Read-DotEnvValue -Path $EnvPath -Key $Key
+    if (-not [string]::IsNullOrWhiteSpace($fromFile)) {
+        return $fromFile.Trim()
     }
-    return $null
-}
-
-function Ensure-WasmToolchain {
-    $required = Get-PinnedWasmBindgenVersion
-    if (-not $required) {
-        throw "Nie mozna odczytac wersji wasm-bindgen z Cargo.lock."
-    }
-
-    if (Get-Command rustup -ErrorAction SilentlyContinue) {
-        $installedTargets = & rustup target list --installed 2>$null
-        if ($installedTargets -notcontains "wasm32-unknown-unknown") {
-            Write-Host "[kurs] Dodawanie targetu wasm32-unknown-unknown (jednorazowo)..." -ForegroundColor Cyan
-            & rustup target add wasm32-unknown-unknown
-            Assert-LastExit "rustup target add wasm32-unknown-unknown"
-        }
-    } else {
-        Write-Host "[kurs] Uwaga: rustup nie znaleziony - upewnij sie, ze target wasm32-unknown-unknown jest zainstalowany." -ForegroundColor Yellow
-    }
-
-    $current = $null
-    if (Get-Command wasm-bindgen -ErrorAction SilentlyContinue) {
-        $rawVersion = (& wasm-bindgen --version) -join " "
-        if ($rawVersion -match '([0-9]+\.[0-9]+\.[0-9]+)') {
-            $current = $Matches[1]
-        }
-    }
-
-    if ($current -ne $required) {
-        Write-Host "[kurs] Instalowanie wasm-bindgen-cli $required (jednorazowo, moze potrwac kilka minut)..." -ForegroundColor Cyan
-        & cargo install wasm-bindgen-cli --version $required --locked --force
-        Assert-LastExit "cargo install wasm-bindgen-cli $required"
-        $cargoBin = Join-Path $env:USERPROFILE ".cargo\bin"
-        if (Test-Path (Join-Path $cargoBin "wasm-bindgen.exe")) {
-            $env:Path = "$cargoBin;$env:Path"
-        }
-    }
-
-    if (-not (Get-Command wasm-bindgen -ErrorAction SilentlyContinue)) {
-        throw "Nie znaleziono wasm-bindgen $required. Zainstaluj: cargo install wasm-bindgen-cli --version $required"
-    }
+    return $Default
 }
 
 function Assert-LastExit {
     param([string]$Step)
     if ($LASTEXITCODE -ne 0) {
         throw "$Step zakonczone bledem (kod wyjscia: $LASTEXITCODE)."
+    }
+}
+
+function Test-TcpPortListening {
+    param([int]$Port)
+    $conn = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+    return ($null -ne $conn)
+}
+
+function Stop-LocalEmbeddedPostgresIfRunning {
+    $pgPidFile = Join-Path $PSScriptRoot ".data\postgres\postmaster.pid"
+    if (Test-Path $pgPidFile) {
+        $pgCtl = Get-ChildItem (Join-Path $PSScriptRoot ".data\pg-cache") -Filter "pg_ctl.exe" -Recurse -ErrorAction SilentlyContinue |
+            Select-Object -First 1
+        if ($pgCtl) {
+            $prevEap = $ErrorActionPreference
+            $ErrorActionPreference = "Continue"
+            try {
+                & $pgCtl.FullName stop -D (Join-Path $PSScriptRoot ".data\postgres") -m fast -w 2>$null | Out-Null
+            } finally {
+                $ErrorActionPreference = $prevEap
+            }
+        }
     }
 }
 
@@ -105,15 +98,95 @@ if (-not (Test-Path $envFile) -and (Test-Path $envExample)) {
     Write-Host "[kurs] Utworzono .env na podstawie .env.example" -ForegroundColor Cyan
 }
 
-# 2. Resolve database mode (external DATABASE_URL > -Docker > -InMemory > persistent local PostgreSQL in .data/).
+# 2. Resolve ports & origins.
+$apiHost = Resolve-ConfigValue -EnvPath $envFile -Key "API_HOST" -Default "127.0.0.1"
+$apiPort = Resolve-ConfigValue -EnvPath $envFile -Key "API_PORT" -Default "8080"
+$webPort = Resolve-ConfigValue -EnvPath $envFile -Key "WEB_PORT" -Default "3000"
+$apiOrigin = Resolve-ConfigValue -EnvPath $envFile -Key "API_ORIGIN" -Default "http://${apiHost}:$apiPort"
+
+$runApi = -not $WebOnly
+$runWeb = -not $ApiOnly
+
+# 3. Guard against clobbering an already-running instance on the same port.
+if ($runApi -and (Test-TcpPortListening -Port ([int]$apiPort))) {
+    throw "Port API ($apiPort) jest juz zajety. Zatrzymaj poprzedni proces kurs-server albo ustaw inny API_PORT."
+}
+if ($runWeb -and (Test-TcpPortListening -Port ([int]$webPort))) {
+    throw "Port strony ($webPort) jest juz zajety. Zatrzymaj poprzedni proces Next.js albo ustaw inny WEB_PORT."
+}
+
+# 4. Prepare Web UI (when running full stack or -WebOnly).
+$webDir = Join-Path $PSScriptRoot "web"
+if ($runWeb) {
+    if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
+        throw "Nie znaleziono Node.js. Zainstaluj Node.js 22+ (https://nodejs.org) i uruchom ponownie."
+    }
+    if (-not (Get-Command npm -ErrorAction SilentlyContinue)) {
+        throw "Nie znaleziono npm. Zainstaluj Node.js 22+ (https://nodejs.org) i uruchom ponownie."
+    }
+    if (-not (Test-Path $webDir)) {
+        throw "Brak katalogu web/. Uruchom migracje frontendu (Next.js) przed startem."
+    }
+
+    $nodeModulesDir = Join-Path $webDir "node_modules"
+    $lockFile = Join-Path $webDir "package-lock.json"
+    $pkgFile = Join-Path $webDir "package.json"
+    $installedLock = Join-Path $nodeModulesDir ".package-lock.json"
+
+    $missingNodeModules = -not (Test-Path $nodeModulesDir)
+    $depsOutdated = (-not $missingNodeModules) -and (
+        (-not (Test-Path $installedLock)) -or
+        ((Test-Path $lockFile) -and ((Get-Item $lockFile).LastWriteTimeUtc -gt (Get-Item $installedLock).LastWriteTimeUtc)) -or
+        ((Test-Path $pkgFile) -and ((Get-Item $pkgFile).LastWriteTimeUtc -gt (Get-Item $installedLock).LastWriteTimeUtc))
+    )
+
+    if ($Build -or $missingNodeModules -or $depsOutdated) {
+        Push-Location $webDir
+        try {
+            if ($missingNodeModules -and (Test-Path $lockFile)) {
+                Write-Host "[kurs] Instalowanie zaleznosci frontendu (npm ci)..." -ForegroundColor Cyan
+                & npm ci
+                if ($LASTEXITCODE -ne 0) {
+                    Write-Host "[kurs] npm ci nie powiodlo sie - ponawiam przez npm install..." -ForegroundColor Yellow
+                    & npm install
+                    Assert-LastExit "npm install"
+                }
+            } else {
+                Write-Host "[kurs] Aktualizowanie zaleznosci frontendu (npm install)..." -ForegroundColor Cyan
+                & npm install
+                Assert-LastExit "npm install"
+            }
+        } finally {
+            Pop-Location
+        }
+    }
+}
+
+# 5. Web-only mode: run Next.js dev server pointing at API_ORIGIN.
+if ($WebOnly) {
+    $env:API_ORIGIN = $apiOrigin
+    Write-Host ""
+    Write-Host "[kurs] Tryb:             TYLKO STRONA (Next.js)" -ForegroundColor Green
+    Write-Host "[kurs] Web UI (Next.js): http://127.0.0.1:$webPort" -ForegroundColor Green
+    Write-Host "[kurs] Docelowe API:     $apiOrigin" -ForegroundColor Cyan
+    if (-not (Test-TcpPortListening -Port ([int]$apiPort)) -and $apiOrigin -eq "http://${apiHost}:$apiPort") {
+        Write-Host "[kurs] Uwaga:            API nie nasluchuje jeszcze na porcie $apiPort (mozesz uruchomic je osobno: .\start.ps1 -ApiOnly)." -ForegroundColor Yellow
+    }
+    Write-Host "[kurs] Zatrzymanie:      Ctrl+C" -ForegroundColor DarkGray
+    Write-Host ""
+
+    Push-Location $webDir
+    try {
+        & npm run dev -- --hostname 127.0.0.1 --port $webPort
+    } finally {
+        Pop-Location
+    }
+    return
+}
+
+# 6. Resolve database mode for API (external DATABASE_URL > -Docker > -InMemory > local PostgreSQL 17 in .data/).
 $useEmbeddedDb = $false
-$embeddedPort = $env:EMBEDDED_PG_PORT
-if ([string]::IsNullOrWhiteSpace($embeddedPort)) {
-    $embeddedPort = Read-DotEnvValue -Path $envFile -Key "EMBEDDED_PG_PORT"
-}
-if ([string]::IsNullOrWhiteSpace($embeddedPort)) {
-    $embeddedPort = "5439"
-}
+$embeddedPort = Resolve-ConfigValue -EnvPath $envFile -Key "EMBEDDED_PG_PORT" -Default "5439"
 
 if ($InMemory) {
     $env:DATABASE_URL = ""
@@ -129,11 +202,7 @@ if ($InMemory) {
     $env:DB_SEED_DEMO = "true"
     $dbMode = "PostgreSQL (Docker Compose, 127.0.0.1:5432)"
 } else {
-    $configuredDbUrl = $env:DATABASE_URL
-    if ([string]::IsNullOrWhiteSpace($configuredDbUrl)) {
-        $configuredDbUrl = Read-DotEnvValue -Path $envFile -Key "DATABASE_URL"
-    }
-
+    $configuredDbUrl = Resolve-ConfigValue -EnvPath $envFile -Key "DATABASE_URL" -Default ""
     if (-not [string]::IsNullOrWhiteSpace($configuredDbUrl)) {
         $dbMode = "PostgreSQL (z DATABASE_URL)"
     } else {
@@ -142,144 +211,117 @@ if ($InMemory) {
     }
 }
 
-# Ensure Leptos hydration always finds /pkg/kurs.js and /pkg/kurs_bg.wasm.
-if ([string]::IsNullOrWhiteSpace($env:LEPTOS_OUTPUT_NAME)) {
-    $env:LEPTOS_OUTPUT_NAME = "kurs"
+# 7. Check Rust toolchain and build kurs-server (incremental no-op takes <1s when unchanged).
+$cargoBin = Join-Path $env:USERPROFILE ".cargo\bin"
+if (-not (Get-Command cargo -ErrorAction SilentlyContinue) -and (Test-Path (Join-Path $cargoBin "cargo.exe"))) {
+    $env:Path = "$cargoBin;$env:Path"
+}
+if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
+    throw "Nie znaleziono Rust/Cargo. Zainstaluj Rust 1.88+ (https://rustup.rs) i uruchom ponownie."
 }
 
-# 3. Check required frontend artifacts and build only when missing or -Build is passed.
-$siteDir = Join-Path $PSScriptRoot "target\site"
-$pkgDir = Join-Path $siteDir "pkg"
 $serverExe = Join-Path $PSScriptRoot "target\debug\kurs-server.exe"
-$cssFile = Join-Path $pkgDir "kurs.css"
-$jsFile = Join-Path $pkgDir "kurs.js"
-$wasmFile = Join-Path $pkgDir "kurs.wasm"
-$faviconFile = Join-Path $siteDir "favicon.svg"
-$imagesDir = Join-Path $siteDir "images"
-
-$needAssets = $Build -or (-not (Test-Path $faviconFile)) -or (-not (Test-Path $imagesDir))
-$needCss = $Build -or (-not (Test-Path $cssFile))
-$needWasm = $Build -or (-not (Test-Path $jsFile)) -or (-not (Test-Path $wasmFile))
-
-if ($needAssets -or $needCss -or $needWasm) {
-    New-Item -ItemType Directory -Force -Path $pkgDir | Out-Null
-}
-
-if ($needAssets) {
-    Write-Host "[kurs] Kopiowanie zasobow statycznych z public/..." -ForegroundColor Cyan
-    Copy-Item -Path (Join-Path $PSScriptRoot "public\*") -Destination $siteDir -Recurse -Force
-}
-
-$cssFallback = Join-Path $PSScriptRoot "public\pkg\kurs.css"
-$hasCssTool = (Get-Command tailwindcss -ErrorAction SilentlyContinue) -or (Get-Command npx -ErrorAction SilentlyContinue)
-
-if ($needCss -and -not $hasCssTool -and (Test-Path $cssFallback)) {
-    Write-Host "[kurs] Brak Node.js/Tailwind - uzywam wbudowanego stylu public/pkg/kurs.css." -ForegroundColor Yellow
-    Copy-Item -Path $cssFallback -Destination $cssFile -Force
-} elseif ($needCss) {
-    Write-Host "[kurs] Kompilacja Tailwind CSS..." -ForegroundColor Cyan
-    try {
-        if (Get-Command tailwindcss -ErrorAction SilentlyContinue) {
-            & tailwindcss -i "style/tailwind.css" -o $cssFile
-            Assert-LastExit "tailwindcss"
-        } elseif (Get-Command npx -ErrorAction SilentlyContinue) {
-            $prevNodePath = $env:NODE_PATH
-            try {
-                $twCache = Get-ChildItem "$env:LOCALAPPDATA\npm-cache\_npx" -Filter "tailwindcss" -Directory -Recurse -Depth 3 -ErrorAction SilentlyContinue |
-                    Select-Object -First 1
-                if ($twCache) {
-                    $env:NODE_PATH = $twCache.Parent.FullName
-                }
-                & npx --yes --package tailwindcss --package "@tailwindcss/cli" tailwindcss -i "style/tailwind.css" -o $cssFile
-                Assert-LastExit "npx @tailwindcss/cli"
-            } finally {
-                $env:NODE_PATH = $prevNodePath
-            }
-        } else {
-            throw "Nie znaleziono tailwindcss ani npx. Zainstaluj Node.js lub Tailwind CLI."
-        }
-    } catch {
-        if (Test-Path $cssFallback) {
-            Write-Host "[kurs] Nie udalo sie przebudowac CSS ($($_.Exception.Message)). Uzywam wbudowanego public/pkg/kurs.css." -ForegroundColor Yellow
-            Copy-Item -Path $cssFallback -Destination $cssFile -Force
-        } else {
-            throw
-        }
-    }
-}
-
-if ($needWasm) {
-    Ensure-WasmToolchain
-    Write-Host "[kurs] Budowanie frontendu WASM (kurs-web)..." -ForegroundColor Cyan
-    & cargo build --locked --package kurs-web --target wasm32-unknown-unknown --no-default-features --features hydrate --target-dir "target/front"
-    Assert-LastExit "cargo build kurs-web (wasm)"
-
-    Write-Host "[kurs] Generowanie bindingow wasm-bindgen..." -ForegroundColor Cyan
-    # The demangled `name` section alone is ~97 MB of the dev bundle; stripping it
-    # keeps hydration under 2 s instead of ~15 s.
-    & wasm-bindgen --target web --no-typescript --remove-name-section --remove-producers-section --out-dir $pkgDir --out-name kurs "target/front/wasm32-unknown-unknown/debug/kurs_web.wasm"
-    Assert-LastExit "wasm-bindgen"
-
-    Copy-Item -Path (Join-Path $pkgDir "kurs_bg.wasm") -Destination $wasmFile -Force
-}
-
-# Build kurs-server (with embedded-db feature when running persistent local PostgreSQL).
 if ($useEmbeddedDb) {
     Write-Host "[kurs] Sprawdzanie / budowanie serwera (kurs-server, feature embedded-db)..." -ForegroundColor Cyan
     & cargo build --locked --package kurs-server --features embedded-db
     Assert-LastExit "cargo build kurs-server --features embedded-db"
-} elseif ($Build -or (-not (Test-Path $serverExe))) {
-    Write-Host "[kurs] Budowanie serwera (kurs-server)..." -ForegroundColor Cyan
+} else {
+    Write-Host "[kurs] Sprawdzanie / budowanie serwera (kurs-server)..." -ForegroundColor Cyan
     & cargo build --locked --package kurs-server
     Assert-LastExit "cargo build kurs-server"
 }
 
-# 4. Run the server (isolating TEMP/TMP/TMPDIR inside .data/tmp when using local embedded PostgreSQL).
-$addr = if (-not [string]::IsNullOrWhiteSpace($env:LEPTOS_SITE_ADDR)) {
-    $env:LEPTOS_SITE_ADDR
-} else {
-    "127.0.0.1:3000"
-}
+$env:API_HOST = $apiHost
+$env:API_PORT = $apiPort
+$env:API_ORIGIN = $apiOrigin
 
-Write-Host ""
-Write-Host "[kurs] Serwer startuje: http://$addr" -ForegroundColor Green
-Write-Host "[kurs] Tryb bazy:       $dbMode" -ForegroundColor Green
-Write-Host "[kurs] Zatrzymanie:     Ctrl+C" -ForegroundColor DarkGray
-Write-Host ""
+$dataTmp = Join-Path $PSScriptRoot ".data\tmp"
+$dataUploads = Join-Path $PSScriptRoot ".data\uploads"
+New-Item -ItemType Directory -Force -Path $dataTmp, $dataUploads | Out-Null
 
-if ($useEmbeddedDb) {
-    $dataTmp = Join-Path $PSScriptRoot ".data\tmp"
-    New-Item -ItemType Directory -Force -Path $dataTmp | Out-Null
+$prevTemp = $env:TEMP
+$prevTmp = $env:TMP
+$prevTmpDir = $env:TMPDIR
+$env:TEMP = $dataTmp
+$env:TMP = $dataTmp
+$env:TMPDIR = $dataTmp
 
-    $prevTemp = $env:TEMP
-    $prevTmp = $env:TMP
-    $prevTmpDir = $env:TMPDIR
+# 8. API-only mode: run kurs-server directly in foreground.
+if ($ApiOnly) {
+    Write-Host ""
+    Write-Host "[kurs] Tryb:             TYLKO API (Rust/Axum)" -ForegroundColor Green
+    Write-Host "[kurs] API (Rust/Axum):  http://${apiHost}:$apiPort" -ForegroundColor Green
+    Write-Host "[kurs] Tryb bazy:        $dbMode" -ForegroundColor Green
+    Write-Host "[kurs] Zatrzymanie:      Ctrl+C" -ForegroundColor DarkGray
+    Write-Host ""
+
     try {
-        $env:TEMP = $dataTmp
-        $env:TMP = $dataTmp
-        $env:TMPDIR = $dataTmp
         & $serverExe
     } finally {
         $env:TEMP = $prevTemp
         $env:TMP = $prevTmp
         $env:TMPDIR = $prevTmpDir
-        # Safety net on Windows: if PowerShell aborted on Ctrl+C before kurs-server finished stopping PostgreSQL,
-        # cleanly shut down our local .data\postgres cluster so port 5439 is released immediately.
-        $pgPidFile = Join-Path $PSScriptRoot ".data\postgres\postmaster.pid"
-        if (Test-Path $pgPidFile) {
-            $pgCtl = Get-ChildItem (Join-Path $PSScriptRoot ".data\pg-cache") -Filter "pg_ctl.exe" -Recurse -ErrorAction SilentlyContinue |
-                Select-Object -First 1
-            if ($pgCtl) {
-                $prevEap = $ErrorActionPreference
-                $ErrorActionPreference = "Continue"
-                try {
-                    & $pgCtl.FullName stop -D (Join-Path $PSScriptRoot ".data\postgres") -m fast -w 2>$null | Out-Null
-                } finally {
-                    $ErrorActionPreference = $prevEap
-                }
-            }
+        if ($useEmbeddedDb) {
+            Stop-LocalEmbeddedPostgresIfRunning
         }
     }
-} else {
-    & $serverExe
+    return
+}
+
+# 9. Full-stack mode: start Rust API in background, wait for /health, then run Next.js in foreground.
+Write-Host "[kurs] Uruchamianie API (Rust/Axum) na http://${apiHost}:$apiPort ..." -ForegroundColor Cyan
+
+$apiProcess = $null
+try {
+    $apiProcess = Start-Process -FilePath $serverExe -NoNewWindow -PassThru
+
+    $deadline = (Get-Date).AddSeconds(90)
+    $ready = $false
+    while ((Get-Date) -lt $deadline) {
+        if ($apiProcess.HasExited) {
+            throw "Proces kurs-server zakonczyl sie przed osiagnieciem gotowosci (kod: $($apiProcess.ExitCode))."
+        }
+        try {
+            $response = Invoke-WebRequest -Uri "http://${apiHost}:$apiPort/health" -UseBasicParsing -TimeoutSec 2
+            if ($response.StatusCode -eq 200) {
+                $ready = $true
+                break
+            }
+        } catch {
+            Start-Sleep -Milliseconds 500
+        }
+    }
+
+    if (-not $ready) {
+        throw "API nie odpowiedzialo na /health w ciagu 90 sekund."
+    }
+
+    Write-Host ""
+    Write-Host "[kurs] Tryb:             CALOSC (API + strona)" -ForegroundColor Green
+    Write-Host "[kurs] Web UI (Next.js): http://127.0.0.1:$webPort" -ForegroundColor Green
+    Write-Host "[kurs] API (Rust/Axum):  http://${apiHost}:$apiPort" -ForegroundColor Green
+    Write-Host "[kurs] Tryb bazy:        $dbMode" -ForegroundColor Green
+    Write-Host "[kurs] Zatrzymanie:      Ctrl+C" -ForegroundColor DarkGray
+    Write-Host ""
+
+    Push-Location $webDir
+    try {
+        & npm run dev -- --hostname 127.0.0.1 --port $webPort
+    } finally {
+        Pop-Location
+    }
+} finally {
+    $env:TEMP = $prevTemp
+    $env:TMP = $prevTmp
+    $env:TMPDIR = $prevTmpDir
+
+    if ($apiProcess -and -not $apiProcess.HasExited) {
+        Write-Host "[kurs] Zatrzymywanie API..." -ForegroundColor Cyan
+        Stop-Process -Id $apiProcess.Id -Force -ErrorAction SilentlyContinue
+        $apiProcess.WaitForExit(10000) | Out-Null
+    }
+
+    if ($useEmbeddedDb) {
+        Stop-LocalEmbeddedPostgresIfRunning
+    }
 }

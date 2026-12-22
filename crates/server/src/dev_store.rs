@@ -393,12 +393,12 @@ impl DevStore {
                 }
                 if let Some(age) = filter.age {
                     if let Some(min_age) = d.min_age_years
-                        && age < i16::from(min_age)
+                        && age < min_age
                     {
                         return false;
                     }
                     if let Some(max_age) = d.max_age_years
-                        && age > i16::from(max_age)
+                        && age > max_age
                     {
                         return false;
                     }
@@ -433,7 +433,7 @@ impl DevStore {
                     .cmp(&a.detail.is_featured)
                     .then_with(|| a.order_index.cmp(&b.order_index))
             }),
-            ActivitySort::Newest => matched.sort_by(|a, b| b.order_index.cmp(&a.order_index)),
+            ActivitySort::Newest => matched.sort_by_key(|a| std::cmp::Reverse(a.order_index)),
             ActivitySort::PriceAsc => matched.sort_by(|a, b| {
                 a.detail
                     .price_minor
