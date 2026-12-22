@@ -1,0 +1,631 @@
+//! Strictly development-only in-memory store used when `APP_ENV=dev` and `DATABASE_URL` is unset.
+//!
+//! Keeps authentication and marketplace API endpoints behaving just like production
+//! (Argon2id password hashing, SHA-256 opaque session tokens, `HttpOnly` cookies,
+//! live filtering/pagination/sorting, and accurate HTTP status codes) without requiring
+//! PostgreSQL to be running during local UI development.
+
+use std::collections::{BTreeSet, HashMap};
+use std::sync::RwLock;
+
+use chrono::{DateTime, Duration, Utc};
+use kurs_shared::auth::{AccountRole, AuthUserResponse};
+use kurs_shared::marketplace::{
+    ActivityDetail, ActivityGroupDto, ActivityListResponse, ActivitySessionDto, ActivitySort,
+    ActivitySummary, CategorySummary, DeliveryModeDto, NormalizedActivityQuery, OrganizerSummary,
+    PriceUnitDto,
+};
+use uuid::Uuid;
+
+use crate::db::seed::{DEMO_ACTIVITIES, DEMO_ORGANIZERS};
+use crate::error::AppError;
+
+const MAX_UPCOMING_SESSIONS: usize = 4;
+
+struct DevCategory {
+    slug: &'static str,
+    icon_key: &'static str,
+    name: &'static str,
+    description: &'static str,
+}
+
+const DEV_CATEGORIES: [DevCategory; 8] = [
+    DevCategory {
+        slug: "sport",
+        icon_key: "dumbbell",
+        name: "Sport i ruch",
+        description: "Tenis, pływanie, wspinaczka, joga",
+    },
+    DevCategory {
+        slug: "languages",
+        icon_key: "globe",
+        name: "Języki obce",
+        description: "Konwersacje, egzaminy, zajęcia 1:1",
+    },
+    DevCategory {
+        slug: "music",
+        icon_key: "music",
+        name: "Muzyka",
+        description: "Pianino, gitara, wokal, produkcja",
+    },
+    DevCategory {
+        slug: "dance",
+        icon_key: "activity",
+        name: "Taniec",
+        description: "Współczesny, salsa, hip-hop, balet",
+    },
+    DevCategory {
+        slug: "art",
+        icon_key: "palette",
+        name: "Sztuka i rękodzieło",
+        description: "Ceramika, rysunek, malarstwo, foto",
+    },
+    DevCategory {
+        slug: "coding",
+        icon_key: "code",
+        name: "Technologia i nauka",
+        description: "Programowanie, robotyka, korepetycje",
+    },
+    DevCategory {
+        slug: "cooking",
+        icon_key: "utensils",
+        name: "Warsztaty kulinarne",
+        description: "Kuchnia świata, piekarstwo, kawa",
+    },
+    DevCategory {
+        slug: "kids",
+        icon_key: "smile",
+        name: "Dla dzieci i młodzieży",
+        description: "Kreatywne grupy, ruch, rozwój",
+    },
+];
+
+struct DevUser {
+    id: Uuid,
+    email: String,
+    password_hash: String,
+    display_name: String,
+    preferred_locale: String,
+    roles: Vec<AccountRole>,
+    is_active: bool,
+}
+
+struct DevSession {
+    user_id: Uuid,
+    #[allow(dead_code)]
+    user_agent: Option<String>,
+    expires_at: DateTime<Utc>,
+    revoked_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug)]
+struct DevCatalogRecord {
+    detail: ActivityDetail,
+    schedule_label: String,
+    total_capacity: i64,
+    order_index: usize,
+}
+
+#[derive(Default)]
+struct DevStateInner {
+    users_by_email: HashMap<String, Uuid>,
+    users_by_id: HashMap<Uuid, DevUser>,
+    sessions_by_hash: HashMap<[u8; 32], DevSession>,
+}
+
+/// In-memory development backing store for auth and public marketplace endpoints.
+#[derive(Debug)]
+pub struct DevStore {
+    inner: RwLock<DevStateInner>,
+    catalog: Vec<DevCatalogRecord>,
+}
+
+impl std::fmt::Debug for DevStateInner {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DevStateInner")
+            .field("user_count", &self.users_by_id.len())
+            .field("session_count", &self.sessions_by_hash.len())
+            .finish()
+    }
+}
+
+impl Default for DevStore {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl DevStore {
+    pub fn new() -> Self {
+        let now = Utc::now();
+        let catalog = build_seed_catalog(now);
+        Self {
+            inner: RwLock::new(DevStateInner::default()),
+            catalog,
+        }
+    }
+
+    pub fn register_user(
+        &self,
+        email: String,
+        password_hash: String,
+        display_name: String,
+        preferred_locale: String,
+        role: AccountRole,
+    ) -> Result<AuthUserResponse, AppError> {
+        let mut inner = self
+            .inner
+            .write()
+            .map_err(|_| AppError::Internal(anyhow::anyhow!("dev store lock poisoned")))?;
+
+        let email_key = email.to_ascii_lowercase();
+        if inner.users_by_email.contains_key(&email_key) {
+            return Err(AppError::Conflict(
+                "Konto z tym adresem e-mail już istnieje.".to_string(),
+            ));
+        }
+
+        let id = Uuid::new_v4();
+        let roles = vec![role];
+        let user = DevUser {
+            id,
+            email: email.clone(),
+            password_hash,
+            display_name: display_name.clone(),
+            preferred_locale: preferred_locale.clone(),
+            roles: roles.clone(),
+            is_active: true,
+        };
+        inner.users_by_email.insert(email_key, id);
+        inner.users_by_id.insert(id, user);
+
+        Ok(AuthUserResponse {
+            id: id.to_string(),
+            email,
+            display_name,
+            preferred_locale,
+            roles,
+        })
+    }
+
+    pub fn find_user_for_login(&self, email: &str) -> Result<Option<(AuthUserResponse, String)>, AppError> {
+        let inner = self
+            .inner
+            .read()
+            .map_err(|_| AppError::Internal(anyhow::anyhow!("dev store lock poisoned")))?;
+
+        let email_key = email.to_ascii_lowercase();
+        let Some(user_id) = inner.users_by_email.get(&email_key) else {
+            return Ok(None);
+        };
+        let Some(user) = inner.users_by_id.get(user_id) else {
+            return Ok(None);
+        };
+        if !user.is_active {
+            return Ok(None);
+        }
+
+        Ok(Some((
+            AuthUserResponse {
+                id: user.id.to_string(),
+                email: user.email.clone(),
+                display_name: user.display_name.clone(),
+                preferred_locale: user.preferred_locale.clone(),
+                roles: user.roles.clone(),
+            },
+            user.password_hash.clone(),
+        )))
+    }
+
+    pub fn create_session(
+        &self,
+        user_id: Uuid,
+        token_hash: [u8; 32],
+        user_agent: Option<String>,
+        expires_at: DateTime<Utc>,
+    ) -> Result<(), AppError> {
+        let mut inner = self
+            .inner
+            .write()
+            .map_err(|_| AppError::Internal(anyhow::anyhow!("dev store lock poisoned")))?;
+
+        inner.sessions_by_hash.insert(
+            token_hash,
+            DevSession {
+                user_id,
+                user_agent,
+                expires_at,
+                revoked_at: None,
+            },
+        );
+        Ok(())
+    }
+
+    pub fn get_user_by_session_hash(
+        &self,
+        token_hash: &[u8; 32],
+    ) -> Result<Option<AuthUserResponse>, AppError> {
+        let inner = self
+            .inner
+            .read()
+            .map_err(|_| AppError::Internal(anyhow::anyhow!("dev store lock poisoned")))?;
+
+        let Some(session) = inner.sessions_by_hash.get(token_hash) else {
+            return Ok(None);
+        };
+        if session.revoked_at.is_some() || session.expires_at <= Utc::now() {
+            return Ok(None);
+        }
+        let Some(user) = inner.users_by_id.get(&session.user_id) else {
+            return Ok(None);
+        };
+        if !user.is_active {
+            return Ok(None);
+        }
+
+        Ok(Some(AuthUserResponse {
+            id: user.id.to_string(),
+            email: user.email.clone(),
+            display_name: user.display_name.clone(),
+            preferred_locale: user.preferred_locale.clone(),
+            roles: user.roles.clone(),
+        }))
+    }
+
+    pub fn revoke_session_hash(&self, token_hash: &[u8; 32]) -> Result<(), AppError> {
+        let mut inner = self
+            .inner
+            .write()
+            .map_err(|_| AppError::Internal(anyhow::anyhow!("dev store lock poisoned")))?;
+
+        if let Some(session) = inner.sessions_by_hash.get_mut(token_hash)
+            && session.revoked_at.is_none()
+        {
+            session.revoked_at = Some(Utc::now());
+        }
+        Ok(())
+    }
+
+    pub fn list_categories(&self) -> Vec<CategorySummary> {
+        DEV_CATEGORIES
+            .iter()
+            .map(|cat| {
+                let count = self
+                    .catalog
+                    .iter()
+                    .filter(|r| r.detail.category_slug == cat.slug)
+                    .count() as i64;
+                CategorySummary {
+                    slug: cat.slug.to_string(),
+                    icon_key: cat.icon_key.to_string(),
+                    name: cat.name.to_string(),
+                    description: Some(cat.description.to_string()),
+                    activity_count: count,
+                }
+            })
+            .collect()
+    }
+
+    pub fn list_activities(&self, filter: &NormalizedActivityQuery) -> ActivityListResponse {
+        let available_cities: Vec<String> = self
+            .catalog
+            .iter()
+            .filter_map(|r| r.detail.city.clone())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+
+        let search_lower = filter.search.as_deref().map(|s| s.to_lowercase());
+        let city_lower = filter.city.as_deref().map(|c| c.to_lowercase());
+
+        let mut matched: Vec<&DevCatalogRecord> = self
+            .catalog
+            .iter()
+            .filter(|rec| {
+                let d = &rec.detail;
+                if let Some(ref cat) = filter.category_slug
+                    && d.category_slug != *cat
+                {
+                    return false;
+                }
+                if let Some(mode) = filter.delivery_mode
+                    && d.delivery_mode != mode
+                {
+                    return false;
+                }
+                if let Some(ref city_q) = city_lower {
+                    let matches_city = d
+                        .city
+                        .as_deref()
+                        .map(|c| c.to_lowercase() == *city_q)
+                        .unwrap_or(false);
+                    if !matches_city {
+                        return false;
+                    }
+                }
+                if let Some(min_p) = filter.min_price_minor
+                    && d.price_minor < min_p
+                {
+                    return false;
+                }
+                if let Some(max_p) = filter.max_price_minor
+                    && d.price_minor > max_p
+                {
+                    return false;
+                }
+                if let Some(age) = filter.age {
+                    if let Some(min_age) = d.min_age_years
+                        && age < i16::from(min_age)
+                    {
+                        return false;
+                    }
+                    if let Some(max_age) = d.max_age_years
+                        && age > i16::from(max_age)
+                    {
+                        return false;
+                    }
+                }
+                if let Some(featured) = filter.featured
+                    && d.is_featured != featured
+                {
+                    return false;
+                }
+                if let Some(ref q) = search_lower {
+                    let in_title = d.title.to_lowercase().contains(q);
+                    let in_summary = d.summary.to_lowercase().contains(q);
+                    let in_org = d.organizer.display_name.to_lowercase().contains(q);
+                    let in_cat = d.category_name.to_lowercase().contains(q);
+                    let in_city = d
+                        .city
+                        .as_deref()
+                        .map(|c| c.to_lowercase().contains(q))
+                        .unwrap_or(false);
+                    if !(in_title || in_summary || in_org || in_cat || in_city) {
+                        return false;
+                    }
+                }
+                true
+            })
+            .collect();
+
+        match filter.sort {
+            ActivitySort::Featured => matched.sort_by(|a, b| {
+                b.detail
+                    .is_featured
+                    .cmp(&a.detail.is_featured)
+                    .then_with(|| a.order_index.cmp(&b.order_index))
+            }),
+            ActivitySort::Newest => matched.sort_by(|a, b| b.order_index.cmp(&a.order_index)),
+            ActivitySort::PriceAsc => matched.sort_by(|a, b| {
+                a.detail
+                    .price_minor
+                    .cmp(&b.detail.price_minor)
+                    .then_with(|| a.order_index.cmp(&b.order_index))
+            }),
+            ActivitySort::PriceDesc => matched.sort_by(|a, b| {
+                b.detail
+                    .price_minor
+                    .cmp(&a.detail.price_minor)
+                    .then_with(|| a.order_index.cmp(&b.order_index))
+            }),
+        }
+
+        let total = matched.len() as i64;
+        let per_page = filter.per_page.max(1);
+        let total_pages = if total <= 0 {
+            0
+        } else {
+            ((total + i64::from(per_page) - 1) / i64::from(per_page)) as u32
+        };
+        let offset = ((filter.page.saturating_sub(1)) as usize).saturating_mul(per_page as usize);
+
+        let items = matched
+            .into_iter()
+            .skip(offset)
+            .take(per_page as usize)
+            .map(|rec| {
+                let d = &rec.detail;
+                ActivitySummary {
+                    id: d.id.clone(),
+                    slug: d.slug.clone(),
+                    title: d.title.clone(),
+                    summary: d.summary.clone(),
+                    category_slug: d.category_slug.clone(),
+                    category_name: d.category_name.clone(),
+                    organizer_slug: d.organizer.slug.clone(),
+                    organizer_name: d.organizer.display_name.clone(),
+                    organizer_verified: d.organizer.verified,
+                    delivery_mode: d.delivery_mode,
+                    currency: d.currency.clone(),
+                    price_minor: d.price_minor,
+                    price_unit: d.price_unit,
+                    min_age_years: d.min_age_years,
+                    max_age_years: d.max_age_years,
+                    city: d.city.clone(),
+                    district: d.district.clone(),
+                    cover_image_url: d.cover_image_url.clone(),
+                    is_featured: d.is_featured,
+                    next_schedule_label: Some(rec.schedule_label.clone()),
+                    active_group_count: d.groups.len() as i64,
+                    total_capacity: rec.total_capacity,
+                }
+            })
+            .collect();
+
+        ActivityListResponse {
+            items,
+            total,
+            page: filter.page,
+            per_page,
+            total_pages,
+            available_cities,
+        }
+    }
+
+    pub fn get_activity(&self, slug: &str) -> Option<ActivityDetail> {
+        self.catalog
+            .iter()
+            .find(|r| r.detail.slug == slug)
+            .map(|r| r.detail.clone())
+    }
+}
+
+fn build_seed_catalog(now: DateTime<Utc>) -> Vec<DevCatalogRecord> {
+    let base_day = now
+        .date_naive()
+        .and_hms_opt(0, 0, 0)
+        .expect("valid midnight")
+        .and_utc();
+
+    DEMO_ACTIVITIES
+        .iter()
+        .enumerate()
+        .map(|(idx, act)| {
+            let org = DEMO_ORGANIZERS
+                .iter()
+                .find(|o| o.slug == act.organizer_slug)
+                .expect("demo activity organizer exists");
+            let cat = DEV_CATEGORIES
+                .iter()
+                .find(|c| c.slug == act.category_slug)
+                .expect("demo activity category exists");
+
+            let delivery_mode =
+                DeliveryModeDto::parse(act.delivery_mode).unwrap_or(DeliveryModeDto::InPerson);
+            let price_unit = PriceUnitDto::parse(act.price_unit).unwrap_or(PriceUnitDto::Session);
+
+            let upcoming_sessions = (0..MAX_UPCOMING_SESSIONS)
+                .map(|week| {
+                    let starts_at = base_day
+                        + Duration::days(act.first_session_in_days + (week as i64) * 7)
+                        + Duration::hours(act.session_hour_utc);
+                    let ends_at = starts_at + Duration::minutes(act.duration_minutes);
+                    ActivitySessionDto {
+                        id: Uuid::new_v4().to_string(),
+                        starts_at: starts_at.to_rfc3339(),
+                        ends_at: ends_at.to_rfc3339(),
+                        capacity: act.capacity,
+                        status: "scheduled".to_string(),
+                    }
+                })
+                .collect();
+
+            let group = ActivityGroupDto {
+                id: Uuid::new_v4().to_string(),
+                name: act.group_name.to_string(),
+                schedule_label: Some(act.schedule_label.to_string()),
+                capacity: act.capacity,
+                starts_on: Some(now.date_naive().to_string()),
+                ends_on: None,
+                upcoming_sessions,
+            };
+
+            DevCatalogRecord {
+                detail: ActivityDetail {
+                    id: Uuid::new_v4().to_string(),
+                    slug: act.slug.to_string(),
+                    title: act.title.to_string(),
+                    summary: act.summary.to_string(),
+                    description: act.description.to_string(),
+                    category_slug: cat.slug.to_string(),
+                    category_name: cat.name.to_string(),
+                    organizer: OrganizerSummary {
+                        slug: org.slug.to_string(),
+                        display_name: org.display_name.to_string(),
+                        bio: Some(org.bio.to_string()),
+                        website_url: None,
+                        city: Some(org.city.to_string()),
+                        verified: org.verified,
+                    },
+                    delivery_mode,
+                    locale: "pl".to_string(),
+                    currency: "PLN".to_string(),
+                    price_minor: act.price_minor,
+                    price_unit,
+                    min_age_years: act.min_age,
+                    max_age_years: act.max_age,
+                    country_code: "PL".to_string(),
+                    city: act.city.map(str::to_string),
+                    district: act.district.map(str::to_string),
+                    address_line: act.address_line.map(str::to_string),
+                    timezone: "Europe/Warsaw".to_string(),
+                    cover_image_url: act.cover_image_url.map(str::to_string),
+                    is_featured: act.is_featured,
+                    groups: vec![group],
+                },
+                schedule_label: act.schedule_label.to_string(),
+                total_capacity: i64::from(act.capacity),
+                order_index: idx,
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kurs_shared::marketplace::ActivityListQuery;
+
+    #[test]
+    fn auth_lifecycle_works_in_memory() {
+        let store = DevStore::new();
+        let user = store
+            .register_user(
+                "anna@example.pl".to_string(),
+                "hash123".to_string(),
+                "Anna".to_string(),
+                "pl".to_string(),
+                AccountRole::Customer,
+            )
+            .unwrap();
+        assert_eq!(user.email, "anna@example.pl");
+
+        let dup = store.register_user(
+            "ANNA@example.pl".to_string(),
+            "hash456".to_string(),
+            "Anna 2".to_string(),
+            "pl".to_string(),
+            AccountRole::Customer,
+        );
+        assert!(matches!(dup, Err(AppError::Conflict(_))));
+
+        let (found, hash) = store.find_user_for_login("ANNA@example.pl").unwrap().unwrap();
+        assert_eq!(found.id, user.id);
+        assert_eq!(hash, "hash123");
+
+        let uid = Uuid::parse_str(&user.id).unwrap();
+        let tok_hash = [7u8; 32];
+        store
+            .create_session(uid, tok_hash, None, Utc::now() + Duration::hours(1))
+            .unwrap();
+        assert_eq!(
+            store.get_user_by_session_hash(&tok_hash).unwrap().unwrap().id,
+            user.id
+        );
+
+        store.revoke_session_hash(&tok_hash).unwrap();
+        assert!(store.get_user_by_session_hash(&tok_hash).unwrap().is_none());
+    }
+
+    #[test]
+    fn marketplace_filters_and_details_work() {
+        let store = DevStore::new();
+        let cats = store.list_categories();
+        assert_eq!(cats.len(), 8);
+        assert!(cats.iter().all(|c| c.activity_count == 1));
+
+        let q = ActivityListQuery {
+            q: Some("tenis".to_string()),
+            ..Default::default()
+        }
+        .normalize("pl")
+        .unwrap();
+        let res = store.list_activities(&q);
+        assert_eq!(res.total, 1);
+        assert_eq!(res.items[0].category_slug, "sport");
+
+        let detail = store.get_activity(&res.items[0].slug).unwrap();
+        assert_eq!(detail.groups.len(), 1);
+        assert_eq!(detail.groups[0].upcoming_sessions.len(), MAX_UPCOMING_SESSIONS);
+    }
+}

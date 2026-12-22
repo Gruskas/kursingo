@@ -1,0 +1,475 @@
+//! Shared marketplace DTOs, filter queries, validation, and display formatters
+//! used by both the Axum API and the Leptos frontend.
+
+use serde::{Deserialize, Serialize};
+
+pub const DEFAULT_PAGE: u32 = 1;
+pub const DEFAULT_PER_PAGE: u32 = 12;
+pub const MAX_PER_PAGE: u32 = 48;
+pub const MAX_SEARCH_QUERY_LEN: usize = 120;
+pub const MAX_FILTER_TOKEN_LEN: usize = 80;
+
+/// Delivery format exposed by public marketplace endpoints.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DeliveryModeDto {
+    InPerson,
+    Online,
+    Hybrid,
+}
+
+impl DeliveryModeDto {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::InPerson => "in_person",
+            Self::Online => "online",
+            Self::Hybrid => "hybrid",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "in_person" => Some(Self::InPerson),
+            "online" => Some(Self::Online),
+            "hybrid" => Some(Self::Hybrid),
+            _ => None,
+        }
+    }
+
+    pub const fn label_pl(self) -> &'static str {
+        match self {
+            Self::InPerson => "Stacjonarnie",
+            Self::Online => "Online",
+            Self::Hybrid => "Hybrydowo",
+        }
+    }
+}
+
+/// Pricing cadence exposed by public marketplace endpoints.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PriceUnitDto {
+    Session,
+    Course,
+    Month,
+    Workshop,
+}
+
+impl PriceUnitDto {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Session => "session",
+            Self::Course => "course",
+            Self::Month => "month",
+            Self::Workshop => "workshop",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "session" => Some(Self::Session),
+            "course" => Some(Self::Course),
+            "month" => Some(Self::Month),
+            "workshop" => Some(Self::Workshop),
+            _ => None,
+        }
+    }
+
+    pub const fn suffix_pl(self) -> &'static str {
+        match self {
+            Self::Session => "/ zajęcia",
+            Self::Course => "/ kurs",
+            Self::Month => "/ mies.",
+            Self::Workshop => "/ warsztat",
+        }
+    }
+}
+
+/// Supported catalog sort orders.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ActivitySort {
+    #[default]
+    Featured,
+    Newest,
+    PriceAsc,
+    PriceDesc,
+}
+
+impl ActivitySort {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Featured => "featured",
+            Self::Newest => "newest",
+            Self::PriceAsc => "price_asc",
+            Self::PriceDesc => "price_desc",
+        }
+    }
+}
+
+/// Public category metadata with live published activity count.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CategorySummary {
+    pub slug: String,
+    pub icon_key: String,
+    pub name: String,
+    pub description: Option<String>,
+    pub activity_count: i64,
+}
+
+/// Public organizer summary shown on activity detail pages.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OrganizerSummary {
+    pub slug: String,
+    pub display_name: String,
+    pub bio: Option<String>,
+    pub website_url: Option<String>,
+    pub city: Option<String>,
+    pub verified: bool,
+}
+
+/// Compact activity card representation returned by `GET /api/v1/activities`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ActivitySummary {
+    pub id: String,
+    pub slug: String,
+    pub title: String,
+    pub summary: String,
+    pub category_slug: String,
+    pub category_name: String,
+    pub organizer_slug: String,
+    pub organizer_name: String,
+    pub organizer_verified: bool,
+    pub delivery_mode: DeliveryModeDto,
+    pub currency: String,
+    pub price_minor: i64,
+    pub price_unit: PriceUnitDto,
+    pub min_age_years: Option<i16>,
+    pub max_age_years: Option<i16>,
+    pub city: Option<String>,
+    pub district: Option<String>,
+    pub cover_image_url: Option<String>,
+    pub is_featured: bool,
+    pub next_schedule_label: Option<String>,
+    pub active_group_count: i64,
+    pub total_capacity: i64,
+}
+
+/// Scheduled session occurrence within a group.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ActivitySessionDto {
+    pub id: String,
+    pub starts_at: String,
+    pub ends_at: String,
+    pub capacity: i32,
+    pub status: String,
+}
+
+/// Active group offered under an activity.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ActivityGroupDto {
+    pub id: String,
+    pub name: String,
+    pub schedule_label: Option<String>,
+    pub capacity: i32,
+    pub starts_on: Option<String>,
+    pub ends_on: Option<String>,
+    pub upcoming_sessions: Vec<ActivitySessionDto>,
+}
+
+/// Full activity detail returned by `GET /api/v1/activities/{slug}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ActivityDetail {
+    pub id: String,
+    pub slug: String,
+    pub title: String,
+    pub summary: String,
+    pub description: String,
+    pub category_slug: String,
+    pub category_name: String,
+    pub organizer: OrganizerSummary,
+    pub delivery_mode: DeliveryModeDto,
+    pub locale: String,
+    pub currency: String,
+    pub price_minor: i64,
+    pub price_unit: PriceUnitDto,
+    pub min_age_years: Option<i16>,
+    pub max_age_years: Option<i16>,
+    pub country_code: String,
+    pub city: Option<String>,
+    pub district: Option<String>,
+    pub address_line: Option<String>,
+    pub timezone: String,
+    pub cover_image_url: Option<String>,
+    pub is_featured: bool,
+    pub groups: Vec<ActivityGroupDto>,
+}
+
+/// Query string parameters accepted by `GET /api/v1/activities`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ActivityListQuery {
+    pub q: Option<String>,
+    pub category: Option<String>,
+    pub city: Option<String>,
+    pub delivery_mode: Option<DeliveryModeDto>,
+    pub min_price_minor: Option<i64>,
+    pub max_price_minor: Option<i64>,
+    pub age: Option<i16>,
+    pub featured: Option<bool>,
+    pub sort: Option<ActivitySort>,
+    pub page: Option<u32>,
+    pub per_page: Option<u32>,
+    pub locale: Option<String>,
+}
+
+/// Sanitized, validated query ready for SQL execution.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NormalizedActivityQuery {
+    pub search: Option<String>,
+    pub category_slug: Option<String>,
+    pub city: Option<String>,
+    pub delivery_mode: Option<DeliveryModeDto>,
+    pub min_price_minor: Option<i64>,
+    pub max_price_minor: Option<i64>,
+    pub age: Option<i16>,
+    pub featured: Option<bool>,
+    pub sort: ActivitySort,
+    pub page: u32,
+    pub per_page: u32,
+    pub locale: String,
+}
+
+impl ActivityListQuery {
+    /// Normalizes, clamps pagination, and validates filter invariants.
+    pub fn normalize(self, default_locale: &str) -> Result<NormalizedActivityQuery, &'static str> {
+        let search = trim_non_empty(self.q);
+        if let Some(ref s) = search
+            && s.chars().count() > MAX_SEARCH_QUERY_LEN
+        {
+            return Err("Zapytanie wyszukiwania jest zbyt długie (maks. 120 znaków).");
+        }
+
+        let category_slug = trim_non_empty(self.category).map(|s| s.to_ascii_lowercase());
+        if let Some(ref c) = category_slug
+            && c.chars().count() > MAX_FILTER_TOKEN_LEN
+        {
+            return Err("Nieprawidłowy identyfikator kategorii.");
+        }
+
+        let raw_city = trim_non_empty(self.city);
+        if let Some(ref c) = raw_city
+            && c.chars().count() > MAX_FILTER_TOKEN_LEN
+        {
+            return Err("Nazwa miasta jest zbyt długa.");
+        }
+
+        // Treat "online" entered into the location box as an online delivery filter.
+        let (city, delivery_mode) = match raw_city {
+            Some(c) if c.eq_ignore_ascii_case("online") => (
+                None,
+                Some(self.delivery_mode.unwrap_or(DeliveryModeDto::Online)),
+            ),
+            other => (other, self.delivery_mode),
+        };
+
+        if let Some(min_p) = self.min_price_minor
+            && min_p < 0
+        {
+            return Err("Minimalna cena nie może być ujemna.");
+        }
+        if let Some(max_p) = self.max_price_minor
+            && max_p < 0
+        {
+            return Err("Maksymalna cena nie może być ujemna.");
+        }
+        if let (Some(min_p), Some(max_p)) = (self.min_price_minor, self.max_price_minor)
+            && min_p > max_p
+        {
+            return Err("Cena minimalna nie może być większa niż maksymalna.");
+        }
+
+        if let Some(age) = self.age
+            && !(0..=120).contains(&age)
+        {
+            return Err("Wiek uczestnika musi mieścić się w przedziale 0–120 lat.");
+        }
+
+        let page = self.page.unwrap_or(DEFAULT_PAGE).max(1);
+        let per_page = self
+            .per_page
+            .unwrap_or(DEFAULT_PER_PAGE)
+            .clamp(1, MAX_PER_PAGE);
+
+        let locale = trim_non_empty(self.locale)
+            .filter(|l| l.len() <= 16)
+            .map(|l| l.to_ascii_lowercase())
+            .unwrap_or_else(|| default_locale.to_ascii_lowercase());
+
+        Ok(NormalizedActivityQuery {
+            search,
+            category_slug,
+            city,
+            delivery_mode,
+            min_price_minor: self.min_price_minor,
+            max_price_minor: self.max_price_minor,
+            age: self.age,
+            featured: self.featured,
+            sort: self.sort.unwrap_or_default(),
+            page,
+            per_page,
+            locale,
+        })
+    }
+}
+
+/// Paginated response returned by `GET /api/v1/activities`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ActivityListResponse {
+    pub items: Vec<ActivitySummary>,
+    pub total: i64,
+    pub page: u32,
+    pub per_page: u32,
+    pub total_pages: u32,
+    pub available_cities: Vec<String>,
+}
+
+/// Formats integer minor-unit monetary amounts cleanly for UI presentation.
+pub fn format_price_minor(price_minor: i64, currency: &str) -> String {
+    let major = price_minor / 100;
+    let minor = (price_minor % 100).abs();
+    let sign = if price_minor < 0 && major == 0 {
+        "-"
+    } else {
+        ""
+    };
+
+    if currency.eq_ignore_ascii_case("PLN") {
+        if minor == 0 {
+            format!("{sign}{major} zł")
+        } else {
+            format!("{sign}{major},{minor:02} zł")
+        }
+    } else {
+        let code = currency.to_ascii_uppercase();
+        if minor == 0 {
+            format!("{sign}{major} {code}")
+        } else {
+            format!("{sign}{major}.{minor:02} {code}")
+        }
+    }
+}
+
+/// Formats optional min/max age bounds into concise Polish display copy.
+pub fn format_age_range_pl(min_age: Option<i16>, max_age: Option<i16>) -> Option<String> {
+    match (min_age, max_age) {
+        (Some(min), Some(max)) => Some(format!("{min}–{max} lat")),
+        (Some(18), None) => Some("Dorośli 18+".to_string()),
+        (Some(min), None) => Some(format!("{min}+ lat")),
+        (None, Some(max)) => Some(format!("do {max} lat")),
+        (None, None) => None,
+    }
+}
+
+/// Validates a public URL slug before querying the database.
+pub fn is_valid_slug(slug: &str) -> bool {
+    let len = slug.len();
+    (1..=120).contains(&len)
+        && slug
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        && !slug.starts_with('-')
+        && !slug.ends_with('-')
+}
+
+fn trim_non_empty(value: Option<String>) -> Option<String> {
+    value
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn formats_pln_and_foreign_currencies() {
+        assert_eq!(format_price_minor(9500, "PLN"), "95 zł");
+        assert_eq!(format_price_minor(12950, "PLN"), "129,50 zł");
+        assert_eq!(format_price_minor(0, "PLN"), "0 zł");
+        assert_eq!(format_price_minor(2500, "EUR"), "25 EUR");
+        assert_eq!(format_price_minor(2550, "eur"), "25.50 EUR");
+    }
+
+    #[test]
+    fn formats_age_ranges_in_polish() {
+        assert_eq!(
+            format_age_range_pl(Some(6), Some(15)),
+            Some("6–15 lat".to_string())
+        );
+        assert_eq!(
+            format_age_range_pl(Some(18), None),
+            Some("Dorośli 18+".to_string())
+        );
+        assert_eq!(
+            format_age_range_pl(Some(16), None),
+            Some("16+ lat".to_string())
+        );
+        assert_eq!(
+            format_age_range_pl(None, Some(12)),
+            Some("do 12 lat".to_string())
+        );
+        assert_eq!(format_age_range_pl(None, None), None);
+    }
+
+    #[test]
+    fn normalizes_and_validates_list_query() {
+        let query = ActivityListQuery {
+            q: Some("  tenis  ".to_string()),
+            category: Some(" SPORT ".to_string()),
+            city: Some(" Online ".to_string()),
+            per_page: Some(200),
+            page: Some(0),
+            ..Default::default()
+        };
+
+        let normalized = query.normalize("pl").expect("valid query");
+        assert_eq!(normalized.search.as_deref(), Some("tenis"));
+        assert_eq!(normalized.category_slug.as_deref(), Some("sport"));
+        assert_eq!(normalized.city, None);
+        assert_eq!(normalized.delivery_mode, Some(DeliveryModeDto::Online));
+        assert_eq!(normalized.page, 1);
+        assert_eq!(normalized.per_page, MAX_PER_PAGE);
+        assert_eq!(normalized.sort, ActivitySort::Featured);
+    }
+
+    #[test]
+    fn rejects_invalid_price_and_age_filters() {
+        let inverted_price = ActivityListQuery {
+            min_price_minor: Some(20000),
+            max_price_minor: Some(10000),
+            ..Default::default()
+        };
+        assert!(inverted_price.normalize("pl").is_err());
+
+        let negative_price = ActivityListQuery {
+            min_price_minor: Some(-100),
+            ..Default::default()
+        };
+        assert!(negative_price.normalize("pl").is_err());
+
+        let invalid_age = ActivityListQuery {
+            age: Some(150),
+            ..Default::default()
+        };
+        assert!(invalid_age.normalize("pl").is_err());
+    }
+
+    #[test]
+    fn validates_public_slugs() {
+        assert!(is_valid_slug("tenis-mokotow-2026"));
+        assert!(!is_valid_slug(""));
+        assert!(!is_valid_slug("-leading"));
+        assert!(!is_valid_slug("UpperCase"));
+        assert!(!is_valid_slug("has space"));
+    }
+}

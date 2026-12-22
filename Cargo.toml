@@ -1,0 +1,99 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/shared",
+    "crates/web",
+    "crates/server",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+publish = false
+
+[workspace.dependencies]
+# Internal crates
+kurs-shared = { path = "crates/shared" }
+kurs-web = { path = "crates/web", default-features = false }
+
+# Web & Leptos (0.8.x requires axum 0.8.x)
+leptos = { version = "0.8" }
+leptos_axum = { version = "0.8" }
+leptos_meta = { version = "0.8" }
+leptos_router = { version = "0.8" }
+axum = { version = "0.8" }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "net"] }
+tower = { version = "0.5" }
+tower-http = { version = "0.6", features = ["fs", "trace", "compression-gzip", "compression-br", "set-header"] }
+http = "1"
+
+# Serialization, errors & identifiers
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+anyhow = "1"
+uuid = { version = "1", features = ["serde", "v4"] }
+chrono = { version = "0.4", features = ["serde"] }
+
+# Database (server-only)
+sqlx = { version = "0.9.1", default-features = false, features = [
+    "postgres",
+    "runtime-tokio",
+    "tls-rustls",
+    "migrate",
+    "macros",
+    "uuid",
+    "chrono",
+    "derive",
+] }
+
+# Config & observability
+dotenvy = "0.15"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+
+# Auth & cryptography (server-only)
+argon2 = "0.5"
+sha2 = "0.10"
+base64 = "0.22"
+getrandom = "0.3"
+
+# WASM client
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+console_error_panic_hook = "0.1"
+gloo-net = "0.6"
+
+# Release profile tuned for compact WASM binary
+[profile.wasm-release]
+inherits = "release"
+opt-level = 'z'
+lto = true
+codegen-units = 1
+panic = "abort"
+
+[[workspace.metadata.leptos]]
+name = "kurs"
+output-name = "kurs"
+
+bin-package = "kurs-server"
+bin-target = "kurs-server"
+lib-package = "kurs-web"
+
+site-root = "target/site"
+site-pkg-dir = "pkg"
+site-addr = "127.0.0.1:3000"
+reload-port = 3001
+
+tailwind-input-file = "style/tailwind.css"
+assets-dir = "public"
+
+browserquery = "defaults"
+
+bin-features = []
+bin-default-features = true
+
+lib-features = ["hydrate"]
+lib-default-features = false
+lib-profile-release = "wasm-release"

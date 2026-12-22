@@ -1,0 +1,99 @@
+@import "tailwindcss";
+
+@source "../crates/web/src";
+
+/*
+ * Kurs Design System — Tailwind CSS v4 tokens
+ * Aesthetic: Modern, refined European SaaS marketplace.
+ * Brand anchor: Purple (#6D4AFF) on crisp neutral surfaces (#FAFAFC / #FFFFFF).
+ */
+@theme {
+  /* Brand palette (purple) */
+  --color-brand-50: #f7f5ff;
+  --color-brand-100: #f1edff;
+  --color-brand-200: #e3dcff;
+  --color-brand-300: #cbc0ff;
+  --color-brand-400: #9d8aff;
+  --color-brand-500: #6d4aff;
+  --color-brand-600: #4f35c8;
+  --color-brand-700: #3d28a3;
+  --color-brand-800: #2f1f7d;
+  --color-brand-900: #23185c;
+
+  /* Neutrals (canvas, surfaces, hairlines, ink) */
+  --color-canvas: #fafafc;
+  --color-surface: #ffffff;
+  --color-surface-subtle: #f4f4f8;
+  --color-surface-muted: #edeef4;
+  --color-line: #eae8f2;
+  --color-line-strong: #d8d4e6;
+  --color-ink: #191827;
+  --color-ink-secondary: #5e5b73;
+  --color-ink-muted: #77758a;
+
+  /* Semantic accents (used sparingly for status & feedback) */
+  --color-success-50: #ecfdf5;
+  --color-success-600: #059669;
+  --color-warning-50: #fffbeb;
+  --color-warning-600: #b45309;
+  --color-danger-50: #fef2f2;
+  --color-danger-600: #dc2626;
+
+  /* Typography */
+  --font-display: "Plus Jakarta Sans", "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+
+  /* Radii */
+  --radius-control: 0.625rem;
+  --radius-card: 1rem;
+  --radius-panel: 1.25rem;
+
+  /* Subtle layered elevation */
+  --shadow-xs: 0 1px 2px 0 rgb(25 24 39 / 0.04);
+  --shadow-card: 0 1px 3px 0 rgb(25 24 39 / 0.04), 0 6px 16px -8px rgb(25 24 39 / 0.06);
+  --shadow-card-hover: 0 2px 6px 0 rgb(25 24 39 / 0.05), 0 16px 32px -12px rgb(79 53 200 / 0.14);
+  --shadow-popover: 0 10px 30px -10px rgb(25 24 39 / 0.12), 0 2px 8px -2px rgb(25 24 39 / 0.06);
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+
+  ::selection {
+    background-color: var(--color-brand-200);
+    color: var(--color-ink);
+  }
+}
+
+@utility focus-ring {
+  outline: none;
+  &:focus-visible {
+    box-shadow: 0 0 0 2px var(--color-surface), 0 0 0 4px var(--color-brand-500);
+  }
+}
+
+@utility container-page {
+  width: 100%;
+  max-width: 78rem;
+  margin-inline: auto;
+  padding-inline: 1.25rem;
+
+  @media (width >= 640px) {
+    padding-inline: 1.5rem;
+  }
+
+  @media (width >= 1024px) {
+    padding-inline: 2rem;
+  }
+}

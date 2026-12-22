@@ -1,0 +1,634 @@
+//! Public marketplace discovery endpoints mounted under `/api/v1`.
+//!
+//! Endpoints:
+//! - `GET /api/v1/categories`
+//! - `GET /api/v1/activities`
+//! - `GET /api/v1/activities/{slug}`
+
+use std::collections::HashMap;
+
+use anyhow::anyhow;
+use axum::{
+    Json,
+    extract::{Path, Query, State},
+};
+use chrono::{DateTime, NaiveDate, Utc};
+use kurs_shared::marketplace::{
+    ActivityDetail, ActivityGroupDto, ActivityListQuery, ActivityListResponse, ActivitySessionDto,
+    ActivitySort, ActivitySummary, CategorySummary, DeliveryModeDto, NormalizedActivityQuery,
+    OrganizerSummary, PriceUnitDto, is_valid_slug,
+};
+use serde::Deserialize;
+use sqlx::{PgPool, Postgres, QueryBuilder};
+use uuid::Uuid;
+
+use crate::{error::AppError, state::AppState};
+
+const MAX_UPCOMING_SESSIONS_PER_GROUP: usize = 12;
+
+fn require_db(state: &AppState) -> Result<&PgPool, AppError> {
+    state.db.as_ref().ok_or_else(|| {
+        AppError::ServiceUnavailable("Baza danych nie jest obecnie skonfigurowana.".to_string())
+    })
+}
+
+/// Escapes SQL `ILIKE` wildcards (`\`, `%`, `_`) so user search input is matched literally.
+fn escape_ilike_pattern(raw: &str) -> String {
+    let mut escaped = String::with_capacity(raw.len() + 2);
+    escaped.push('%');
+    for ch in raw.chars() {
+        match ch {
+            '\\' | '%' | '_' => {
+                escaped.push('\\');
+                escaped.push(ch);
+            }
+            other => escaped.push(other),
+        }
+    }
+    escaped.push('%');
+    escaped
+}
+
+fn compute_total_pages(total: i64, per_page: u32) -> u32 {
+    if total <= 0 || per_page == 0 {
+        return 0;
+    }
+    let per_page_i64 = i64::from(per_page);
+    ((total + per_page_i64 - 1) / per_page_i64) as u32
+}
+
+#[derive(Debug, Deserialize)]
+pub struct LocaleQuery {
+    pub locale: Option<String>,
+}
+
+fn resolve_locale(requested: Option<&str>, default_locale: &str) -> String {
+    requested
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && s.len() <= 16)
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_else(|| default_locale.to_ascii_lowercase())
+}
+
+#[derive(sqlx::FromRow)]
+struct CategoryQueryRow {
+    slug: String,
+    icon_key: String,
+    name: String,
+    description: Option<String>,
+    activity_count: i64,
+}
+
+/// `GET /api/v1/categories`
+pub async fn list_categories(
+    State(state): State<AppState>,
+    Query(params): Query<LocaleQuery>,
+) -> Result<Json<Vec<CategorySummary>>, AppError> {
+    if state.db.is_none()
+        && let Some(dev_store) = state.dev_store.as_ref()
+    {
+        return Ok(Json(dev_store.list_categories()));
+    }
+    let pool = require_db(&state)?;
+    let locale = resolve_locale(params.locale.as_deref(), &state.config.default_locale);
+
+    let rows = sqlx::query_as::<_, CategoryQueryRow>(
+        "SELECT
+            c.slug,
+            c.icon_key,
+            COALESCE(t_req.name, t_pl.name, c.slug) AS name,
+            COALESCE(t_req.description, t_pl.description) AS description,
+            COUNT(a.id)::BIGINT AS activity_count
+         FROM categories c
+         LEFT JOIN category_translations t_req
+            ON t_req.category_id = c.id AND t_req.locale = $1
+         LEFT JOIN category_translations t_pl
+            ON t_pl.category_id = c.id AND t_pl.locale = 'pl'
+         LEFT JOIN activities a
+            ON a.category_id = c.id AND a.status = 'published'
+         WHERE c.is_active = TRUE
+         GROUP BY c.id, c.slug, c.icon_key, c.sort_order, t_req.name, t_pl.name, t_req.description, t_pl.description
+         ORDER BY c.sort_order ASC, c.slug ASC",
+    )
+    .bind(&locale)
+    .fetch_all(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    let categories = rows
+        .into_iter()
+        .map(|row| CategorySummary {
+            slug: row.slug,
+            icon_key: row.icon_key,
+            name: row.name,
+            description: row.description,
+            activity_count: row.activity_count,
+        })
+        .collect();
+
+    Ok(Json(categories))
+}
+
+#[derive(sqlx::FromRow)]
+struct ActivityListRow {
+    id: Uuid,
+    slug: String,
+    title: String,
+    summary: String,
+    category_slug: String,
+    category_name: String,
+    organizer_slug: String,
+    organizer_name: String,
+    organizer_verified: bool,
+    delivery_mode: String,
+    currency: String,
+    price_minor: i64,
+    price_unit: String,
+    min_age_years: Option<i16>,
+    max_age_years: Option<i16>,
+    city: Option<String>,
+    district: Option<String>,
+    cover_image_url: Option<String>,
+    is_featured: bool,
+    next_schedule_label: Option<String>,
+    active_group_count: i64,
+    total_capacity: i64,
+}
+
+fn push_activity_filters(
+    qb: &mut QueryBuilder<Postgres>,
+    filter: &NormalizedActivityQuery,
+    escaped_search: Option<&str>,
+) {
+    qb.push(" WHERE a.status = 'published'");
+
+    if let Some(pattern) = escaped_search {
+        qb.push(" AND (a.title ILIKE ");
+        qb.push_bind(pattern.to_string());
+        qb.push(" ESCAPE '\\' OR a.summary ILIKE ");
+        qb.push_bind(pattern.to_string());
+        qb.push(" ESCAPE '\\' OR COALESCE(a.city, '') ILIKE ");
+        qb.push_bind(pattern.to_string());
+        qb.push(" ESCAPE '\\' OR COALESCE(a.district, '') ILIKE ");
+        qb.push_bind(pattern.to_string());
+        qb.push(" ESCAPE '\\' OR o.display_name ILIKE ");
+        qb.push_bind(pattern.to_string());
+        qb.push(" ESCAPE '\\')");
+    }
+
+    if let Some(ref cat_slug) = filter.category_slug {
+        qb.push(" AND c.slug = ");
+        qb.push_bind(cat_slug.clone());
+    }
+
+    if let Some(ref city) = filter.city {
+        qb.push(" AND LOWER(a.city) = LOWER(");
+        qb.push_bind(city.clone());
+        qb.push(")");
+    }
+
+    if let Some(mode) = filter.delivery_mode {
+        qb.push(" AND a.delivery_mode = ");
+        qb.push_bind(mode.as_str());
+    }
+
+    if let Some(min_price) = filter.min_price_minor {
+        qb.push(" AND a.price_minor >= ");
+        qb.push_bind(min_price);
+    }
+
+    if let Some(max_price) = filter.max_price_minor {
+        qb.push(" AND a.price_minor <= ");
+        qb.push_bind(max_price);
+    }
+
+    if let Some(age) = filter.age {
+        qb.push(" AND (a.min_age_years IS NULL OR a.min_age_years <= ");
+        qb.push_bind(age);
+        qb.push(") AND (a.max_age_years IS NULL OR a.max_age_years >= ");
+        qb.push_bind(age);
+        qb.push(")");
+    }
+
+    if let Some(featured) = filter.featured {
+        qb.push(" AND a.is_featured = ");
+        qb.push_bind(featured);
+    }
+}
+
+/// `GET /api/v1/activities`
+pub async fn list_activities(
+    State(state): State<AppState>,
+    Query(raw_query): Query<ActivityListQuery>,
+) -> Result<Json<ActivityListResponse>, AppError> {
+    let filter = raw_query
+        .normalize(&state.config.default_locale)
+        .map_err(|msg| AppError::BadRequest(msg.to_string()))?;
+
+    if state.db.is_none()
+        && let Some(dev_store) = state.dev_store.as_ref()
+    {
+        return Ok(Json(dev_store.list_activities(&filter)));
+    }
+    let pool = require_db(&state)?;
+
+    let escaped_search = filter.search.as_deref().map(escape_ilike_pattern);
+
+    // 1. Total matching rows for pagination metadata.
+    let mut count_qb: QueryBuilder<Postgres> = QueryBuilder::new(
+        "SELECT COUNT(*)::BIGINT
+         FROM activities a
+         INNER JOIN categories c ON c.id = a.category_id
+         INNER JOIN organizer_profiles o ON o.id = a.organizer_id",
+    );
+    push_activity_filters(&mut count_qb, &filter, escaped_search.as_deref());
+
+    let total: i64 = count_qb
+        .build_query_scalar()
+        .fetch_one(pool)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+    // 2. Paginated activity summary rows.
+    let mut list_qb: QueryBuilder<Postgres> = QueryBuilder::new(
+        "SELECT
+            a.id,
+            a.slug,
+            a.title,
+            a.summary,
+            c.slug AS category_slug,
+            COALESCE(t_req.name, t_pl.name, c.slug) AS category_name,
+            o.slug AS organizer_slug,
+            o.display_name AS organizer_name,
+            (o.verified_at IS NOT NULL) AS organizer_verified,
+            a.delivery_mode,
+            a.currency,
+            a.price_minor,
+            a.price_unit,
+            a.min_age_years,
+            a.max_age_years,
+            a.city,
+            a.district,
+            a.cover_image_url,
+            a.is_featured,
+            COALESCE(g_agg.next_schedule_label, NULL) AS next_schedule_label,
+            COALESCE(g_agg.active_group_count, 0)::BIGINT AS active_group_count,
+            COALESCE(g_agg.total_capacity, 0)::BIGINT AS total_capacity
+         FROM activities a
+         INNER JOIN categories c ON c.id = a.category_id
+         INNER JOIN organizer_profiles o ON o.id = a.organizer_id
+         LEFT JOIN category_translations t_req
+            ON t_req.category_id = c.id AND t_req.locale = ",
+    );
+    list_qb.push_bind(filter.locale.clone());
+    list_qb.push(
+        " LEFT JOIN category_translations t_pl
+            ON t_pl.category_id = c.id AND t_pl.locale = 'pl'
+          LEFT JOIN LATERAL (
+            SELECT
+                COUNT(*)::BIGINT AS active_group_count,
+                COALESCE(SUM(g.capacity), 0)::BIGINT AS total_capacity,
+                (
+                    SELECT g2.schedule_label
+                    FROM activity_groups g2
+                    WHERE g2.activity_id = a.id
+                      AND g2.is_active = TRUE
+                      AND g2.schedule_label IS NOT NULL
+                    ORDER BY g2.created_at ASC
+                    LIMIT 1
+                ) AS next_schedule_label
+            FROM activity_groups g
+            WHERE g.activity_id = a.id AND g.is_active = TRUE
+          ) g_agg ON TRUE",
+    );
+
+    push_activity_filters(&mut list_qb, &filter, escaped_search.as_deref());
+
+    let order_clause = match filter.sort {
+        ActivitySort::Featured => {
+            " ORDER BY a.is_featured DESC, a.published_at DESC NULLS LAST, a.created_at DESC"
+        }
+        ActivitySort::Newest => " ORDER BY a.published_at DESC NULLS LAST, a.created_at DESC",
+        ActivitySort::PriceAsc => " ORDER BY a.price_minor ASC, a.created_at DESC",
+        ActivitySort::PriceDesc => " ORDER BY a.price_minor DESC, a.created_at DESC",
+    };
+    list_qb.push(order_clause);
+
+    let limit = i64::from(filter.per_page);
+    let offset = i64::from(filter.page.saturating_sub(1)) * limit;
+    list_qb.push(" LIMIT ");
+    list_qb.push_bind(limit);
+    list_qb.push(" OFFSET ");
+    list_qb.push_bind(offset);
+
+    let rows = list_qb
+        .build_query_as::<ActivityListRow>()
+        .fetch_all(pool)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+    let mut items = Vec::with_capacity(rows.len());
+    for row in rows {
+        let delivery_mode = DeliveryModeDto::parse(&row.delivery_mode)
+            .ok_or_else(|| AppError::Internal(anyhow!("invalid delivery_mode in DB")))?;
+        let price_unit = PriceUnitDto::parse(&row.price_unit)
+            .ok_or_else(|| AppError::Internal(anyhow!("invalid price_unit in DB")))?;
+
+        items.push(ActivitySummary {
+            id: row.id.to_string(),
+            slug: row.slug,
+            title: row.title,
+            summary: row.summary,
+            category_slug: row.category_slug,
+            category_name: row.category_name,
+            organizer_slug: row.organizer_slug,
+            organizer_name: row.organizer_name,
+            organizer_verified: row.organizer_verified,
+            delivery_mode,
+            currency: row.currency,
+            price_minor: row.price_minor,
+            price_unit,
+            min_age_years: row.min_age_years,
+            max_age_years: row.max_age_years,
+            city: row.city,
+            district: row.district,
+            cover_image_url: row.cover_image_url,
+            is_featured: row.is_featured,
+            next_schedule_label: row.next_schedule_label,
+            active_group_count: row.active_group_count,
+            total_capacity: row.total_capacity,
+        });
+    }
+
+    // 3. Available cities across published activities for location filter chips.
+    let available_cities: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT city
+         FROM activities
+         WHERE status = 'published' AND city IS NOT NULL AND char_length(trim(city)) > 0
+         ORDER BY city ASC",
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    let total_pages = compute_total_pages(total, filter.per_page);
+
+    Ok(Json(ActivityListResponse {
+        items,
+        total,
+        page: filter.page,
+        per_page: filter.per_page,
+        total_pages,
+        available_cities,
+    }))
+}
+
+#[derive(sqlx::FromRow)]
+struct ActivityDetailRow {
+    id: Uuid,
+    slug: String,
+    title: String,
+    summary: String,
+    description: String,
+    category_slug: String,
+    category_name: String,
+    organizer_slug: String,
+    organizer_name: String,
+    organizer_bio: Option<String>,
+    organizer_website_url: Option<String>,
+    organizer_city: Option<String>,
+    organizer_verified: bool,
+    delivery_mode: String,
+    locale: String,
+    currency: String,
+    price_minor: i64,
+    price_unit: String,
+    min_age_years: Option<i16>,
+    max_age_years: Option<i16>,
+    country_code: String,
+    city: Option<String>,
+    district: Option<String>,
+    address_line: Option<String>,
+    timezone: String,
+    cover_image_url: Option<String>,
+    is_featured: bool,
+}
+
+#[derive(sqlx::FromRow)]
+struct GroupRow {
+    id: Uuid,
+    name: String,
+    schedule_label: Option<String>,
+    capacity: i32,
+    starts_on: Option<NaiveDate>,
+    ends_on: Option<NaiveDate>,
+}
+
+#[derive(sqlx::FromRow)]
+struct SessionRow {
+    id: Uuid,
+    group_id: Uuid,
+    starts_at: DateTime<Utc>,
+    ends_at: DateTime<Utc>,
+    capacity_override: Option<i32>,
+    status: String,
+}
+
+/// `GET /api/v1/activities/{slug}`
+pub async fn get_activity(
+    State(state): State<AppState>,
+    Path(slug): Path<String>,
+    Query(params): Query<LocaleQuery>,
+) -> Result<Json<ActivityDetail>, AppError> {
+    if !is_valid_slug(&slug) {
+        return Err(AppError::NotFound);
+    }
+
+    if state.db.is_none()
+        && let Some(dev_store) = state.dev_store.as_ref()
+    {
+        return dev_store
+            .get_activity(&slug)
+            .map(Json)
+            .ok_or(AppError::NotFound);
+    }
+    let pool = require_db(&state)?;
+
+    let locale = resolve_locale(params.locale.as_deref(), &state.config.default_locale);
+
+    let row = sqlx::query_as::<_, ActivityDetailRow>(
+        "SELECT
+            a.id,
+            a.slug,
+            a.title,
+            a.summary,
+            a.description,
+            c.slug AS category_slug,
+            COALESCE(t_req.name, t_pl.name, c.slug) AS category_name,
+            o.slug AS organizer_slug,
+            o.display_name AS organizer_name,
+            o.bio AS organizer_bio,
+            o.website_url AS organizer_website_url,
+            o.city AS organizer_city,
+            (o.verified_at IS NOT NULL) AS organizer_verified,
+            a.delivery_mode,
+            a.locale,
+            a.currency,
+            a.price_minor,
+            a.price_unit,
+            a.min_age_years,
+            a.max_age_years,
+            a.country_code,
+            a.city,
+            a.district,
+            a.address_line,
+            a.timezone,
+            a.cover_image_url,
+            a.is_featured
+         FROM activities a
+         INNER JOIN categories c ON c.id = a.category_id
+         INNER JOIN organizer_profiles o ON o.id = a.organizer_id
+         LEFT JOIN category_translations t_req
+            ON t_req.category_id = c.id AND t_req.locale = $2
+         LEFT JOIN category_translations t_pl
+            ON t_pl.category_id = c.id AND t_pl.locale = 'pl'
+         WHERE a.slug = $1 AND a.status = 'published'",
+    )
+    .bind(&slug)
+    .bind(&locale)
+    .fetch_optional(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    let Some(row) = row else {
+        return Err(AppError::NotFound);
+    };
+
+    let delivery_mode = DeliveryModeDto::parse(&row.delivery_mode)
+        .ok_or_else(|| AppError::Internal(anyhow!("invalid delivery_mode in DB")))?;
+    let price_unit = PriceUnitDto::parse(&row.price_unit)
+        .ok_or_else(|| AppError::Internal(anyhow!("invalid price_unit in DB")))?;
+
+    let group_rows = sqlx::query_as::<_, GroupRow>(
+        "SELECT id, name, schedule_label, capacity, starts_on, ends_on
+         FROM activity_groups
+         WHERE activity_id = $1 AND is_active = TRUE
+         ORDER BY created_at ASC",
+    )
+    .bind(row.id)
+    .fetch_all(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    let group_ids: Vec<Uuid> = group_rows.iter().map(|g| g.id).collect();
+    let mut sessions_by_group: HashMap<Uuid, Vec<ActivitySessionDto>> = HashMap::new();
+
+    if !group_ids.is_empty() {
+        let session_rows = sqlx::query_as::<_, SessionRow>(
+            "SELECT id, group_id, starts_at, ends_at, capacity_override, status
+             FROM activity_sessions
+             WHERE group_id = ANY($1)
+               AND status = 'scheduled'
+               AND starts_at >= NOW()
+             ORDER BY starts_at ASC",
+        )
+        .bind(&group_ids)
+        .fetch_all(pool)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+        let group_capacities: HashMap<Uuid, i32> =
+            group_rows.iter().map(|g| (g.id, g.capacity)).collect();
+
+        for s in session_rows {
+            let entry = sessions_by_group.entry(s.group_id).or_default();
+            if entry.len() >= MAX_UPCOMING_SESSIONS_PER_GROUP {
+                continue;
+            }
+            let effective_capacity = s
+                .capacity_override
+                .unwrap_or_else(|| *group_capacities.get(&s.group_id).unwrap_or(&0));
+            entry.push(ActivitySessionDto {
+                id: s.id.to_string(),
+                starts_at: s.starts_at.to_rfc3339(),
+                ends_at: s.ends_at.to_rfc3339(),
+                capacity: effective_capacity,
+                status: s.status,
+            });
+        }
+    }
+
+    let groups = group_rows
+        .into_iter()
+        .map(|g| ActivityGroupDto {
+            id: g.id.to_string(),
+            name: g.name,
+            schedule_label: g.schedule_label,
+            capacity: g.capacity,
+            starts_on: g.starts_on.map(|d| d.to_string()),
+            ends_on: g.ends_on.map(|d| d.to_string()),
+            upcoming_sessions: sessions_by_group.remove(&g.id).unwrap_or_default(),
+        })
+        .collect();
+
+    Ok(Json(ActivityDetail {
+        id: row.id.to_string(),
+        slug: row.slug,
+        title: row.title,
+        summary: row.summary,
+        description: row.description,
+        category_slug: row.category_slug,
+        category_name: row.category_name,
+        organizer: OrganizerSummary {
+            slug: row.organizer_slug,
+            display_name: row.organizer_name,
+            bio: row.organizer_bio,
+            website_url: row.organizer_website_url,
+            city: row.organizer_city,
+            verified: row.organizer_verified,
+        },
+        delivery_mode,
+        locale: row.locale,
+        currency: row.currency,
+        price_minor: row.price_minor,
+        price_unit,
+        min_age_years: row.min_age_years,
+        max_age_years: row.max_age_years,
+        country_code: row.country_code,
+        city: row.city,
+        district: row.district,
+        address_line: row.address_line,
+        timezone: row.timezone,
+        cover_image_url: row.cover_image_url,
+        is_featured: row.is_featured,
+        groups,
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn escapes_ilike_wildcards_safely() {
+        assert_eq!(escape_ilike_pattern("tenis"), "%tenis%");
+        assert_eq!(escape_ilike_pattern("100%_test\\x"), "%100\\%\\_test\\\\x%");
+    }
+
+    #[test]
+    fn computes_pagination_total_pages_accurately() {
+        assert_eq!(compute_total_pages(0, 12), 0);
+        assert_eq!(compute_total_pages(1, 12), 1);
+        assert_eq!(compute_total_pages(12, 12), 1);
+        assert_eq!(compute_total_pages(13, 12), 2);
+        assert_eq!(compute_total_pages(24, 12), 2);
+    }
+
+    #[test]
+    fn resolves_locale_with_fallback() {
+        assert_eq!(resolve_locale(Some(" PL "), "pl"), "pl");
+        assert_eq!(resolve_locale(Some("en"), "pl"), "en");
+        assert_eq!(resolve_locale(Some("   "), "pl"), "pl");
+        assert_eq!(resolve_locale(None, "PL"), "pl");
+    }
+}
