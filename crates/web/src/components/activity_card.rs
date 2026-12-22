@@ -2,6 +2,7 @@
 
 use leptos::prelude::*;
 
+use crate::data::api::encode_query;
 use crate::data::demo::{ActivityCardData, AvailabilityTone};
 use crate::design_system::{
     Badge, BadgeTone, Card, CardPadding, IconCalendar, IconHeart, IconMapPin, IconStar,
@@ -11,9 +12,19 @@ use crate::design_system::{
 pub fn ActivityCard(activity: ActivityCardData) -> impl IntoView {
     let (saved, set_saved) = signal(false);
     let price = activity.formatted_price();
+    let href = format!(
+        "/szukaj?{}",
+        encode_query(&[("q", activity.title.to_string())])
+    );
 
     view! {
-        <Card padding=CardPadding::None interactive=true class="flex flex-col overflow-hidden group">
+        <Card padding=CardPadding::None interactive=true class="relative flex flex-col overflow-hidden group">
+            <a
+                href=href
+                aria-label=format!("Szukaj zajęć: {}", activity.title)
+                class="absolute inset-0 z-20 rounded-[var(--radius-card)] focus-ring"
+            ></a>
+
             <div class="relative aspect-[3/2] w-full overflow-hidden bg-surface-subtle">
                 <img
                     src=activity.image_src
@@ -35,9 +46,9 @@ pub fn ActivityCard(activity: ActivityCardData) -> impl IntoView {
                     on:click=move |_| set_saved.update(|v| *v = !*v)
                     class=move || {
                         if saved.get() {
-                            "absolute right-3 top-3 inline-flex h-8 w-8 items-center justify-center rounded-full bg-brand-500 text-white shadow-sm transition-all cursor-pointer focus-ring"
+                            "absolute right-3 top-3 z-30 inline-flex h-8 w-8 items-center justify-center rounded-full bg-brand-500 text-white shadow-sm transition-all cursor-pointer focus-ring"
                         } else {
-                            "absolute right-3 top-3 inline-flex h-8 w-8 items-center justify-center rounded-full bg-surface/90 text-ink-secondary shadow-sm backdrop-blur-sm transition-all hover:bg-surface hover:text-brand-600 cursor-pointer focus-ring"
+                            "absolute right-3 top-3 z-30 inline-flex h-8 w-8 items-center justify-center rounded-full bg-surface/90 text-ink-secondary shadow-sm backdrop-blur-sm transition-all hover:bg-surface hover:text-brand-600 cursor-pointer focus-ring"
                         }
                     }
                 >

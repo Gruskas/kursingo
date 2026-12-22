@@ -64,6 +64,12 @@ pub struct AuthUserResponse {
     pub roles: Vec<AccountRole>,
 }
 
+/// Non-failing session check payload returned by `GET /api/v1/auth/session`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionStatusResponse {
+    pub user: Option<AuthUserResponse>,
+}
+
 /// Normalizes and validates an email address.
 pub fn normalize_and_validate_email(raw: &str) -> Result<String, &'static str> {
     let normalized = raw.trim().to_ascii_lowercase();

@@ -8,7 +8,7 @@ use kurs_shared::Locale;
 
 pub const fn site_title(locale: Locale) -> &'static str {
     match locale {
-        Locale::Pl => "Kurs — Odkrywaj zajęcia, kursy i warsztaty",
+        Locale::Pl => "Kursingo — Odkrywaj zajęcia, kursy i warsztaty",
     }
 }
 

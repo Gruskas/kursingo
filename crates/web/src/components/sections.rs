@@ -348,7 +348,7 @@ pub fn BenefitsSection() -> impl IntoView {
                         "Jedno narzędzie do promocji i prowadzenia grup"
                     </h2>
                     <p class="mt-3 text-base leading-relaxed text-ink-secondary">
-                        "Niezależnie od tego, czy prowadzisz szkołę tańca, klub sportowy, pracownię czy lekcje indywidualne — Kurs porządkuje zapisy i obecność."
+                        "Niezależnie od tego, czy prowadzisz szkołę tańca, klub sportowy, pracownię czy lekcje indywidualne — Kursingo porządkuje zapisy i obecność."
                     </p>
 
                     <ul class="mt-6 space-y-3.5">

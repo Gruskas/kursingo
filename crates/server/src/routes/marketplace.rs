@@ -306,11 +306,13 @@ pub async fn list_activities(
 
     let order_clause = match filter.sort {
         ActivitySort::Featured => {
-            " ORDER BY a.is_featured DESC, a.published_at DESC NULLS LAST, a.created_at DESC"
+            " ORDER BY a.is_featured DESC, a.published_at DESC NULLS LAST, a.created_at DESC, a.id ASC"
         }
-        ActivitySort::Newest => " ORDER BY a.published_at DESC NULLS LAST, a.created_at DESC",
-        ActivitySort::PriceAsc => " ORDER BY a.price_minor ASC, a.created_at DESC",
-        ActivitySort::PriceDesc => " ORDER BY a.price_minor DESC, a.created_at DESC",
+        ActivitySort::Newest => {
+            " ORDER BY a.published_at DESC NULLS LAST, a.created_at DESC, a.id ASC"
+        }
+        ActivitySort::PriceAsc => " ORDER BY a.price_minor ASC, a.created_at DESC, a.id ASC",
+        ActivitySort::PriceDesc => " ORDER BY a.price_minor DESC, a.created_at DESC, a.id ASC",
     };
     list_qb.push(order_clause);
 
@@ -432,6 +434,7 @@ struct SessionRow {
     ends_at: DateTime<Utc>,
     capacity_override: Option<i32>,
     status: String,
+    booked_count: i32,
 }
 
 /// `GET /api/v1/activities/{slug}`
@@ -525,12 +528,23 @@ pub async fn get_activity(
 
     if !group_ids.is_empty() {
         let session_rows = sqlx::query_as::<_, SessionRow>(
-            "SELECT id, group_id, starts_at, ends_at, capacity_override, status
-             FROM activity_sessions
-             WHERE group_id = ANY($1)
-               AND status = 'scheduled'
-               AND starts_at >= NOW()
-             ORDER BY starts_at ASC",
+            "SELECT
+                s.id,
+                s.group_id,
+                s.starts_at,
+                s.ends_at,
+                s.capacity_override,
+                s.status,
+                (
+                    SELECT COUNT(*)::INT
+                    FROM bookings b
+                    WHERE b.session_id = s.id AND b.status = 'confirmed'
+                ) AS booked_count
+             FROM activity_sessions s
+             WHERE s.group_id = ANY($1)
+               AND s.status = 'scheduled'
+               AND s.starts_at >= NOW()
+             ORDER BY s.starts_at ASC",
         )
         .bind(&group_ids)
         .fetch_all(pool)
@@ -553,6 +567,8 @@ pub async fn get_activity(
                 starts_at: s.starts_at.to_rfc3339(),
                 ends_at: s.ends_at.to_rfc3339(),
                 capacity: effective_capacity,
+                booked_count: s.booked_count,
+                seats_left: (effective_capacity - s.booked_count).max(0),
                 status: s.status,
             });
         }

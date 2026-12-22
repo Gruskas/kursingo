@@ -1,4 +1,4 @@
-//! Reactive client-side authentication session context backed by `/api/v1/auth/me`.
+//! Reactive client-side authentication session context backed by `/api/v1/auth/session`.
 
 use kurs_shared::auth::AuthUserResponse;
 use leptos::prelude::*;
@@ -30,7 +30,7 @@ impl Default for AuthState {
 }
 
 /// Provides [`AuthState`] to the component tree and hydrates the active session
-/// from `GET /api/v1/auth/me` on the client.
+/// from `GET /api/v1/auth/session` on the client (returns `200 OK` even for guests).
 pub fn provide_auth_context() -> AuthState {
     let state = AuthState::new();
     provide_context(state);
@@ -39,11 +39,15 @@ pub fn provide_auth_context() -> AuthState {
     {
         Effect::new(move |_| {
             leptos::task::spawn_local(async move {
-                if let Ok(response) = gloo_net::http::Request::get("/api/v1/auth/me").send().await
+                if let Ok(response) = gloo_net::http::Request::get("/api/v1/auth/session")
+                    .send()
+                    .await
                     && response.ok()
-                    && let Ok(user) = response.json::<AuthUserResponse>().await
+                    && let Ok(payload) = response
+                        .json::<kurs_shared::auth::SessionStatusResponse>()
+                        .await
                 {
-                    state.user.set(Some(user));
+                    state.user.set(payload.user);
                 }
                 state.loaded.set(true);
             });

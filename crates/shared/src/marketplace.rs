@@ -162,6 +162,10 @@ pub struct ActivitySessionDto {
     pub starts_at: String,
     pub ends_at: String,
     pub capacity: i32,
+    /// Seats already confirmed for this session.
+    pub booked_count: i32,
+    /// Remaining seats (`capacity - booked_count`, clamped at zero).
+    pub seats_left: i32,
     pub status: String,
 }
 

@@ -2,6 +2,9 @@
 /target
 Cargo.lock.bak
 
+# Project-local persistent dev database, cached binaries, and temp files
+/.data/
+
 # Environment files
 .env
 .env.local

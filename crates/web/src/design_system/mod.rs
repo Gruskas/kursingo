@@ -1,4 +1,4 @@
-//! Reusable UI primitives implementing the Kurs visual design system.
+//! Reusable UI primitives implementing the Kursingo visual design system.
 
 pub mod badge;
 pub mod button;

@@ -5,6 +5,10 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[features]
+default = []
+embedded-db = ["dep:postgresql_embedded"]
+
 [dependencies]
 kurs-shared.workspace = true
 kurs-web = { workspace = true, features = ["ssr"] }
@@ -28,3 +32,4 @@ argon2.workspace = true
 sha2.workspace = true
 base64.workspace = true
 getrandom.workspace = true
+postgresql_embedded = { version = "0.22.0", optional = true, default-features = false, features = ["tokio", "theseus", "tls-rustls-ring"] }

@@ -19,6 +19,27 @@ use crate::{
 #[derive(Debug, Clone)]
 pub struct AuthenticatedUser(pub AuthUserResponse);
 
+/// Resolves the authenticated user from request headers if a valid session cookie is present.
+pub async fn resolve_optional_user(
+    headers: &http::HeaderMap,
+    state: &AppState,
+) -> Result<Option<AuthUserResponse>, AppError> {
+    let Some(raw_token) = extract_session_token(headers) else {
+        return Ok(None);
+    };
+
+    let token_hash = hash_session_token(&raw_token);
+    if let Some(pool) = state.db.as_ref() {
+        load_user_by_session_hash(pool, &token_hash).await
+    } else if let Some(dev_store) = state.dev_store.as_ref() {
+        dev_store.get_user_by_session_hash(&token_hash)
+    } else {
+        Err(AppError::ServiceUnavailable(
+            "Baza danych nie jest obecnie skonfigurowana.".to_string(),
+        ))
+    }
+}
+
 impl FromRequestParts<AppState> for AuthenticatedUser {
     type Rejection = AppError;
 

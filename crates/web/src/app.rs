@@ -4,15 +4,19 @@ use kurs_shared::Locale;
 use leptos::prelude::*;
 use leptos_meta::{MetaTags, Stylesheet, Title, provide_meta_context};
 use leptos_router::{
-    StaticSegment,
+    ParamSegment, StaticSegment,
     components::{Route, Router, Routes},
 };
 
 use crate::auth::provide_auth_context;
 use crate::design_system::{ButtonSize, ButtonVariant, LinkButton};
 use crate::i18n;
+use crate::pages::account::AccountPage;
+use crate::pages::activity_detail::ActivityDetailPage;
 use crate::pages::auth::{LoginPage, RegisterPage};
 use crate::pages::home::HomePage;
+use crate::pages::organizer::OrganizerPage;
+use crate::pages::search::SearchPage;
 
 /// Renders the full HTML document shell used for SSR responses.
 pub fn shell(options: LeptosOptions) -> impl IntoView {
@@ -58,6 +62,13 @@ pub fn App() -> impl IntoView {
                 <Route path=StaticSegment("") view=HomePage/>
                 <Route path=StaticSegment("logowanie") view=LoginPage/>
                 <Route path=StaticSegment("rejestracja") view=RegisterPage/>
+                <Route path=StaticSegment("konto") view=AccountPage/>
+                <Route path=StaticSegment("szukaj") view=SearchPage/>
+                <Route path=StaticSegment("organizer") view=OrganizerPage/>
+                <Route
+                    path=(StaticSegment("zajecia"), ParamSegment("slug"))
+                    view=ActivityDetailPage
+                />
             </Routes>
         </Router>
     }

@@ -2,7 +2,10 @@
 //! the Axum server and the Leptos WebAssembly frontend.
 
 pub mod auth;
+pub mod booking;
 pub mod marketplace;
+pub mod organizer;
+pub mod participants;
 
 use serde::{Deserialize, Serialize};
 

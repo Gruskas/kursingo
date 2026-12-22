@@ -1,21 +1,24 @@
-//! Authentication API handlers mounted under `/api/v1/auth`.
+//! Authentication API handlers (`/api/v1/auth/*`) and progressive-enhancement HTML form handlers
+//! (`POST /logowanie`, `POST /rejestracja`, `POST /wyloguj`).
 
 use axum::{
-    Json,
+    Form, Json,
     extract::State,
-    http::{HeaderMap, StatusCode, header},
-    response::{IntoResponse, Response},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
+    response::{IntoResponse, Redirect, Response},
 };
 use chrono::{Duration, Utc};
 use kurs_shared::auth::{
-    AuthUserResponse, LoginRequest, RegisterRequest, normalize_and_validate_display_name,
-    normalize_and_validate_email, validate_password,
+    AccountRole, AuthUserResponse, LoginRequest, RegisterRequest, RegisterRole,
+    SessionStatusResponse, normalize_and_validate_display_name, normalize_and_validate_email,
+    validate_password,
 };
+use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::{
     auth::{
-        extractors::{AuthenticatedUser, fetch_user_roles},
+        extractors::{AuthenticatedUser, fetch_user_roles, resolve_optional_user},
         password::{hash_password, verify_password},
         session::{
             SESSION_TTL_SECONDS, build_clear_cookie, build_session_cookie, extract_session_token,
@@ -24,6 +27,7 @@ use crate::{
     },
     config::AppEnv,
     error::AppError,
+    routes::organizer::{MAX_SLUG_ATTEMPTS, base_slug, slug_candidate},
     state::AppState,
 };
 
@@ -46,12 +50,53 @@ fn extract_user_agent(headers: &HeaderMap) -> Option<String> {
         .map(|s| s.chars().take(MAX_USER_AGENT_LEN).collect())
 }
 
-/// `POST /api/v1/auth/register`
-pub async fn register(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Json(payload): Json<RegisterRequest>,
-) -> Result<Response, AppError> {
+/// Creates the organizer profile alongside the account, allocating a unique public slug.
+async fn insert_organizer_profile(
+    conn: &mut sqlx::PgConnection,
+    user_id: Uuid,
+    display_name: &str,
+) -> Result<(), AppError> {
+    let base = base_slug(display_name);
+    for attempt in 0..MAX_SLUG_ATTEMPTS {
+        let candidate = slug_candidate(&base, attempt);
+        let inserted = sqlx::query(
+            "INSERT INTO organizer_profiles
+                (user_id, slug, display_name, city, country_code, default_currency, verified_at)
+             VALUES ($1, $2, $3, NULL, 'PL', 'PLN', NULL)
+             ON CONFLICT (slug) DO NOTHING",
+        )
+        .bind(user_id)
+        .bind(&candidate)
+        .bind(display_name)
+        .execute(&mut *conn)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+        if inserted.rows_affected() > 0 {
+            return Ok(());
+        }
+    }
+
+    Err(AppError::Internal(anyhow::anyhow!(
+        "could not allocate a unique organizer slug"
+    )))
+}
+
+#[derive(sqlx::FromRow)]
+struct LoginUserRow {
+    id: Uuid,
+    email: String,
+    password_hash: String,
+    display_name: String,
+    preferred_locale: String,
+    is_active: bool,
+}
+
+async fn perform_register(
+    state: &AppState,
+    headers: &HeaderMap,
+    payload: RegisterRequest,
+) -> Result<(AuthUserResponse, HeaderValue), AppError> {
     let email = normalize_and_validate_email(&payload.email)
         .map_err(|msg| AppError::BadRequest(msg.to_string()))?;
     validate_password(&payload.password).map_err(|msg| AppError::BadRequest(msg.to_string()))?;
@@ -61,7 +106,7 @@ pub async fn register(
     let password_hash = hash_password(payload.password).await?;
     let (raw_token, token_hash) = generate_session_token()?;
     let expires_at = Utc::now() + Duration::seconds(SESSION_TTL_SECONDS);
-    let user_agent = extract_user_agent(&headers);
+    let user_agent = extract_user_agent(headers);
     let role = payload.account_kind.as_account_role();
     let preferred_locale = state.config.default_locale.clone();
 
@@ -111,6 +156,10 @@ pub async fn register(
         .await
         .map_err(|err| AppError::Internal(err.into()))?;
 
+        if role == AccountRole::Organizer {
+            insert_organizer_profile(&mut tx, user_id, &display_name).await?;
+        }
+
         sqlx::query(
             "INSERT INTO user_sessions (user_id, token_hash, user_agent, expires_at)
              VALUES ($1, $2, $3, $4)",
@@ -137,40 +186,23 @@ pub async fn register(
     } else if let Some(dev_store) = state.dev_store.as_ref() {
         let user =
             dev_store.register_user(email, password_hash, display_name, preferred_locale, role)?;
-        let user_id = Uuid::parse_str(&user.id)
-            .map_err(|err| AppError::Internal(err.into()))?;
+        let user_id =
+            Uuid::parse_str(&user.id).map_err(|err| AppError::Internal(err.into()))?;
         dev_store.create_session(user_id, token_hash, user_agent, expires_at)?;
         user
     } else {
-        return Err(require_db(&state).unwrap_err());
+        return Err(require_db(state).unwrap_err());
     };
 
-    let cookie = build_session_cookie(&raw_token, use_secure_cookies(&state), SESSION_TTL_SECONDS)?;
-
-    Ok((
-        StatusCode::CREATED,
-        [(header::SET_COOKIE, cookie)],
-        Json(user),
-    )
-        .into_response())
+    let cookie = build_session_cookie(&raw_token, use_secure_cookies(state), SESSION_TTL_SECONDS)?;
+    Ok((user, cookie))
 }
 
-#[derive(sqlx::FromRow)]
-struct LoginUserRow {
-    id: Uuid,
-    email: String,
-    password_hash: String,
-    display_name: String,
-    preferred_locale: String,
-    is_active: bool,
-}
-
-/// `POST /api/v1/auth/login`
-pub async fn login(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Json(payload): Json<LoginRequest>,
-) -> Result<Response, AppError> {
+async fn perform_login(
+    state: &AppState,
+    headers: &HeaderMap,
+    payload: LoginRequest,
+) -> Result<(AuthUserResponse, HeaderValue), AppError> {
     let email = normalize_and_validate_email(&payload.email)
         .map_err(|_| AppError::Unauthorized("Nieprawidłowy adres e-mail lub hasło.".to_string()))?;
 
@@ -179,7 +211,7 @@ pub async fn login(
 
     let (raw_token, token_hash) = generate_session_token()?;
     let expires_at = Utc::now() + Duration::seconds(SESSION_TTL_SECONDS);
-    let user_agent = extract_user_agent(&headers);
+    let user_agent = extract_user_agent(headers);
 
     let response_body = if let Some(pool) = state.db.as_ref() {
         let user = sqlx::query_as::<_, LoginUserRow>(
@@ -236,30 +268,20 @@ pub async fn login(
             return Err(invalid_credentials());
         }
 
-        let user_id = Uuid::parse_str(&user.id)
-            .map_err(|err| AppError::Internal(err.into()))?;
+        let user_id =
+            Uuid::parse_str(&user.id).map_err(|err| AppError::Internal(err.into()))?;
         dev_store.create_session(user_id, token_hash, user_agent, expires_at)?;
         user
     } else {
-        return Err(require_db(&state).unwrap_err());
+        return Err(require_db(state).unwrap_err());
     };
 
-    let cookie = build_session_cookie(&raw_token, use_secure_cookies(&state), SESSION_TTL_SECONDS)?;
-
-    Ok((
-        StatusCode::OK,
-        [(header::SET_COOKIE, cookie)],
-        Json(response_body),
-    )
-        .into_response())
+    let cookie = build_session_cookie(&raw_token, use_secure_cookies(state), SESSION_TTL_SECONDS)?;
+    Ok((response_body, cookie))
 }
 
-/// `POST /api/v1/auth/logout`
-pub async fn logout(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-) -> Result<Response, AppError> {
-    if let Some(raw_token) = extract_session_token(&headers) {
+async fn perform_logout(state: &AppState, headers: &HeaderMap) -> Result<HeaderValue, AppError> {
+    if let Some(raw_token) = extract_session_token(headers) {
         let token_hash = hash_session_token(&raw_token);
         if let Some(pool) = state.db.as_ref() {
             sqlx::query(
@@ -275,11 +297,129 @@ pub async fn logout(
         }
     }
 
-    let clear = build_clear_cookie(use_secure_cookies(&state))?;
+    build_clear_cookie(use_secure_cookies(state))
+}
+
+/// `POST /api/v1/auth/register`
+pub async fn register(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(payload): Json<RegisterRequest>,
+) -> Result<Response, AppError> {
+    let (user, cookie) = perform_register(&state, &headers, payload).await?;
+    Ok((
+        StatusCode::CREATED,
+        [(header::SET_COOKIE, cookie)],
+        Json(user),
+    )
+        .into_response())
+}
+
+/// `POST /api/v1/auth/login`
+pub async fn login(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(payload): Json<LoginRequest>,
+) -> Result<Response, AppError> {
+    let (user, cookie) = perform_login(&state, &headers, payload).await?;
+    Ok((StatusCode::OK, [(header::SET_COOKIE, cookie)], Json(user)).into_response())
+}
+
+/// `POST /api/v1/auth/logout`
+pub async fn logout(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, AppError> {
+    let clear = perform_logout(&state, &headers).await?;
     Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE, clear)]).into_response())
 }
 
-/// `GET /api/v1/auth/me`
+/// `GET /api/v1/auth/me` — strictly requires a valid session (`401` if unauthenticated).
 pub async fn me(AuthenticatedUser(user): AuthenticatedUser) -> Json<AuthUserResponse> {
     Json(user)
+}
+
+/// `GET /api/v1/auth/session` — non-failing session probe (`200` with `user: null` for guests).
+pub async fn session_status(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<SessionStatusResponse>, AppError> {
+    let user = resolve_optional_user(&headers, &state).await?;
+    Ok(Json(SessionStatusResponse { user }))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct LoginForm {
+    pub email: String,
+    pub password: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct RegisterForm {
+    pub display_name: String,
+    pub email: String,
+    pub password: String,
+    #[serde(default)]
+    pub account_kind: Option<String>,
+}
+
+fn error_message_for_redirect(err: &AppError) -> &'static str {
+    match err {
+        AppError::BadRequest(_) => "invalid_input",
+        AppError::Unauthorized(_) => "invalid_credentials",
+        AppError::Conflict(_) => "email_exists",
+        _ => "server_error",
+    }
+}
+
+/// Progressive-enhancement `POST /logowanie` handler (works even before WASM hydrates).
+pub async fn login_form(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Form(form): Form<LoginForm>,
+) -> Response {
+    let payload = LoginRequest {
+        email: form.email,
+        password: form.password,
+    };
+    match perform_login(&state, &headers, payload).await {
+        Ok((_user, cookie)) => ([(header::SET_COOKIE, cookie)], Redirect::to("/")).into_response(),
+        Err(err) => {
+            let code = error_message_for_redirect(&err);
+            Redirect::to(&format!("/logowanie?error={code}")).into_response()
+        }
+    }
+}
+
+/// Progressive-enhancement `POST /rejestracja` handler (works even before WASM hydrates).
+pub async fn register_form(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Form(form): Form<RegisterForm>,
+) -> Response {
+    let account_kind = match form.account_kind.as_deref() {
+        Some("organizer") => RegisterRole::Organizer,
+        _ => RegisterRole::Customer,
+    };
+    let payload = RegisterRequest {
+        email: form.email,
+        password: form.password,
+        display_name: form.display_name,
+        account_kind,
+    };
+    match perform_register(&state, &headers, payload).await {
+        Ok((_user, cookie)) => ([(header::SET_COOKIE, cookie)], Redirect::to("/")).into_response(),
+        Err(err) => {
+            let code = error_message_for_redirect(&err);
+            Redirect::to(&format!("/rejestracja?error={code}")).into_response()
+        }
+    }
+}
+
+/// Progressive-enhancement `POST /wyloguj` handler.
+pub async fn logout_form(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    match perform_logout(&state, &headers).await {
+        Ok(clear) => ([(header::SET_COOKIE, clear)], Redirect::to("/")).into_response(),
+        Err(_) => Redirect::to("/").into_response(),
+    }
 }

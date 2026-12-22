@@ -1,4 +1,4 @@
-//! Axum server entry point for the Kurs activity marketplace.
+//! Axum server entry point for the Kursingo activity marketplace.
 
 mod auth;
 mod config;
@@ -14,7 +14,7 @@ use std::sync::Arc;
 use anyhow::Context;
 use axum::{
     Router,
-    routing::{get, post},
+    routing::{delete, get, post, put},
 };
 use http::{HeaderValue, header};
 use kurs_web::app::{App, shell};
@@ -27,9 +27,12 @@ use tracing_subscriber::{EnvFilter, fmt};
 
 use crate::config::{AppConfig, AppEnv};
 use crate::dev_store::DevStore;
+use crate::routes::account as account_routes;
 use crate::routes::auth as auth_routes;
+use crate::routes::bookings as booking_routes;
 use crate::routes::health::{health_check, readiness_check};
 use crate::routes::marketplace as marketplace_routes;
+use crate::routes::organizer as organizer_routes;
 use crate::state::AppState;
 
 #[tokio::main]
@@ -58,7 +61,10 @@ async fn main() -> anyhow::Result<()> {
     }
     let addr: SocketAddr = leptos_options.site_addr;
 
-    let pool = match app_config.database_url.as_deref() {
+    #[cfg(feature = "embedded-db")]
+    let mut embedded_pg: Option<db::embedded::EmbeddedPostgres> = None;
+
+    let (pool, dev_store) = match app_config.database_url.as_deref() {
         Some(url) => {
             let pool = db::create_pool(url, app_config.db_max_connections).await?;
             tracing::info!(
@@ -80,24 +86,56 @@ async fn main() -> anyhow::Result<()> {
                     );
                 }
             }
-            Some(pool)
+            (Some(pool), None)
+        }
+        None if app_config.env == AppEnv::Dev && app_config.allow_in_memory_db => {
+            tracing::warn!(
+                "ALLOW_IN_MEMORY_DB=1 set explicitly; starting volatile in-memory dev store without PostgreSQL"
+            );
+            (None, Some(Arc::new(DevStore::new())))
         }
         None => {
-            tracing::warn!(
-                "DATABASE_URL is not set; starting in dev mode without PostgreSQL connection"
-            );
-            None
+            #[cfg(feature = "embedded-db")]
+            {
+                let embedded =
+                    db::embedded::EmbeddedPostgres::start(app_config.embedded_pg_port).await?;
+                let pool =
+                    db::create_pool(embedded.database_url(), app_config.db_max_connections).await?;
+                tracing::info!(
+                    port = embedded.port(),
+                    data_dir = %embedded.paths().data_dir.display(),
+                    max_connections = app_config.db_max_connections,
+                    "connected to project-local embedded PostgreSQL"
+                );
+                db::run_migrations(&pool).await?;
+                tracing::info!("PostgreSQL migrations applied");
+
+                let should_seed = if app_config.db_seed_demo_explicit {
+                    app_config.db_seed_demo
+                } else {
+                    true
+                };
+                if should_seed {
+                    db::seed::seed_dev_catalog(&pool, app_config.env).await?;
+                    tracing::info!("development marketplace demo catalog seeded");
+                }
+
+                embedded_pg = Some(embedded);
+                (Some(pool), None)
+            }
+
+            #[cfg(not(feature = "embedded-db"))]
+            {
+                anyhow::bail!(
+                    "Brak DATABASE_URL w trybie dev, a ta binarka została zbudowana bez feature 'embedded-db'. \
+                     Uruchom aplikację przez .\\start.ps1 lub `cargo run -p kurs-server --features embedded-db`, \
+                     ustaw DATABASE_URL w .env, albo jawnie włącz ALLOW_IN_MEMORY_DB=1 (tylko do testów)."
+                );
+            }
         }
     };
 
-    let dev_store = if pool.is_none() && app_config.env == AppEnv::Dev {
-        tracing::info!(
-            "starting in-memory dev store (Argon2id auth + seeded Polish catalog) because DATABASE_URL is not set"
-        );
-        Some(Arc::new(DevStore::new()))
-    } else {
-        None
-    };
+    let pool_for_shutdown = pool.clone();
 
     let app_state = AppState {
         leptos_options: leptos_options.clone(),
@@ -120,10 +158,20 @@ async fn main() -> anyhow::Result<()> {
         "kurs-server listening"
     );
 
-    axum::serve(listener, router.into_make_service())
+    let serve_result = axum::serve(listener, router.into_make_service())
         .with_graceful_shutdown(shutdown_signal())
-        .await
-        .context("server exited with error")?;
+        .await;
+
+    if let Some(pool) = pool_for_shutdown {
+        pool.close().await;
+    }
+
+    #[cfg(feature = "embedded-db")]
+    if let Some(embedded) = embedded_pg {
+        embedded.stop().await;
+    }
+
+    serve_result.context("server exited with error")?;
 
     Ok(())
 }
@@ -140,6 +188,10 @@ fn build_router(state: AppState) -> Router {
         .route("/api/v1/auth/login", post(auth_routes::login))
         .route("/api/v1/auth/logout", post(auth_routes::logout))
         .route("/api/v1/auth/me", get(auth_routes::me))
+        .route("/api/v1/auth/session", get(auth_routes::session_status))
+        .route("/logowanie", post(auth_routes::login_form))
+        .route("/rejestracja", post(auth_routes::register_form))
+        .route("/wyloguj", post(auth_routes::logout_form))
         .route(
             "/api/v1/categories",
             get(marketplace_routes::list_categories),
@@ -151,6 +203,54 @@ fn build_router(state: AppState) -> Router {
         .route(
             "/api/v1/activities/{slug}",
             get(marketplace_routes::get_activity),
+        )
+        .route(
+            "/api/v1/bookings",
+            get(booking_routes::list_bookings).post(booking_routes::create_booking),
+        )
+        .route(
+            "/api/v1/bookings/{id}/cancel",
+            post(booking_routes::cancel_booking),
+        )
+        .route(
+            "/api/v1/participants",
+            get(account_routes::list_participants).post(account_routes::create_participant),
+        )
+        .route(
+            "/api/v1/participants/{id}",
+            put(account_routes::update_participant).delete(account_routes::delete_participant),
+        )
+        .route(
+            "/api/v1/organizer/profile",
+            get(organizer_routes::get_profile).put(organizer_routes::update_profile),
+        )
+        .route(
+            "/api/v1/organizer/activities",
+            get(organizer_routes::list_activities).post(organizer_routes::create_activity),
+        )
+        .route(
+            "/api/v1/organizer/activities/{id}",
+            get(organizer_routes::get_activity).put(organizer_routes::update_activity),
+        )
+        .route(
+            "/api/v1/organizer/activities/{id}/groups",
+            post(organizer_routes::create_group),
+        )
+        .route(
+            "/api/v1/organizer/activities/{id}/bookings",
+            get(organizer_routes::list_activity_bookings),
+        )
+        .route(
+            "/api/v1/organizer/groups/{group_id}",
+            put(organizer_routes::update_group),
+        )
+        .route(
+            "/api/v1/organizer/groups/{group_id}/sessions",
+            post(organizer_routes::create_session),
+        )
+        .route(
+            "/api/v1/organizer/sessions/{session_id}",
+            delete(organizer_routes::delete_session),
         )
         .leptos_routes(&state, routes, {
             let leptos_options = leptos_options.clone();
@@ -197,6 +297,56 @@ async fn shutdown_signal() {
         }
     };
 
-    ctrl_c.await;
+    #[cfg(unix)]
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut sig) => {
+                sig.recv().await;
+            }
+            Err(err) => {
+                tracing::error!(error = ?err, "failed to install SIGTERM handler");
+                std::future::pending::<()>().await;
+            }
+        }
+    };
+
+    #[cfg(windows)]
+    let terminate = async {
+        let ctrl_break = async {
+            match tokio::signal::windows::ctrl_break() {
+                Ok(mut sig) => {
+                    sig.recv().await;
+                }
+                Err(err) => {
+                    tracing::error!(error = ?err, "failed to install Ctrl+Break handler");
+                    std::future::pending::<()>().await;
+                }
+            }
+        };
+        let ctrl_close = async {
+            match tokio::signal::windows::ctrl_close() {
+                Ok(mut sig) => {
+                    sig.recv().await;
+                }
+                Err(err) => {
+                    tracing::error!(error = ?err, "failed to install Ctrl+Close handler");
+                    std::future::pending::<()>().await;
+                }
+            }
+        };
+        tokio::select! {
+            () = ctrl_break => {},
+            () = ctrl_close => {},
+        }
+    };
+
+    #[cfg(not(any(unix, windows)))]
+    let terminate = std::future::pending::<()>();
+
+    tokio::select! {
+        () = ctrl_c => {},
+        () = terminate => {},
+    }
+
     tracing::info!("shutdown signal received, stopping server");
 }

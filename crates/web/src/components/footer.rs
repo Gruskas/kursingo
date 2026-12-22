@@ -38,7 +38,7 @@ pub fn Footer() -> impl IntoView {
                         <a href="/" class="inline-flex items-center gap-2.5 focus-ring rounded-lg">
                             <BrandMark class="h-8 w-8 shrink-0"/>
                             <span class="font-display text-lg font-bold tracking-[-0.02em] text-ink">
-                                "kurs"
+                                "Kursingo"
                             </span>
                         </a>
                         <p class="mt-4 text-sm leading-relaxed text-ink-secondary">
@@ -97,7 +97,7 @@ pub fn Footer() -> impl IntoView {
                 </div>
 
                 <div class="mt-12 flex flex-col gap-3 border-t border-line pt-6 text-xs text-ink-muted sm:flex-row sm:items-center sm:justify-between">
-                    <p>"© 2026 Kurs. Wszelkie prawa zastrzeżone."</p>
+                    <p>"© 2026 Kursingo. Wszelkie prawa zastrzeżone."</p>
                     <p>"Podgląd frontu · oferty prezentowane na stronie są danymi przykładowymi."</p>
                 </div>
             </Container>

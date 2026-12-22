@@ -1,5 +1,9 @@
 //! Leptos web frontend (SSR + WebAssembly hydration).
 
+// Large composed pages (organizer dashboard, account dashboard) exceed the default
+// query-depth limit when monomorphized for the hydrate target.
+#![recursion_limit = "512"]
+
 pub mod app;
 pub mod auth;
 pub mod components;

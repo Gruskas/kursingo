@@ -1,0 +1,438 @@
+//! Organizer workspace contracts: profile, activity authoring, groups, sessions, rosters.
+
+use serde::{Deserialize, Serialize};
+
+use crate::marketplace::{DeliveryModeDto, PriceUnitDto};
+
+/// Publication status exposed to organizers.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ActivityStatusDto {
+    #[default]
+    Draft,
+    Published,
+    Archived,
+}
+
+impl ActivityStatusDto {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Draft => "draft",
+            Self::Published => "published",
+            Self::Archived => "archived",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "draft" => Some(Self::Draft),
+            "published" => Some(Self::Published),
+            "archived" => Some(Self::Archived),
+            _ => None,
+        }
+    }
+
+    pub const fn label_pl(self) -> &'static str {
+        match self {
+            Self::Draft => "Szkic",
+            Self::Published => "Opublikowane",
+            Self::Archived => "Zarchiwizowane",
+        }
+    }
+}
+
+/// Public organizer profile plus commercial defaults.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OrganizerProfileDto {
+    pub slug: String,
+    pub display_name: String,
+    pub bio: Option<String>,
+    pub website_url: Option<String>,
+    pub city: Option<String>,
+    pub verified: bool,
+    pub default_currency: String,
+    pub commission_bps: i32,
+}
+
+/// Request body for `PUT /api/v1/organizer/profile`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OrganizerProfileUpdate {
+    pub display_name: String,
+    #[serde(default)]
+    pub bio: Option<String>,
+    #[serde(default)]
+    pub website_url: Option<String>,
+    #[serde(default)]
+    pub city: Option<String>,
+}
+
+/// Full-replacement payload for organizer activity create/update.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ActivityUpsertRequest {
+    #[serde(default)]
+    pub slug: Option<String>,
+    pub title: String,
+    pub summary: String,
+    pub description: String,
+    pub category_slug: String,
+    pub delivery_mode: DeliveryModeDto,
+    pub price_minor: i64,
+    pub price_unit: PriceUnitDto,
+    #[serde(default)]
+    pub min_age_years: Option<i16>,
+    #[serde(default)]
+    pub max_age_years: Option<i16>,
+    #[serde(default)]
+    pub city: Option<String>,
+    #[serde(default)]
+    pub district: Option<String>,
+    #[serde(default)]
+    pub address_line: Option<String>,
+    #[serde(default)]
+    pub cover_image_url: Option<String>,
+    #[serde(default)]
+    pub status: ActivityStatusDto,
+}
+
+/// Trimmed and validated activity authoring payload.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NormalizedActivityUpsert {
+    pub slug: Option<String>,
+    pub title: String,
+    pub summary: String,
+    pub description: String,
+    pub category_slug: String,
+    pub delivery_mode: DeliveryModeDto,
+    pub price_minor: i64,
+    pub price_unit: PriceUnitDto,
+    pub min_age_years: Option<i16>,
+    pub max_age_years: Option<i16>,
+    pub city: Option<String>,
+    pub district: Option<String>,
+    pub address_line: Option<String>,
+    pub cover_image_url: Option<String>,
+    pub status: ActivityStatusDto,
+}
+
+impl ActivityUpsertRequest {
+    /// Validates and trims organizer-authored activity fields.
+    pub fn normalize(self) -> Result<NormalizedActivityUpsert, &'static str> {
+        let title = self.title.trim().to_string();
+        if title.is_empty() || title.chars().count() > 140 {
+            return Err("Tytuł zajęć jest wymagany (maks. 140 znaków).");
+        }
+
+        let summary = self.summary.trim().to_string();
+        if summary.is_empty() || summary.chars().count() > 280 {
+            return Err("Krótki opis jest wymagany (maks. 280 znaków).");
+        }
+
+        let description = self.description.trim().to_string();
+        if description.is_empty() {
+            return Err("Pełny opis zajęć jest wymagany.");
+        }
+
+        let category_slug = self.category_slug.trim().to_ascii_lowercase();
+        if category_slug.is_empty() {
+            return Err("Wybierz kategorię zajęć.");
+        }
+
+        if self.price_minor < 0 {
+            return Err("Cena nie może być ujemna.");
+        }
+
+        if let (Some(min), Some(max)) = (self.min_age_years, self.max_age_years)
+            && min > max
+        {
+            return Err("Wiek minimalny nie może być większy niż maksymalny.");
+        }
+        if self.min_age_years.is_some_and(|v| !(0..=120).contains(&v))
+            || self.max_age_years.is_some_and(|v| !(0..=120).contains(&v))
+        {
+            return Err("Wiek uczestników musi mieścić się w przedziale 0–120 lat.");
+        }
+
+        let slug = self
+            .slug
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| !s.is_empty());
+        if let Some(ref slug) = slug
+            && !crate::marketplace::is_valid_slug(slug)
+        {
+            return Err("Adres (slug) może zawierać tylko małe litery, cyfry i myślniki.");
+        }
+
+        Ok(NormalizedActivityUpsert {
+            slug,
+            title,
+            summary,
+            description,
+            category_slug,
+            delivery_mode: self.delivery_mode,
+            price_minor: self.price_minor,
+            price_unit: self.price_unit,
+            min_age_years: self.min_age_years,
+            max_age_years: self.max_age_years,
+            city: trim_non_empty(self.city),
+            district: trim_non_empty(self.district),
+            address_line: trim_non_empty(self.address_line),
+            cover_image_url: trim_non_empty(self.cover_image_url),
+            status: self.status,
+        })
+    }
+}
+
+/// Activity row shown in the organizer dashboard.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OrganizerActivitySummary {
+    pub id: String,
+    pub slug: String,
+    pub title: String,
+    pub summary: String,
+    pub description: String,
+    pub status: ActivityStatusDto,
+    pub category_slug: String,
+    pub category_name: String,
+    pub delivery_mode: DeliveryModeDto,
+    pub price_unit: PriceUnitDto,
+    pub price_minor: i64,
+    pub currency: String,
+    pub min_age_years: Option<i16>,
+    pub max_age_years: Option<i16>,
+    pub city: Option<String>,
+    pub district: Option<String>,
+    pub address_line: Option<String>,
+    pub cover_image_url: Option<String>,
+    pub is_featured: bool,
+    pub groups_count: i64,
+    pub upcoming_sessions_count: i64,
+    pub bookings_count: i64,
+    pub published_at: Option<String>,
+    pub updated_at: String,
+}
+
+/// `GET /api/v1/organizer/activities` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OrganizerActivityListResponse {
+    pub items: Vec<OrganizerActivitySummary>,
+}
+
+/// Scheduled session as managed by its organizer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OrganizerSessionDto {
+    pub id: String,
+    pub starts_at: String,
+    pub ends_at: String,
+    pub capacity_override: Option<i32>,
+    pub status: String,
+    pub booked_count: i64,
+}
+
+/// Group managed by the organizer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OrganizerGroupDto {
+    pub id: String,
+    pub name: String,
+    pub schedule_label: Option<String>,
+    pub capacity: i32,
+    pub starts_on: Option<String>,
+    pub ends_on: Option<String>,
+    pub is_active: bool,
+    pub sessions: Vec<OrganizerSessionDto>,
+}
+
+/// `GET /api/v1/organizer/activities/{id}` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OrganizerActivityDetail {
+    pub activity: OrganizerActivitySummary,
+    pub groups: Vec<OrganizerGroupDto>,
+}
+
+/// Request body for creating/updating a group.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GroupUpsertRequest {
+    pub name: String,
+    #[serde(default)]
+    pub schedule_label: Option<String>,
+    pub capacity: i32,
+    #[serde(default)]
+    pub starts_on: Option<String>,
+    #[serde(default)]
+    pub ends_on: Option<String>,
+    #[serde(default = "default_true")]
+    pub is_active: bool,
+}
+
+const fn default_true() -> bool {
+    true
+}
+
+impl GroupUpsertRequest {
+    /// Validates group fields, returning the trimmed group name.
+    pub fn validate(&self) -> Result<(), &'static str> {
+        let name = self.name.trim();
+        if name.is_empty() || name.chars().count() > 120 {
+            return Err("Nazwa grupy jest wymagana (maks. 120 znaków).");
+        }
+        if self.capacity <= 0 || self.capacity > 10_000 {
+            return Err("Liczba miejsc musi być większa od zera.");
+        }
+        if let Some(label) = self.schedule_label.as_deref()
+            && label.chars().count() > 120
+        {
+            return Err("Etykieta harmonogramu może mieć maksymalnie 120 znaków.");
+        }
+        Ok(())
+    }
+}
+
+/// Request body for adding a session to a group.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionCreateRequest {
+    /// RFC 3339 timestamp, e.g. `2026-03-02T18:30:00Z`.
+    pub starts_at: String,
+    /// RFC 3339 timestamp.
+    pub ends_at: String,
+    #[serde(default)]
+    pub capacity_override: Option<i32>,
+}
+
+/// Roster entry for an organizer activity.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OrganizerRosterEntry {
+    pub booking_id: String,
+    pub activity_title: String,
+    pub group_name: String,
+    pub participant_id: String,
+    pub participant_name: String,
+    pub account_email: String,
+    pub session_starts_at: String,
+    pub session_ends_at: String,
+    pub status: String,
+    pub price_minor: i64,
+    pub currency: String,
+    pub created_at: String,
+}
+
+/// `GET /api/v1/organizer/activities/{id}/bookings` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OrganizerRosterResponse {
+    pub activity_id: String,
+    pub activity_title: String,
+    pub items: Vec<OrganizerRosterEntry>,
+}
+
+/// Builds a URL-safe ASCII slug from arbitrary display text (Polish diacritics included).
+pub fn slugify(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut pending_dash = false;
+
+    for ch in input.chars() {
+        let mapped = match ch {
+            'ą' | 'Ą' => Some('a'),
+            'ć' | 'Ć' => Some('c'),
+            'ę' | 'Ę' => Some('e'),
+            'ł' | 'Ł' => Some('l'),
+            'ń' | 'Ń' => Some('n'),
+            'ó' | 'Ó' => Some('o'),
+            'ś' | 'Ś' => Some('s'),
+            'ź' | 'Ź' => Some('z'),
+            'ż' | 'Ż' => Some('z'),
+            other => Some(other),
+        };
+
+        match mapped {
+            Some(c) if c.is_ascii_alphanumeric() => {
+                if pending_dash && !out.is_empty() {
+                    out.push('-');
+                }
+                pending_dash = false;
+                out.push(c.to_ascii_lowercase());
+            }
+            Some(_) => pending_dash = true,
+            None => pending_dash = true,
+        }
+    }
+
+    let trimmed = out.trim_matches('-').to_string();
+    if trimmed.is_empty() { "zajecia".to_string() } else { trimmed }
+}
+
+fn trim_non_empty(value: Option<String>) -> Option<String> {
+    value
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_request() -> ActivityUpsertRequest {
+        ActivityUpsertRequest {
+            slug: None,
+            title: "  Ceramika dla dzieci ".to_string(),
+            summary: "Kreatywne warsztaty".to_string(),
+            description: "Opis".to_string(),
+            category_slug: " ART ".to_string(),
+            delivery_mode: DeliveryModeDto::InPerson,
+            price_minor: 9500,
+            price_unit: PriceUnitDto::Workshop,
+            min_age_years: Some(6),
+            max_age_years: Some(12),
+            city: Some(" Kraków ".to_string()),
+            district: None,
+            address_line: None,
+            cover_image_url: None,
+            status: ActivityStatusDto::Draft,
+        }
+    }
+
+    #[test]
+    fn slugify_transliterates_polish_text() {
+        assert_eq!(slugify("Zajęcia dla dzieci — Łódź"), "zajecia-dla-dzieci-lodz");
+        assert_eq!(slugify("  "), "zajecia");
+        assert_eq!(slugify("ABC"), "abc");
+    }
+
+    #[test]
+    fn normalizes_activity_authoring_payload() {
+        let normalized = sample_request().normalize().expect("valid payload");
+        assert_eq!(normalized.title, "Ceramika dla dzieci");
+        assert_eq!(normalized.category_slug, "art");
+        assert_eq!(normalized.city.as_deref(), Some("Kraków"));
+        assert_eq!(normalized.status, ActivityStatusDto::Draft);
+    }
+
+    #[test]
+    fn rejects_invalid_activity_authoring_payload() {
+        let mut invalid_age = sample_request();
+        invalid_age.min_age_years = Some(18);
+        invalid_age.max_age_years = Some(6);
+        assert!(invalid_age.normalize().is_err());
+
+        let mut invalid_slug = sample_request();
+        invalid_slug.slug = Some("Bad Slug!".to_string());
+        assert!(invalid_slug.normalize().is_err());
+
+        let mut negative_price = sample_request();
+        negative_price.price_minor = -1;
+        assert!(negative_price.normalize().is_err());
+    }
+
+    #[test]
+    fn validates_group_capacity() {
+        let valid = GroupUpsertRequest {
+            name: "Grupa A".to_string(),
+            schedule_label: None,
+            capacity: 8,
+            starts_on: None,
+            ends_on: None,
+            is_active: true,
+        };
+        assert!(valid.validate().is_ok());
+
+        let zero = GroupUpsertRequest { capacity: 0, ..valid };
+        assert!(zero.validate().is_err());
+    }
+}

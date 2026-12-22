@@ -1,12 +1,13 @@
 //! Hero section with primary marketplace search bar and quick category chips.
 
-use kurs_shared::marketplace::{ActivityListResponse, ActivitySummary, format_price_minor};
 use leptos::prelude::*;
+use leptos_router::hooks::use_navigate;
 
 use crate::auth::use_auth;
+use crate::data::api::encode_query;
 use crate::design_system::{
-    Badge, BadgeTone, Button, ButtonSize, ButtonVariant, Card, CardPadding, Container,
-    IconCalendar, IconGrid, IconMapPin, IconSearch, IconSparkles, IconX,
+    Badge, BadgeTone, Button, ButtonSize, ButtonVariant, Container, IconGrid, IconMapPin,
+    IconSearch, IconSparkles,
 };
 
 const QUICK_TAGS: [&str; 6] = [
@@ -18,104 +19,51 @@ const QUICK_TAGS: [&str; 6] = [
     "Dla dzieci",
 ];
 
-#[cfg(target_arch = "wasm32")]
-async fn fetch_activities(
-    q: String,
-    loc: String,
-    cat: String,
-) -> Result<ActivityListResponse, String> {
-    use gloo_net::http::Request;
-
-    let mut req = Request::get("/api/v1/activities");
+/// Builds the search-results URL shared by the hero form and quick category tags.
+fn search_href(q: &str, city: &str, category: &str) -> String {
     let mut params: Vec<(&str, String)> = Vec::new();
-    if !q.trim().is_empty() {
-        params.push(("q", q.trim().to_string()));
-    }
-    if !loc.trim().is_empty() {
-        params.push(("city", loc.trim().to_string()));
-    }
-    if !cat.trim().is_empty() {
-        params.push(("category", cat.trim().to_string()));
-    }
-    params.push(("per_page", "6".to_string()));
 
-    for (k, v) in params.iter() {
-        req = req.query([(*k, v.as_str())]);
+    let q = q.trim();
+    if !q.is_empty() {
+        params.push(("q", q.to_string()));
     }
 
-    let response = req
-        .send()
-        .await
-        .map_err(|_| "Brak połączenia z serwerem. Spróbuj ponownie.".to_string())?;
+    let city = city.trim();
+    if !city.is_empty() {
+        params.push(("city", city.to_string()));
+    }
 
-    if response.ok() {
-        response
-            .json::<ActivityListResponse>()
-            .await
-            .map_err(|_| "Nie udało się odczytać wyników wyszukiwania.".to_string())
+    if !category.is_empty() {
+        params.push(("category", category.to_string()));
+    }
+
+    if params.is_empty() {
+        "/szukaj".to_string()
     } else {
-        match response.json::<kurs_shared::ApiErrorBody>().await {
-            Ok(err) => Err(err.message),
-            Err(_) => Err("Nie udało się pobrać wyników wyszukiwania.".to_string()),
-        }
-    }
-}
-
-fn format_location(item: &ActivitySummary) -> String {
-    match (item.city.as_deref(), item.district.as_deref()) {
-        (Some(city), Some(district)) => format!("{city} · {district}"),
-        (Some(city), None) => city.to_string(),
-        _ => item.delivery_mode.label_pl().to_string(),
+        format!("/szukaj?{}", encode_query(&params))
     }
 }
 
 #[component]
 pub fn HeroSection() -> impl IntoView {
     let auth = use_auth();
+    let navigate = StoredValue::new(use_navigate());
     let (query, set_query) = signal(String::new());
     let (location, set_location) = signal(String::new());
     let (category, set_category) = signal(String::new());
-    let (searching, set_searching) = signal(false);
-    let (search_error, set_search_error) = signal(Option::<String>::None);
-    let (search_results, set_search_results) = signal(Option::<ActivityListResponse>::None);
 
-    let run_search = move |q: String, loc: String, cat: String| {
-        set_search_error.set(None);
-        #[cfg(target_arch = "wasm32")]
-        {
-            set_searching.set(true);
-            leptos::task::spawn_local(async move {
-                match fetch_activities(q, loc, cat).await {
-                    Ok(res) => set_search_results.set(Some(res)),
-                    Err(msg) => {
-                        set_search_results.set(None);
-                        set_search_error.set(Some(msg));
-                    }
-                }
-                set_searching.set(false);
-            });
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            let _ = (q, loc, cat, set_searching, set_search_results);
-        }
+    let go_to_results = move |q: String, city: String, cat: String| {
+        let href = search_href(&q, &city, &cat);
+        navigate.with_value(|navigate| navigate(&href, Default::default()));
     };
 
     let on_submit = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
-        run_search(
+        go_to_results(
             query.get_untracked(),
             location.get_untracked(),
             category.get_untracked(),
         );
-    };
-
-    let clear_search = move |_| {
-        set_query.set(String::new());
-        set_location.set(String::new());
-        set_category.set(String::new());
-        set_search_error.set(None);
-        set_search_results.set(None);
     };
 
     view! {
@@ -221,7 +169,7 @@ pub fn HeroSection() -> impl IntoView {
                                 size=ButtonSize::Lg
                                 full_width=true
                             >
-                                {move || if searching.get() { "Szukanie..." } else { "Szukaj" }}
+                                "Szukaj"
                             </Button>
                         </div>
                     </div>
@@ -234,7 +182,7 @@ pub fn HeroSection() -> impl IntoView {
                             type="button"
                             on:click=move |_| {
                                 set_query.set(tag.to_string());
-                                run_search(
+                                go_to_results(
                                     tag.to_string(),
                                     location.get_untracked(),
                                     category.get_untracked(),
@@ -246,96 +194,6 @@ pub fn HeroSection() -> impl IntoView {
                         </button>
                     }).collect_view()}
                 </div>
-
-                <Show when=move || search_error.get().is_some()>
-                    <div
-                        role="alert"
-                        class="mx-auto mt-5 max-w-3xl rounded-[var(--radius-control)] border border-danger-600/20 bg-danger-50 px-4 py-2.5 text-center text-xs font-medium text-danger-600"
-                    >
-                        {move || search_error.get().unwrap_or_default()}
-                    </div>
-                </Show>
-
-                <Show when=move || search_results.get().is_some()>
-                    {move || {
-                        let Some(res) = search_results.get() else {
-                            return ().into_any();
-                        };
-                        let total = res.total;
-                        let items = res.items;
-                        view! {
-                            <div class="mx-auto mt-8 max-w-4xl rounded-[var(--radius-panel)] border border-line bg-canvas p-5 text-left shadow-card sm:p-6">
-                                <div class="flex items-center justify-between gap-3 border-b border-line pb-3.5">
-                                    <p class="text-sm font-semibold text-ink">
-                                        {if total == 0 {
-                                            "Brak wyników dla podanych kryteriów".to_string()
-                                        } else {
-                                            format!("Znaleziono zajęć: {total}")
-                                        }}
-                                    </p>
-                                    <button
-                                        type="button"
-                                        on:click=clear_search
-                                        class="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-subtle hover:text-ink cursor-pointer focus-ring"
-                                    >
-                                        <IconX class="h-3.5 w-3.5"/>
-                                        "Wyczyść"
-                                    </button>
-                                </div>
-
-                                {if items.is_empty() {
-                                    view! {
-                                        <p class="py-6 text-center text-sm text-ink-secondary">
-                                            "Spróbuj zmienić frazę, miasto lub kategorię, aby zobaczyć więcej zajęć."
-                                        </p>
-                                    }.into_any()
-                                } else {
-                                    view! {
-                                        <div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                                            {items.into_iter().map(|item| {
-                                                let loc = format_location(&item);
-                                                let schedule = item.next_schedule_label.clone().unwrap_or_else(|| "Elastyczny grafik".to_string());
-                                                let price = format_price_minor(item.price_minor, &item.currency);
-                                                let suffix = item.price_unit.suffix_pl();
-                                                let cat_name = item.category_name.clone();
-                                                let org_name = item.organizer_name.clone();
-                                                let title = item.title.clone();
-                                                view! {
-                                                    <Card padding=CardPadding::Md interactive=true class="flex flex-col bg-surface">
-                                                        <div class="flex items-center justify-between gap-2">
-                                                            <Badge tone=BadgeTone::Brand>{cat_name}</Badge>
-                                                            <span class="text-xs font-medium text-ink-muted truncate">{item.delivery_mode.label_pl()}</span>
-                                                        </div>
-                                                        <h3 class="mt-3 font-display text-sm font-semibold leading-snug text-ink">
-                                                            {title}
-                                                        </h3>
-                                                        <p class="mt-1 text-xs font-medium text-brand-600 truncate">
-                                                            {org_name}
-                                                        </p>
-                                                        <div class="mt-3 space-y-1 text-xs text-ink-secondary">
-                                                            <p class="inline-flex items-center gap-1.5">
-                                                                <IconMapPin class="h-3.5 w-3.5 shrink-0 text-ink-muted"/>
-                                                                <span class="truncate">{loc}</span>
-                                                            </p>
-                                                            <p class="inline-flex items-center gap-1.5">
-                                                                <IconCalendar class="h-3.5 w-3.5 shrink-0 text-ink-muted"/>
-                                                                <span class="truncate">{schedule}</span>
-                                                            </p>
-                                                        </div>
-                                                        <div class="mt-auto border-t border-line pt-3 flex items-baseline justify-between gap-2">
-                                                            <span class="font-display text-base font-bold text-ink tabular-nums">{price}</span>
-                                                            <span class="text-[11px] text-ink-muted">{suffix}</span>
-                                                        </div>
-                                                    </Card>
-                                                }
-                                            }).collect_view()}
-                                        </div>
-                                    }.into_any()
-                                }}
-                            </div>
-                        }.into_any()
-                    }}
-                </Show>
 
                 <dl class="mx-auto mt-14 grid max-w-3xl grid-cols-2 gap-6 border-t border-line pt-8 text-center sm:grid-cols-3">
                     <div>

@@ -17,6 +17,7 @@ console_error_panic_hook = { workspace = true, optional = true }
 wasm-bindgen = { workspace = true, optional = true }
 wasm-bindgen-futures = { workspace = true, optional = true }
 gloo-net = { workspace = true, optional = true }
+js-sys = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 
@@ -28,5 +29,6 @@ hydrate = [
     "dep:wasm-bindgen",
     "dep:wasm-bindgen-futures",
     "dep:gloo-net",
+    "dep:js-sys",
 ]
 ssr = ["leptos/ssr", "leptos_meta/ssr", "leptos_router/ssr"]

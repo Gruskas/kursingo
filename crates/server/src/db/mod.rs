@@ -1,5 +1,7 @@
 //! PostgreSQL connection pool, migration runner, and health probe helpers.
 
+#[cfg(feature = "embedded-db")]
+pub mod embedded;
 pub mod models;
 pub mod seed;
 

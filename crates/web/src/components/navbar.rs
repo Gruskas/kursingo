@@ -36,15 +36,15 @@ pub fn Navbar() -> impl IntoView {
                 <a href="/" class="flex items-center gap-2.5 focus-ring rounded-lg">
                     <BrandMark class="h-8 w-8 shrink-0"/>
                     <span class="font-display text-lg font-bold tracking-[-0.02em] text-ink">
-                        "kurs"
+                        "Kursingo"
                     </span>
                 </a>
 
                 <nav aria-label="Nawigacja główna" class="hidden md:flex items-center gap-7 text-sm font-medium text-ink-secondary">
-                    <a href="#kategorie" class="transition-colors hover:text-ink">"Kategorie"</a>
-                    <a href="#wyroznione" class="transition-colors hover:text-ink">"Zajęcia"</a>
-                    <a href="#jak-to-dziala" class="transition-colors hover:text-ink">"Jak to działa"</a>
-                    <a href="#dla-organizatorow" class="transition-colors hover:text-ink">"Dla organizatorów"</a>
+                    <a href="/#kategorie" class="transition-colors hover:text-ink">"Kategorie"</a>
+                    <a href="/szukaj" class="transition-colors hover:text-ink">"Zajęcia"</a>
+                    <a href="/#jak-to-dziala" class="transition-colors hover:text-ink">"Jak to działa"</a>
+                    <a href="/#dla-organizatorow" class="transition-colors hover:text-ink">"Dla organizatorów"</a>
                 </nav>
 
                 <div class="hidden md:flex items-center gap-2.5">
@@ -59,9 +59,12 @@ pub fn Navbar() -> impl IntoView {
                             </LinkButton>
                         }
                     >
-                        <span class="text-sm font-medium text-ink">
+                        <a
+                            href="/konto"
+                            class="rounded-lg px-2 py-1 text-sm font-medium text-ink transition-colors hover:bg-surface-subtle hover:text-brand-600 focus-ring"
+                        >
                             {move || auth.user.get().map(|u| u.display_name).unwrap_or_default()}
-                        </span>
+                        </a>
                         <button
                             type="button"
                             on:click=on_logout
@@ -89,28 +92,28 @@ pub fn Navbar() -> impl IntoView {
                 <div class="border-t border-line bg-surface md:hidden">
                     <Container class="flex flex-col gap-1 py-4">
                         <a
-                            href="#kategorie"
+                            href="/#kategorie"
                             on:click=move |_| set_menu_open.set(false)
                             class="rounded-[var(--radius-control)] px-3 py-2.5 text-sm font-medium text-ink-secondary hover:bg-surface-subtle hover:text-ink"
                         >
                             "Kategorie"
                         </a>
                         <a
-                            href="#wyroznione"
+                            href="/szukaj"
                             on:click=move |_| set_menu_open.set(false)
                             class="rounded-[var(--radius-control)] px-3 py-2.5 text-sm font-medium text-ink-secondary hover:bg-surface-subtle hover:text-ink"
                         >
                             "Zajęcia"
                         </a>
                         <a
-                            href="#jak-to-dziala"
+                            href="/#jak-to-dziala"
                             on:click=move |_| set_menu_open.set(false)
                             class="rounded-[var(--radius-control)] px-3 py-2.5 text-sm font-medium text-ink-secondary hover:bg-surface-subtle hover:text-ink"
                         >
                             "Jak to działa"
                         </a>
                         <a
-                            href="#dla-organizatorow"
+                            href="/#dla-organizatorow"
                             on:click=move |_| set_menu_open.set(false)
                             class="rounded-[var(--radius-control)] px-3 py-2.5 text-sm font-medium text-ink-secondary hover:bg-surface-subtle hover:text-ink"
                         >
@@ -128,9 +131,13 @@ pub fn Navbar() -> impl IntoView {
                                     </LinkButton>
                                 }
                             >
-                                <span class="flex items-center px-2 text-sm font-medium text-ink truncate">
+                                <a
+                                    href="/konto"
+                                    on:click=move |_| set_menu_open.set(false)
+                                    class="flex items-center rounded-[var(--radius-control)] px-2 text-sm font-medium text-ink truncate hover:bg-surface-subtle hover:text-brand-600"
+                                >
                                     {move || auth.user.get().map(|u| u.display_name).unwrap_or_default()}
-                                </span>
+                                </a>
                                 <button
                                     type="button"
                                     on:click=on_logout

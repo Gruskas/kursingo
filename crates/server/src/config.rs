@@ -33,6 +33,9 @@ impl AppEnv {
     }
 }
 
+/// Default TCP port for the optional project-local embedded PostgreSQL in dev.
+pub const DEFAULT_EMBEDDED_PG_PORT: u16 = 5439;
+
 #[derive(Debug, Clone)]
 pub struct AppConfig {
     pub env: AppEnv,
@@ -42,6 +45,9 @@ pub struct AppConfig {
     pub db_max_connections: u32,
     pub db_auto_migrate: bool,
     pub db_seed_demo: bool,
+    pub db_seed_demo_explicit: bool,
+    pub allow_in_memory_db: bool,
+    pub embedded_pg_port: u16,
 }
 
 #[derive(Debug, Error)]
@@ -101,7 +107,12 @@ impl AppConfig {
         };
 
         let db_auto_migrate = parse_bool_env("DB_AUTO_MIGRATE", false)?;
+        let db_seed_demo_explicit = env::var("DB_SEED_DEMO")
+            .ok()
+            .is_some_and(|v| !v.trim().is_empty());
         let db_seed_demo = parse_bool_env("DB_SEED_DEMO", false)?;
+        let allow_in_memory_db = parse_bool_env("ALLOW_IN_MEMORY_DB", false)?;
+        let embedded_pg_port = parse_port_env("EMBEDDED_PG_PORT", DEFAULT_EMBEDDED_PG_PORT)?;
 
         Ok(Self {
             env,
@@ -111,7 +122,29 @@ impl AppConfig {
             db_max_connections,
             db_auto_migrate,
             db_seed_demo,
+            db_seed_demo_explicit,
+            allow_in_memory_db,
+            embedded_pg_port,
         })
+    }
+}
+
+fn parse_port_env(var: &'static str, default: u16) -> Result<u16, ConfigError> {
+    match env::var(var) {
+        Ok(raw) if !raw.trim().is_empty() => {
+            let parsed: u16 = raw
+                .trim()
+                .parse()
+                .map_err(|_| ConfigError::InvalidValue {
+                    var,
+                    value: raw.clone(),
+                })?;
+            if parsed == 0 {
+                return Err(ConfigError::InvalidValue { var, value: raw });
+            }
+            Ok(parsed)
+        }
+        _ => Ok(default),
     }
 }
 

@@ -11,7 +11,7 @@ fn icon_class(extra: String) -> String {
     }
 }
 
-/// Primary Kurs purple monogram mark.
+/// Primary Kursingo purple monogram mark.
 #[component]
 pub fn BrandMark(#[prop(optional, into)] class: String) -> impl IntoView {
     let classes = if class.is_empty() {

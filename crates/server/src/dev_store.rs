@@ -505,6 +505,8 @@ fn build_seed_catalog(now: DateTime<Utc>) -> Vec<DevCatalogRecord> {
                         starts_at: starts_at.to_rfc3339(),
                         ends_at: ends_at.to_rfc3339(),
                         capacity: act.capacity,
+                        booked_count: 0,
+                        seats_left: act.capacity,
                         status: "scheduled".to_string(),
                     }
                 })
