@@ -14,19 +14,9 @@ import { IconChevronDown, IconMapPin, IconSearch } from '@/components/design-sys
 import { Container } from '@/components/design-system/Layout';
 import { encodeQuery, errorMessage, getJson } from '@/lib/api';
 import { resultsCountLabel } from '@/lib/format';
-import type { ActivityListResponse } from '@/lib/types';
+import type { ActivityListResponse, CategorySummary } from '@/lib/types';
 
 const PER_PAGE = 12;
-
-const CATEGORIES = [
-  ['sport', 'Sport i ruch'],
-  ['languages', 'Języki obce'],
-  ['music', 'Muzyka'],
-  ['dance', 'Taniec'],
-  ['art', 'Sztuka i rękodzieło'],
-  ['coding', 'Technologia i nauka'],
-  ['cooking', 'Warsztaty kulinarne'],
-] as const;
 
 const SORT_OPTIONS = [
   ['featured', 'Polecane'],
@@ -103,10 +93,21 @@ function SearchContent() {
   const [ageInput, setAgeInput] = useState(filters.age === null ? '' : String(filters.age));
   const [sort, setSort] = useState(filters.sort);
 
+  const [categories, setCategories] = useState<CategorySummary[]>([]);
   const [items, setItems] = useState<ActivityListResponse | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [reload, setReload] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    getJson<CategorySummary[]>('/api/v1/categories', { signal: controller.signal })
+      .then((cats) => setCategories(cats))
+      .catch(() => {
+        // non-blocking; search results still load
+      });
+    return () => controller.abort();
+  }, []);
 
   useEffect(() => {
     const next = readFilters(new URLSearchParams(urlKey));
@@ -257,9 +258,9 @@ function SearchContent() {
                     className="h-11 w-full cursor-pointer appearance-none rounded-[var(--radius-control)] border border-line-strong bg-surface px-3.5 pr-9 text-sm text-ink shadow-xs focus:border-brand-500 focus-ring"
                   >
                     <option value="">Wszystkie kategorie</option>
-                    {CATEGORIES.map(([slug, label]) => (
-                      <option key={slug} value={slug}>
-                        {label}
+                    {categories.map((cat) => (
+                      <option key={cat.slug} value={cat.slug}>
+                        {cat.name}
                       </option>
                     ))}
                   </select>

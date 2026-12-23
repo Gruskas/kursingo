@@ -1,0 +1,2123 @@
+{
+  "organizers": [
+    {
+      "email": "kort@kursingo.test",
+      "display_name": "Akademia Ruchu Kort",
+      "city": "Warszawa",
+      "website_url": "https://akademiakort.example.pl",
+      "bio": "Kameralne zajęcia tenisa, sportów rakietowych i treningu motorycznego dla dzieci, młodzieży i dorosłych w Warszawie.",
+      "activities": [
+        {
+          "slug": "tenis-ziemny-dla-poczatkujacych-warszawa",
+          "title": "Tenis ziemny dla początkujących",
+          "summary": "Nauka techniki uderzeń, pracy nóg i zasad gry w kameralnej grupie do 4 osób.",
+          "description": "Zajęcia dla dorosłych rozpoczynających przygodę z tenisem. Zapewniamy rakiety testowe, piłki oraz stałą opiekę licencjonowanego trenera PZT. Każde spotkanie łączy rozgrzewkę, technikę uderzeń i gry zadaniowe.",
+          "category_slug": "sport",
+          "delivery_mode": "in_person",
+          "price_minor": 9500,
+          "price_unit": "session",
+          "min_age_years": 18,
+          "max_age_years": null,
+          "city": "Warszawa",
+          "address_line": "ul. Piaseczyńska 71",
+          "cover_image_url": "/images/activity-tennis.jpg",
+          "featured": true,
+          "groups": [
+            { "name": "Grupa wieczorna — podstawy", "schedule_label": "Wt, Czw · 18:30", "capacity": 4, "start_offset_days": 2, "hour_utc": 17, "duration_min": 60, "sessions_count": 3 },
+            { "name": "Sobotni poranek — start", "schedule_label": "Sob · 09:30", "capacity": 4, "start_offset_days": 4, "hour_utc": 8, "duration_min": 60, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "szkola-tenisa-mlodziez-warszawa",
+          "title": "Szkoła tenisa dla dzieci i młodzieży",
+          "summary": "Regularne treningi ogólnorozwojowe i tenisowe w małych grupach wiekowych.",
+          "description": "Program oparty na metodyce Tenis10 i szkoleniu młodzieżowym. Budujemy koordynację, refleks, poprawną technikę uderzeń i zdrową rywalizację w przyjaznej atmosferze na korcie.",
+          "category_slug": "sport",
+          "delivery_mode": "in_person",
+          "price_minor": 29000,
+          "price_unit": "month",
+          "min_age_years": 8,
+          "max_age_years": 15,
+          "city": "Warszawa",
+          "address_line": "ul. Piaseczyńska 71",
+          "cover_image_url": "/images/activity-tennis.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Młodzi zawodnicy 8–15 lat", "schedule_label": "Pon, Śr · 16:30", "capacity": 6, "start_offset_days": 3, "hour_utc": 15, "duration_min": 60, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "boks-rekreacyjny-technika-warszawa",
+          "title": "Boks rekreacyjny i trening kondycyjny",
+          "summary": "Bezpieczny trening bokserski na workach i tarczach — zero sparingów siłowych, maksimum kondycji.",
+          "description": "Dynamiczne zajęcia łączące pracę na nogach, naukę ciosów prostych i sierpowych oraz intensywny obwód wzmacniający. Rękawice na start udostępniamy na miejscu.",
+          "category_slug": "sport",
+          "delivery_mode": "in_person",
+          "price_minor": 7000,
+          "price_unit": "session",
+          "min_age_years": 16,
+          "max_age_years": null,
+          "city": "Warszawa",
+          "address_line": "ul. Puławska 114",
+          "cover_image_url": "/images/activity-boxing.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Grupa otwarta — boks fit", "schedule_label": "Pon, Śr · 19:00", "capacity": 12, "start_offset_days": 2, "hour_utc": 18, "duration_min": 60, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "pilka-nozna-akademia-junior-warszawa",
+          "title": "Akademia piłki nożnej dla dzieci",
+          "summary": "Treningi techniki prowadzenia piłki, podań i gier zespołowych na krytym boisku.",
+          "description": "Zajęcia rozwijające sprawność ogólną, współpracę w zespole i radość z gry. Każde dziecko ma własną piłkę, a trenerzy dbają o równe zaangażowanie wszystkich uczestników.",
+          "category_slug": "sport",
+          "delivery_mode": "in_person",
+          "price_minor": 24000,
+          "price_unit": "month",
+          "min_age_years": 6,
+          "max_age_years": 11,
+          "city": "Warszawa",
+          "address_line": "ul. Konwiktorska 6",
+          "cover_image_url": "/images/activity-soccer.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Młode Orły 6–11 lat", "schedule_label": "Wt, Czw · 17:00", "capacity": 14, "start_offset_days": 2, "hour_utc": 16, "duration_min": 60, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "trening-funkcjonalny-dla-biegaczy-warszawa",
+          "title": "Trening funkcjonalny i wzmacnianie dla biegaczy",
+          "summary": "Stabilizacja core, mobilność bioder i prewencja kontuzji pod okiem fizjoterapeuty sportowego.",
+          "description": "Godzinny trening motoryczny przygotowujący ciało do bezkontuzyjnego biegania na każdym dystansie. Pracujemy z taśmami mini-band, kettlebellami i ciężarem własnego ciała.",
+          "category_slug": "sport",
+          "delivery_mode": "in_person",
+          "price_minor": 6500,
+          "price_unit": "session",
+          "min_age_years": 18,
+          "max_age_years": null,
+          "city": "Warszawa",
+          "address_line": "ul. Żelazna 59",
+          "cover_image_url": "/images/activity-fitness.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Biegacze — środa wieczór", "schedule_label": "Śr · 18:30", "capacity": 10, "start_offset_days": 3, "hour_utc": 17, "duration_min": 60, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "judo-podstawy-dzieci-warszawa",
+          "title": "Judo i bezpieczne padanie dla dzieci",
+          "summary": "Nauka dyscypliny, równowagi i bezpiecznych upadków na profesjonalnej macie tatami.",
+          "description": "Zajęcia prowadzone przez medalistę mistrzostw Polski. Dzieci uczą się podstaw judo poprzez gry ruchowe, ćwiczenia gibkościowe i współpracę w parach z poszanowaniem zasad fair play.",
+          "category_slug": "sport",
+          "delivery_mode": "in_person",
+          "price_minor": 22000,
+          "price_unit": "month",
+          "min_age_years": 6,
+          "max_age_years": 12,
+          "city": "Warszawa",
+          "address_line": "ul. Racławicka 132",
+          "cover_image_url": "/images/activity-martial-arts.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Białe pasy 6–12 lat", "schedule_label": "Pon, Czw · 16:30", "capacity": 12, "start_offset_days": 2, "hour_utc": 15, "duration_min": 60, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "nauka-plywania-dorosli-warszawa",
+          "title": "Doskonalenie pływania kraulem dla dorosłych",
+          "summary": "Praca nad oddechem, ułożeniem ciała i ekonomią ruchu na 25-metrowym basenie.",
+          "description": "Kameralne zajęcia w grupach do 5 osób z analizą techniki i indywidualnymi wskazówkami instruktora. Idealne dla osób chcących swobodnie przepłynąć basen bez zadyszki.",
+          "category_slug": "sport",
+          "delivery_mode": "in_person",
+          "price_minor": 8500,
+          "price_unit": "session",
+          "min_age_years": 18,
+          "max_age_years": null,
+          "city": "Warszawa",
+          "address_line": "ul. Inflancka 8",
+          "cover_image_url": "/images/activity-swimming.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Kraul od podstaw", "schedule_label": "Wt · 20:00", "capacity": 5, "start_offset_days": 3, "hour_utc": 19, "duration_min": 50, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "pilates-zdrowy-kregoslup-online",
+          "title": "Pilates i zdrowy kręgosłup (na żywo online)",
+          "summary": "Poranna sesja wzmacniania mięśni głębokich i rozluźniania napięć po pracy przy biurku.",
+          "description": "Trening prowadzony na żywo z korektą postawy przez kamerę. Wystarczy mata i 45 minut przed rozpoczęciem dnia, aby odciążyć odcinek lędźwiowy i barki.",
+          "category_slug": "sport",
+          "delivery_mode": "online",
+          "price_minor": 14000,
+          "price_unit": "month",
+          "min_age_years": 16,
+          "max_age_years": null,
+          "city": null,
+          "address_line": null,
+          "cover_image_url": "/images/activity-yoga.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Poranny pilates online", "schedule_label": "Wt, Pt · 07:30", "capacity": 16, "start_offset_days": 2, "hour_utc": 6, "duration_min": 45, "sessions_count": 3 }
+          ]
+        }
+      ]
+    },
+    {
+      "email": "fala@kursingo.test",
+      "display_name": "Klub Sportowy Fala & Balans",
+      "city": "Kraków",
+      "website_url": "https://falabalans.example.pl",
+      "bio": "Nowoczesny klub sportowy i studio jogi w Krakowie i miastach południowej Polski — pływanie, joga, sztuki walki i sporty drużynowe.",
+      "activities": [
+        {
+          "slug": "joga-vinyasa-flow-krakow",
+          "title": "Joga Vinyasa Flow — poziom podstawowy",
+          "summary": "Płynna praktyka łącząca ruch z oddechem w jasnej sali z naturalnym drewnem.",
+          "description": "Zajęcia idealne na wyciszenie po intensywnym dniu. Wzmacniamy ciało, poprawiamy elastyczność i uczymy się świadomego oddechu. Maty i klocki czekają na miejscu.",
+          "category_slug": "sport",
+          "delivery_mode": "in_person",
+          "price_minor": 6000,
+          "price_unit": "session",
+          "min_age_years": 16,
+          "max_age_years": null,
+          "city": "Kraków",
+          "address_line": "ul. Starowiślna 48",
+          "cover_image_url": "/images/activity-yoga.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Wieczorna Vinyasa", "schedule_label": "Pon, Śr · 18:30", "capacity": 14, "start_offset_days": 2, "hour_utc": 17, "duration_min": 60, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "oswajanie-z-woda-plywanie-dzieci-krakow",
+          "title": "Nauka pływania dla dzieci 5–9 lat",
+          "summary": "Bezpieczne oswajanie z wodą i podstawy stylu grzbietowego w małej grupie.",
+          "description": "Zajęcia na płytkim basenie rekreacyjnym z ciepłą wodą. Instruktorzy pracują z dziećmi w wodzie, wykorzystując kolorowe pomoce wypornościowe i zabawy edukacyjne.",
+          "category_slug": "sport",
+          "delivery_mode": "in_person",
+          "price_minor": 26000,
+          "price_unit": "month",
+          "min_age_years": 5,
+          "max_age_years": 9,
+          "city": "Kraków",
+          "address_line": "ul. Eisenberga 4",
+          "cover_image_url": "/images/activity-swimming.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Delfinki 5–9 lat", "schedule_label": "Sob · 10:00", "capacity": 6, "start_offset_days": 4, "hour_utc": 9, "duration_min": 45, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "karate-tradycyjne-mlodziez-krakow",
+          "title": "Karate tradycyjne dla dzieci i młodzieży",
+          "summary": "Trening koordynacji, koncentracji i samoobrony w oparciu o etykietę dojo.",
+          "description": "Regularne zajęcia przygotowujące do egzaminów na stopnie uczniowskie kyu. Uczymy szacunku, systematyczności oraz poprawnej techniki kata i kihon.",
+          "category_slug": "sport",
+          "delivery_mode": "in_person",
+          "price_minor": 21000,
+          "price_unit": "month",
+          "min_age_years": 7,
+          "max_age_years": 15,
+          "city": "Kraków",
+          "address_line": "ul. Kalwaryjska 65",
+          "cover_image_url": "/images/activity-martial-arts.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Grupa początkująca 7–15 lat", "schedule_label": "Wt, Czw · 17:30", "capacity": 14, "start_offset_days": 3, "hour_utc": 16, "duration_min": 60, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "kickboxing-poranny-rozruch-wroclaw",
+          "title": "Kickboxing — poranny trening kondycyjny",
+          "summary": "Energetyczny start dnia z technikami bokserskimi i kopnięciami na tarczach.",
+          "description": "Intensywne 60 minut budujące wytrzymałość, refleks i siłę. Zajęcia dostosowane do poziomu każdego uczestnika — nie wymagamy wcześniejszego doświadczenia.",
+          "category_slug": "sport",
+          "delivery_mode": "in_person",
+          "price_minor": 6500,
+          "price_unit": "session",
+          "min_age_years": 18,
+          "max_age_years": null,
+          "city": "Wrocław",
+          "address_line": "ul. Grabiszyńska 163",
+          "cover_image_url": "/images/activity-boxing.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Poranny kickboxing", "schedule_label": "Wt, Czw · 07:30", "capacity": 12, "start_offset_days": 2, "hour_utc": 6, "duration_min": 60, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "tenis-weekendowy-sparing-krakow",
+          "title": "Tenis ziemny — grupa średniozaawansowana",
+          "summary": "Doskonalenie serwisu, gry przy siatce i taktyki meczowej w grupie 4-osobowej.",
+          "description": "Zajęcia dla osób potrafiących utrzymać regularną wymianę z głębi kortu. Każda sesja kończy się punktowanymi grami sytuacyjnymi pod okiem trenera.",
+          "category_slug": "sport",
+          "delivery_mode": "in_person",
+          "price_minor": 10500,
+          "price_unit": "session",
+          "min_age_years": 16,
+          "max_age_years": null,
+          "city": "Kraków",
+          "address_line": "al. 3 Maja 15",
+          "cover_image_url": "/images/activity-tennis.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Niedzielny kort", "schedule_label": "Niedz · 11:00", "capacity": 4, "start_offset_days": 5, "hour_utc": 10, "duration_min": 75, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "trening-obwodowy-cross-poznan",
+          "title": "Trening obwodowy i siła funkcjonalna",
+          "summary": "Wszechstronny trening całego ciała w małej grupie z indywidualnym doborem obciążeń.",
+          "description": "Rozwijamy siłę, wytrzymałość i poprawną technikę przysiadów, martwego ciągu oraz ćwiczeń z kettlebells. Idealne dla osób chcących trenować bezpiecznie i skutecznie.",
+          "category_slug": "sport",
+          "delivery_mode": "in_person",
+          "price_minor": 19500,
+          "price_unit": "month",
+          "min_age_years": 18,
+          "max_age_years": null,
+          "city": "Poznań",
+          "address_line": "ul. Głogowska 82",
+          "cover_image_url": "/images/activity-fitness.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Siła i kondycja 18+", "schedule_label": "Pon, Śr, Pt · 18:00", "capacity": 10, "start_offset_days": 2, "hour_utc": 17, "duration_min": 60, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "pilka-nozna-dla-dziewczynek-gdansk",
+          "title": "Piłka nożna dla dziewczynek 8–13 lat",
+          "summary": "Treningi techniki, zwinności i gry zespołowej w wspierającej kobiecej kadrze trenerskiej.",
+          "description": "Stwarzamy bezpieczną przestrzeń do rozwijania pasji piłkarskiej. Ćwiczymy drybling, strzały i współpracę na boisku ze sztuczną murawą.",
+          "category_slug": "sport",
+          "delivery_mode": "in_person",
+          "price_minor": 18000,
+          "price_unit": "month",
+          "min_age_years": 8,
+          "max_age_years": 13,
+          "city": "Gdańsk",
+          "address_line": "ul. Grunwaldzka 244",
+          "cover_image_url": "/images/activity-soccer.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Drużyna dziewcząt 8–13", "schedule_label": "Wt, Pt · 17:00", "capacity": 14, "start_offset_days": 3, "hour_utc": 16, "duration_min": 60, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "joga-regeneracyjna-yin-katowice",
+          "title": "Joga regeneracyjna Yin i relaksacja",
+          "summary": "Głębokie rozciąganie powięziowe i spokojny oddech na zakończenie tygodnia.",
+          "description": "Spokojne, statyczne pozycje utrzymywane przez kilka minut z użyciem wałków i koców. Pomaga rozładować stres, poprawić jakość snu i zwiększyć zakres ruchu w stawach.",
+          "category_slug": "sport",
+          "delivery_mode": "in_person",
+          "price_minor": 5500,
+          "price_unit": "session",
+          "min_age_years": 16,
+          "max_age_years": null,
+          "city": "Katowice",
+          "address_line": "ul. Mariacka 19",
+          "cover_image_url": "/images/activity-yoga.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Piątkowy relaks Yin", "schedule_label": "Pt · 19:00", "capacity": 12, "start_offset_days": 4, "hour_utc": 18, "duration_min": 75, "sessions_count": 3 }
+          ]
+        }
+      ]
+    },
+    {
+      "email": "most@kursingo.test",
+      "display_name": "Szkoła Most Językowy",
+      "city": "Warszawa",
+      "website_url": "https://mostjezykowy.example.pl",
+      "bio": "Praktyczne konwersacje i kursy egzaminacyjne online oraz stacjonarnie w małych grupach z native speakerami i metodykami.",
+      "activities": [
+        {
+          "slug": "konwersacje-jezyk-angielski-b2-c1",
+          "title": "Konwersacje z języka angielskiego (B2–C1)",
+          "summary": "Spotkania na żywo online w grupie do 6 osób skoncentrowane na płynności mówienia.",
+          "description": "Przełam barierę językową podczas tematycznych dyskusji biznesowych i codziennych. Przed każdymi zajęciami otrzymujesz krótkie materiały przygotowujące, a po spotkaniu spersonalizowane notatki ze słownictwem.",
+          "category_slug": "languages",
+          "delivery_mode": "online",
+          "price_minor": 7500,
+          "price_unit": "session",
+          "min_age_years": 18,
+          "max_age_years": null,
+          "city": null,
+          "address_line": null,
+          "cover_image_url": "/images/activity-english.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Konwersacje wieczorne B2–C1", "schedule_label": "Pon, Śr · 19:00", "capacity": 6, "start_offset_days": 2, "hour_utc": 18, "duration_min": 60, "sessions_count": 3 },
+            { "name": "Poranny Business English", "schedule_label": "Wt, Czw · 08:00", "capacity": 6, "start_offset_days": 3, "hour_utc": 7, "duration_min": 60, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "angielski-dla-dzieci-gry-i-zabawy-warszawa",
+          "title": "Angielski przez zabawę dla dzieci 6–9 lat",
+          "summary": "Naturalne osłuchiwanie z językiem poprzez piosenki, gry planszowe i krótkie scenki.",
+          "description": "Zero wkuwania słówek z tabeli — dzieci reagują na polecenia, opowiadają historyjki i śpiewają po angielsku w przyjaznej, 6-osobowej grupie z doświadczoną lektorką.",
+          "category_slug": "languages",
+          "delivery_mode": "in_person",
+          "price_minor": 26000,
+          "price_unit": "month",
+          "min_age_years": 6,
+          "max_age_years": 9,
+          "city": "Warszawa",
+          "address_line": "ul. Mokotowska 28",
+          "cover_image_url": "/images/activity-study.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Mali Odkrywcy 6–9 lat", "schedule_label": "Wt, Czw · 16:00", "capacity": 6, "start_offset_days": 2, "hour_utc": 15, "duration_min": 50, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "przygotowanie-do-matury-angielski-online",
+          "title": "Kurs maturalny z angielskiego (rozszerzenie)",
+          "summary": "Systematyczne przerabianie arkuszy, rozprawek i wypowiedzi ustnych w grupie do 6 osób.",
+          "description": "Intensywne przygotowanie z egzaminatorem OKE. Każde zajęcia obejmują ćwiczenia ze słuchu, transformacje leksykalno-gramatyczne oraz pisanie z dokładnym feedbackiem.",
+          "category_slug": "languages",
+          "delivery_mode": "online",
+          "price_minor": 32000,
+          "price_unit": "month",
+          "min_age_years": 16,
+          "max_age_years": 19,
+          "city": null,
+          "address_line": null,
+          "cover_image_url": "/images/activity-study.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Matura rozszerzona online", "schedule_label": "Śr · 17:30", "capacity": 6, "start_offset_days": 3, "hour_utc": 16, "duration_min": 90, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "business-english-prezentacje-online",
+          "title": "Business English — spotkania i prezentacje",
+          "summary": "Praktyczny angielski do pracy w międzynarodowym zespole: negocjacje, e-maile i call-e.",
+          "description": "Ćwiczymy realne scenariusze z pracy w IT, marketingu i finansach. Symulacje spotkań projektowych, feedback na żywo i baza gotowych zwrotów biznesowych.",
+          "category_slug": "languages",
+          "delivery_mode": "online",
+          "price_minor": 11000,
+          "price_unit": "week",
+          "min_age_years": 18,
+          "max_age_years": null,
+          "city": null,
+          "address_line": null,
+          "cover_image_url": "/images/activity-english.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Grupa IT & Biznes", "schedule_label": "Wt · 18:00", "capacity": 6, "start_offset_days": 2, "hour_utc": 17, "duration_min": 75, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "jezyk-francuski-od-zera-warszawa",
+          "title": "Język francuski od podstaw (A1)",
+          "summary": "Wymowa, podstawowe zwroty podróżnicze i kultura Francji w miłej atmosferze.",
+          "description": "Kurs dla osób zaczynających zupełnie od zera. Już na pierwszych zajęciach nauczysz się przedstawiać, zamawiać w paryskiej kawiarni i rozumieć podstawowe dialogi.",
+          "category_slug": "languages",
+          "delivery_mode": "hybrid",
+          "price_minor": 28000,
+          "price_unit": "month",
+          "min_age_years": 15,
+          "max_age_years": null,
+          "city": "Warszawa",
+          "address_line": "ul. Krucza 16",
+          "cover_image_url": "/images/activity-english.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Francuski A1 — start", "schedule_label": "Pon, Śr · 17:30", "capacity": 8, "start_offset_days": 2, "hour_utc": 16, "duration_min": 60, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "egzamin-osmoklasisty-angielski-warszawa",
+          "title": "Angielski do egzaminu ósmoklasisty",
+          "summary": "Pewny wynik na egzaminie dzięki regularnej pracy z arkuszami i zadaniami otwartymi.",
+          "description": "Powtórka wszystkich wymaganych struktur gramatycznych, pisanie krótkich form (e-mail, wpis na blogu) oraz strategie rozwiązywania zadań w stresie egzaminacyjnym.",
+          "category_slug": "languages",
+          "delivery_mode": "in_person",
+          "price_minor": 24000,
+          "price_unit": "month",
+          "min_age_years": 13,
+          "max_age_years": 15,
+          "city": "Warszawa",
+          "address_line": "ul. Mokotowska 28",
+          "cover_image_url": "/images/activity-study.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Ósmoklasiści — sobota", "schedule_label": "Sob · 10:30", "capacity": 6, "start_offset_days": 4, "hour_utc": 9, "duration_min": 75, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "jezyk-polski-dla-obcokrajowcow-online",
+          "title": "Język polski dla obcokrajowców (A1–A2)",
+          "summary": "Praktyczny polski do codziennego życia i pracy w Polsce, prowadzony w małych grupach.",
+          "description": "Zajęcia skupione na komunikacji w sklepie, urzędzie i biurze. Proste wyjaśnienia przypadków, dużo mówienia i autorskie karty pracy PDF po każdych zajęciach.",
+          "category_slug": "languages",
+          "delivery_mode": "online",
+          "price_minor": 8000,
+          "price_unit": "session",
+          "min_age_years": 18,
+          "max_age_years": null,
+          "city": null,
+          "address_line": null,
+          "cover_image_url": "/images/activity-study.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Polish for Beginners A1", "schedule_label": "Czw · 18:30", "capacity": 6, "start_offset_days": 4, "hour_utc": 17, "duration_min": 60, "sessions_count": 3 }
+          ]
+        }
+      ]
+    },
+    {
+      "email": "poliglota@kursingo.test",
+      "display_name": "Akademia Poliglota",
+      "city": "Wrocław",
+      "website_url": "https://akademiapoliglota.example.pl",
+      "bio": "Szkoła języków europejskich i azjatyckich we Wrocławiu i online — hiszpański, niemiecki, włoski, japoński i certyfikaty.",
+      "activities": [
+        {
+          "slug": "hiszpanski-konwersacje-od-podstaw-wroclaw",
+          "title": "Hiszpański w praktyce — poziom A1/A2",
+          "summary": "Żywe dialogi, muzyka latynoska i praktyczne zwroty z native speakerem z Madrytu.",
+          "description": "Naucz się swobodnie porozumiewać w podróży i w codziennych sytuacjach. Mała grupa do 6 osób gwarantuje, że każdy mówi przez ponad połowę zajęć.",
+          "category_slug": "languages",
+          "delivery_mode": "in_person",
+          "price_minor": 7000,
+          "price_unit": "session",
+          "min_age_years": 16,
+          "max_age_years": null,
+          "city": "Wrocław",
+          "address_line": "ul. Oławska 14",
+          "cover_image_url": "/images/activity-english.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Hola Wrocław — wtorki", "schedule_label": "Wt · 18:00", "capacity": 6, "start_offset_days": 2, "hour_utc": 17, "duration_min": 60, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "niemiecki-w-pracy-i-biznesie-online",
+          "title": "Język niemiecki zawodowy i konwersacje (B1–B2)",
+          "summary": "Płynna komunikacja z klientami z rynku DACH — spotkania, maile i słownictwo branżowe.",
+          "description": "Zajęcia nastawione na praktykę: prowadzenie rozmów telefonicznych, prezentacje i jasne formułowanie argumentów bez obawy przed gramatyką.",
+          "category_slug": "languages",
+          "delivery_mode": "online",
+          "price_minor": 8500,
+          "price_unit": "session",
+          "min_age_years": 18,
+          "max_age_years": null,
+          "city": null,
+          "address_line": null,
+          "cover_image_url": "/images/activity-study.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Niemiecki B1/B2 online", "schedule_label": "Pon, Czw · 19:00", "capacity": 6, "start_offset_days": 3, "hour_utc": 18, "duration_min": 60, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "wloski-na-wakacje-krakow",
+          "title": "Włoski w podróży — kurs semestralny",
+          "summary": "Lekkie i melodyjne zajęcia z języka włoskiego dla zakochanych w Italii.",
+          "description": "Nauczysz się zamawiać espresso i kolację, rezerwować nocleg, pytać o drogę oraz prowadzić swobodną pogawędkę z Włochami.",
+          "category_slug": "languages",
+          "delivery_mode": "in_person",
+          "price_minor": 69000,
+          "price_unit": "course",
+          "min_age_years": 16,
+          "max_age_years": null,
+          "city": "Kraków",
+          "address_line": "ul. Floriańska 22",
+          "cover_image_url": "/images/activity-english.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Ciao Italia — środy", "schedule_label": "Śr · 18:30", "capacity": 8, "start_offset_days": 3, "hour_utc": 17, "duration_min": 75, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "japonski-dla-mlodziezy-online",
+          "title": "Język japoński i kultura Japonii dla młodzieży",
+          "summary": "Hiragana, katakana, podstawowe dialogi i ciekawostki o codziennym życiu w Tokio.",
+          "description": "Zajęcia stworzone dla nastolatków zafascynowanych kulturą Japonii, mangą i technologią. Przystępne tempo nauki pisania i mówienia od pierwszych lekcji.",
+          "category_slug": "languages",
+          "delivery_mode": "online",
+          "price_minor": 24000,
+          "price_unit": "month",
+          "min_age_years": 12,
+          "max_age_years": 17,
+          "city": null,
+          "address_line": null,
+          "cover_image_url": "/images/activity-study.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Japoński start 12–17 lat", "schedule_label": "Pt · 17:00", "capacity": 8, "start_offset_days": 4, "hour_utc": 16, "duration_min": 60, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "hiszpanski-dla-dzieci-wroclaw",
+          "title": "Hiszpański przez teatr i ruch (7–11 lat)",
+          "summary": "Kolorowe zajęcia językowe dla dzieci z grami zespołowymi i piosenkami.",
+          "description": "Dzieci przyswajają hiszpański naturalnie podczas krótkich scenek, zagadek i zabaw plastycznych. Idealne uzupełnienie angielskiego ze szkoły.",
+          "category_slug": "languages",
+          "delivery_mode": "in_person",
+          "price_minor": 21000,
+          "price_unit": "month",
+          "min_age_years": 7,
+          "max_age_years": 11,
+          "city": "Wrocław",
+          "address_line": "ul. Oławska 14",
+          "cover_image_url": "/images/activity-study.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Amigos 7–11 lat", "schedule_label": "Czw · 16:30", "capacity": 8, "start_offset_days": 4, "hour_utc": 15, "duration_min": 50, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "angielski-ielts-cambridge-c1-online",
+          "title": "Przygotowanie do egzaminu Cambridge C1 / IELTS",
+          "summary": "Strategie egzaminacyjne, eseje akademickie i symulacje części ustnej z lektorem C2.",
+          "description": "Kompleksowy kurs roczny lub miesięczny pod studia zagraniczne i certyfikaty międzynarodowe. Każde zadanie pisemne jest omawiane według oficjalnych kryteriów.",
+          "category_slug": "languages",
+          "delivery_mode": "online",
+          "price_minor": 36000,
+          "price_unit": "month",
+          "min_age_years": 16,
+          "max_age_years": null,
+          "city": null,
+          "address_line": null,
+          "cover_image_url": "/images/activity-english.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "C1 Advanced / IELTS", "schedule_label": "Sob · 10:00", "capacity": 5, "start_offset_days": 5, "hour_utc": 9, "duration_min": 90, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "norweski-podstawy-gdansk",
+          "title": "Język norweski od podstaw (Bokmål A1)",
+          "summary": "Skandynawska kultura, fonetyka i codzienna komunikacja z filologiem skandynawistyki.",
+          "description": "Praktyczny kurs dla osób planujących wyjazd, pracę zdalną ze Skandynawią lub naukę języka hobbystycznie. Kameralna grupa 6-osobowa.",
+          "category_slug": "languages",
+          "delivery_mode": "hybrid",
+          "price_minor": 29000,
+          "price_unit": "month",
+          "min_age_years": 16,
+          "max_age_years": null,
+          "city": "Gdańsk",
+          "address_line": "ul. Długa 54",
+          "cover_image_url": "/images/activity-study.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Norsk A1 — poniedziałki", "schedule_label": "Pon · 18:00", "capacity": 6, "start_offset_days": 3, "hour_utc": 17, "duration_min": 75, "sessions_count": 3 }
+          ]
+        }
+      ]
+    },
+    {
+      "email": "brzmienie@kursingo.test",
+      "display_name": "Studio Brzmienie",
+      "city": "Wrocław",
+      "website_url": "https://studiobrzmienie.example.pl",
+      "bio": "Indywidualne i grupowe lekcje pianina, gitary, wokalu oraz produkcji muzycznej z czynnymi muzykami sesyjnymi we Wrocławiu.",
+      "activities": [
+        {
+          "slug": "lekcje-gry-na-pianinie-indywidualne",
+          "title": "Lekcje gry na pianinie (indywidualne)",
+          "summary": "Indywidualny program nauki gry klasycznej i rozrywkowej dopasowany do wieku ucznia.",
+          "description": "Zajęcia 1:1 prowadzone na akustycznym pianinie w wyciszonym studiu we Wrocławiu. Program obejmuje czytanie nut, poczucie rytmu, improwizację oraz repertuar wybrany wspólnie z uczniem.",
+          "category_slug": "music",
+          "delivery_mode": "in_person",
+          "price_minor": 12000,
+          "price_unit": "session",
+          "min_age_years": 6,
+          "max_age_years": 15,
+          "city": "Wrocław",
+          "address_line": "ul. Powstańców Śląskich 118",
+          "cover_image_url": "/images/activity-piano.jpg",
+          "featured": true,
+          "groups": [
+            { "name": "Lekcje indywidualne 50 min", "schedule_label": "Pon–Pt · popołudnia", "capacity": 2, "start_offset_days": 2, "hour_utc": 15, "duration_min": 50, "sessions_count": 4 }
+          ]
+        },
+        {
+          "slug": "gitara-akustyczna-od-podstaw-wroclaw",
+          "title": "Gitara akustyczna od pierwszego akordu",
+          "summary": "Nauka akordów, bicia rytmicznego i grania ulubionych piosenek już w pierwszym miesiącu.",
+          "description": "Zajęcia dla młodzieży i dorosłych bez żadnego przygotowania muzycznego. Pożyczamy gitarę na pierwsze lekcje, zanim zdecydujesz się na zakup własnego instrumentu.",
+          "category_slug": "music",
+          "delivery_mode": "in_person",
+          "price_minor": 9500,
+          "price_unit": "session",
+          "min_age_years": 12,
+          "max_age_years": null,
+          "city": "Wrocław",
+          "address_line": "ul. Powstańców Śląskich 118",
+          "cover_image_url": "/images/activity-guitar.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Gitara start — mała grupa", "schedule_label": "Śr · 18:00", "capacity": 4, "start_offset_days": 3, "hour_utc": 17, "duration_min": 60, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "emisja-glosu-i-spiew-rozrywkowy-wroclaw",
+          "title": "Emisja głosu i śpiew rozrywkowy",
+          "summary": "Praca nad oddechem przeponowym, dykcją, pewnością siebie i pracą z mikrofonem.",
+          "description": "Indywidualne lub duetowe lekcje wokalne w profesjonalnym studiu z odsłuchem. Pomagamy poszerzyć skalę głosu bez wysiłku i przygotować utwory pop, soul lub musicalowe.",
+          "category_slug": "music",
+          "delivery_mode": "in_person",
+          "price_minor": 11500,
+          "price_unit": "session",
+          "min_age_years": 13,
+          "max_age_years": null,
+          "city": "Wrocław",
+          "address_line": "ul. Ruska 46",
+          "cover_image_url": "/images/activity-piano.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Wokal — pracownia pop/soul", "schedule_label": "Czw · 17:30", "capacity": 3, "start_offset_days": 4, "hour_utc": 16, "duration_min": 55, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "ukulele-dla-dzieci-wroclaw",
+          "title": "Ukulele dla dzieci 7–11 lat",
+          "summary": "Radosna nauka gry na lekkim i przyjaznym instrumencie w wesołej grupie rówieśników.",
+          "description": "Ukulele ma miękkie struny i mały gryf, dzięki czemu dzieci szybko grają pierwsze melodie i akompaniamenty. Świetny wstęp do świata muzyki.",
+          "category_slug": "music",
+          "delivery_mode": "in_person",
+          "price_minor": 21000,
+          "price_unit": "month",
+          "min_age_years": 7,
+          "max_age_years": 11,
+          "city": "Wrocław",
+          "address_line": "ul. Powstańców Śląskich 118",
+          "cover_image_url": "/images/activity-guitar.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Małe Ukulele 7–11 lat", "schedule_label": "Wt · 16:30", "capacity": 6, "start_offset_days": 2, "hour_utc": 15, "duration_min": 45, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "produkcja-muzyczna-ableton-online",
+          "title": "Produkcja muzyczna w Ableton Live (online)",
+          "summary": "Tworzenie bitów, aranżacja, synteza dźwięku i podstawy miksu na własnym komputerze.",
+          "description": "Praktyczny kurs od pustego projektu do gotowego numeru. Udostępniamy ekran, omawiamy projekty kursantów i przekazujemy paczki autorskich sampli.",
+          "category_slug": "music",
+          "delivery_mode": "online",
+          "price_minor": 34000,
+          "price_unit": "month",
+          "min_age_years": 14,
+          "max_age_years": null,
+          "city": null,
+          "address_line": null,
+          "cover_image_url": "/images/activity-piano.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Ableton Live — poziom 1", "schedule_label": "Pt · 18:30", "capacity": 8, "start_offset_days": 4, "hour_utc": 17, "duration_min": 90, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "gitara-elektryczna-rock-blues-wroclaw",
+          "title": "Gitara elektryczna — rock, blues i solówki",
+          "summary": "Riffy, skale pentatoniczne, artykulacja i brzmienie wzmacniacza w studiu prób.",
+          "description": "Naucz się grać z feelingiem i czystym rytmem. Pracujemy na wzmacniaczach lampowych i podkładach zespołowych, rozwijając technikę kostkowania i improwizacji.",
+          "category_slug": "music",
+          "delivery_mode": "in_person",
+          "price_minor": 10500,
+          "price_unit": "session",
+          "min_age_years": 13,
+          "max_age_years": null,
+          "city": "Wrocław",
+          "address_line": "ul. Ruska 46",
+          "cover_image_url": "/images/activity-guitar.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Rock & Blues — grupa popołudniowa", "schedule_label": "Pon · 18:00", "capacity": 4, "start_offset_days": 2, "hour_utc": 17, "duration_min": 60, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "pianino-rozrywkowe-dla-doroslych-online",
+          "title": "Pianino dla dorosłych — gra z akordów (online)",
+          "summary": "Spełnij marzenie o grze na pianinie bez żmudnych wprawek — akompaniament i muzyka filmowa.",
+          "description": "Lekcje na żywo z widokiem klawiatury z góry. Poznasz akordy, przewroty i proste schematy lewej ręki, dzięki którym zagrasz ulubione piosenki i motywy filmowe.",
+          "category_slug": "music",
+          "delivery_mode": "online",
+          "price_minor": 9000,
+          "price_unit": "session",
+          "min_age_years": 18,
+          "max_age_years": null,
+          "city": null,
+          "address_line": null,
+          "cover_image_url": "/images/activity-piano.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Pianino online 18+", "schedule_label": "Wt · 19:30", "capacity": 4, "start_offset_days": 3, "hour_utc": 18, "duration_min": 50, "sessions_count": 3 }
+          ]
+        }
+      ]
+    },
+    {
+      "email": "akord@kursingo.test",
+      "display_name": "Szkoła Muzyczna Akord",
+      "city": "Poznań",
+      "website_url": "https://szkolaakord.example.pl",
+      "bio": "Przyjazna szkoła muzyczna w Poznaniu i Trójmieście — zajęcia umuzykalniające dla maluchów, zespoły, chór i nauka gry na instrumentach.",
+      "activities": [
+        {
+          "slug": "rytmika-i-umuzykalnianie-maluchy-poznan",
+          "title": "Rytmika i zabawy muzyczne (4–7 lat)",
+          "summary": "Rozwijanie słuchu, poczucia rytmu i koordynacji z instrumentami perkusyjnymi Orffa.",
+          "description": "Dzieci śpiewają, wystukują rytmy na bębenkach i dzwonkach, poznają brzmienie żywych instrumentów i uczą się współdziałania w grupie.",
+          "category_slug": "music",
+          "delivery_mode": "in_person",
+          "price_minor": 19000,
+          "price_unit": "month",
+          "min_age_years": 4,
+          "max_age_years": 7,
+          "city": "Poznań",
+          "address_line": "ul. Św. Marcin 43",
+          "cover_image_url": "/images/activity-piano.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Muzyczne Nutki 4–7 lat", "schedule_label": "Śr · 16:30", "capacity": 8, "start_offset_days": 3, "hour_utc": 15, "duration_min": 45, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "gitara-fingerstyle-warsztaty-poznan",
+          "title": "Gitara fingerstyle — melodia i bas jednocześnie",
+          "summary": "Technika gry palcami bez kostki, aranżacje akustyczne i rytmiczne uderzenia w pudło.",
+          "description": "Dla osób znających podstawowe akordy, które chcą wejść na wyższy poziom gry solowej na gitarze akustycznej. Pracujemy na czytelnych tabulaturach.",
+          "category_slug": "music",
+          "delivery_mode": "in_person",
+          "price_minor": 10000,
+          "price_unit": "session",
+          "min_age_years": 14,
+          "max_age_years": null,
+          "city": "Poznań",
+          "address_line": "ul. Św. Marcin 43",
+          "cover_image_url": "/images/activity-guitar.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Fingerstyle — grupa czwartkowa", "schedule_label": "Czw · 18:30", "capacity": 5, "start_offset_days": 4, "hour_utc": 17, "duration_min": 60, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "chor-rozrywkowy-dla-doroslych-krakow",
+          "title": "Chór rozrywkowy — śpiew w harmonii",
+          "summary": "Wspólne śpiewanie hitów pop, gospel i soul w wielogłosie — bez stresu przesłuchań.",
+          "description": "Energiczne próby pod okiem charyzmatycznego dyrygenta. Rozgrzewki wokalne, nauka śpiewu wielogłosowego i koncert finałowy na koniec semestru.",
+          "category_slug": "music",
+          "delivery_mode": "in_person",
+          "price_minor": 17000,
+          "price_unit": "month",
+          "min_age_years": 18,
+          "max_age_years": null,
+          "city": "Kraków",
+          "address_line": "ul. Karmelicka 31",
+          "cover_image_url": "/images/activity-piano.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Chór Wieczorny Kraków", "schedule_label": "Wt · 19:00", "capacity": 24, "start_offset_days": 2, "hour_utc": 18, "duration_min": 90, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "pianino-klasyczne-i-wspolczesne-gdansk",
+          "title": "Pianino dla dzieci i młodzieży (8–16 lat)",
+          "summary": "Zajęcia łączące solidną technikę z repertuarem filmowym i współczesnym.",
+          "description": "Indywidualne podejście do tempa ucznia, nauka czytania nut z obu kluczy oraz regularne mini-recitale budujące obycie sceniczne.",
+          "category_slug": "music",
+          "delivery_mode": "in_person",
+          "price_minor": 34000,
+          "price_unit": "month",
+          "min_age_years": 8,
+          "max_age_years": 16,
+          "city": "Gdańsk",
+          "address_line": "ul. Partyzantów 14",
+          "cover_image_url": "/images/activity-piano.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Klasa fortepianu", "schedule_label": "Pon, Czw · 16:00", "capacity": 4, "start_offset_days": 2, "hour_utc": 15, "duration_min": 50, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "gitara-basowa-groove-warszawa",
+          "title": "Gitara basowa — groove, funk i współpraca z perkusją",
+          "summary": "Budowanie linii basowych, gra z metronomem i technika palcowa oraz slap.",
+          "description": "Praktyczne lekcje dla początkujących i średniozaawansowanych basistów. Gramy do żywych pętli perkusyjnych, ucząc się roli basu w zespole.",
+          "category_slug": "music",
+          "delivery_mode": "in_person",
+          "price_minor": 11000,
+          "price_unit": "session",
+          "min_age_years": 14,
+          "max_age_years": null,
+          "city": "Warszawa",
+          "address_line": "ul. Hoża 41",
+          "cover_image_url": "/images/activity-guitar.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Bas & Groove", "schedule_label": "Śr · 19:00", "capacity": 4, "start_offset_days": 3, "hour_utc": 18, "duration_min": 60, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "songwriting-pisanie-piosenek-online",
+          "title": "Songwriting — pisanie tekstów i melodii",
+          "summary": "Warsztaty tworzenia własnych utworów: struktura piosenki, harmonia i praca z tekstem.",
+          "description": "W kameralnej grupie autorów przechodzimy od pierwszego pomysłu na refren do pełnej wersji demo. Otrzymujesz konstruktywny feedback i konkretne ćwiczenia twórcze.",
+          "category_slug": "music",
+          "delivery_mode": "online",
+          "price_minor": 54000,
+          "price_unit": "course",
+          "min_age_years": 16,
+          "max_age_years": null,
+          "city": null,
+          "address_line": null,
+          "cover_image_url": "/images/activity-guitar.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Pracownia Songwritingu", "schedule_label": "Niedz · 17:00", "capacity": 8, "start_offset_days": 5, "hour_utc": 16, "duration_min": 90, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "teoria-muzyki-i-ksztalcenie-sluchu-online",
+          "title": "Kształcenie słuchu i harmonia dla samouków",
+          "summary": "Zrozum interwały, tonacje i budowę akordów bez nudnej teorii z podręczników.",
+          "description": "Zajęcia dla gitarzystów, pianistów i wokalistów, którzy chcą świadomie słyszeć muzykę, dobierać akordy ze słuchu i swobodnie improwizować.",
+          "category_slug": "music",
+          "delivery_mode": "online",
+          "price_minor": 6500,
+          "price_unit": "session",
+          "min_age_years": 14,
+          "max_age_years": null,
+          "city": null,
+          "address_line": null,
+          "cover_image_url": "/images/activity-piano.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Harmonia praktyczna online", "schedule_label": "Pon · 19:30", "capacity": 10, "start_offset_days": 2, "hour_utc": 18, "duration_min": 60, "sessions_count": 3 }
+          ]
+        }
+      ]
+    },
+    {
+      "email": "ruch@kursingo.test",
+      "display_name": "Przestrzeń Ruchu",
+      "city": "Gdańsk",
+      "website_url": "https://przestrzenruchu.example.pl",
+      "bio": "Studio tańca współczesnego, baletu i świadomego ruchu w Gdańsku oraz Gdyni z profesjonalną podłogą baletową.",
+      "activities": [
+        {
+          "slug": "taniec-wspolczesny-grupa-otwarta",
+          "title": "Taniec współczesny — grupa otwarta",
+          "summary": "Dynamiczne zajęcia łączące technikę floorwork, świadomość oddechu i autorską choreografię.",
+          "description": "Otwarte zajęcia dla osób z podstawowym doświadczeniem ruchowym lub tańcem. Pracujemy nad płynnością przejść, dynamiką i ekspresją sceniczną w jasnej sali baletowej.",
+          "category_slug": "dance",
+          "delivery_mode": "in_person",
+          "price_minor": 6500,
+          "price_unit": "session",
+          "min_age_years": 16,
+          "max_age_years": null,
+          "city": "Gdańsk",
+          "address_line": "ul. Wajdeloty 12",
+          "cover_image_url": "/images/activity-dance.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Środowa grupa otwarta", "schedule_label": "Śr · 18:00", "capacity": 12, "start_offset_days": 3, "hour_utc": 17, "duration_min": 75, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "balet-klasyczny-dla-doroslych-gdansk",
+          "title": "Balet klasyczny od podstaw dla dorosłych",
+          "summary": "Praca przy drążku, piękna postawa, lekkość ruchu i wzmocnienie całego ciała.",
+          "description": "Nigdy nie jest za późno na balet! Ćwiczymy podstawowe pozycje rąk i nóg, równowagę oraz koordynację przy akompaniamencie muzyki klasycznej.",
+          "category_slug": "dance",
+          "delivery_mode": "in_person",
+          "price_minor": 22000,
+          "price_unit": "month",
+          "min_age_years": 18,
+          "max_age_years": null,
+          "city": "Gdańsk",
+          "address_line": "ul. Wajdeloty 12",
+          "cover_image_url": "/images/activity-ballet.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Balet Adult — początek", "schedule_label": "Pon, Śr · 19:30", "capacity": 12, "start_offset_days": 2, "hour_utc": 18, "duration_min": 60, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "balet-dla-dzieci-gdynia",
+          "title": "Rytmika i podstawy baletu dla dzieci (5–8 lat)",
+          "summary": "Bajkowe zajęcia taneczne rozwijające grację, elastyczność i wrażliwość muzyczną.",
+          "description": "Poprzez zabawy ruchowe i proste układy choreograficzne dzieci poznają świat tańca klasycznego, kształtując prawidłową sylwetkę i muzykalność.",
+          "category_slug": "dance",
+          "delivery_mode": "in_person",
+          "price_minor": 19000,
+          "price_unit": "month",
+          "min_age_years": 5,
+          "max_age_years": 8,
+          "city": "Gdynia",
+          "address_line": "ul. Świętojańska 78",
+          "cover_image_url": "/images/activity-ballet.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Małe Baletnice 5–8 lat", "schedule_label": "Wt, Czw · 16:30", "capacity": 10, "start_offset_days": 2, "hour_utc": 15, "duration_min": 50, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "taniec-jazzowy-modern-gdansk",
+          "title": "Modern Jazz — technika i choreografia",
+          "summary": "Ekspresyjne układy taneczne, obroty, skoki i praca nad dynamiką ciała.",
+          "description": "Zajęcia dla młodzieży i dorosłych kochających energiczną choreografię sceniczną. Każde spotkanie składa się z solidnej rozgrzewki, izolacji i nowej kombinacji tanecznej.",
+          "category_slug": "dance",
+          "delivery_mode": "in_person",
+          "price_minor": 6500,
+          "price_unit": "session",
+          "min_age_years": 14,
+          "max_age_years": null,
+          "city": "Gdańsk",
+          "address_line": "ul. Wajdeloty 12",
+          "cover_image_url": "/images/activity-dance.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Modern Jazz Open", "schedule_label": "Czw · 18:30", "capacity": 14, "start_offset_days": 4, "hour_utc": 17, "duration_min": 75, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "stretching-i-mobilnosc-tancerza-gdynia",
+          "title": "Stretching aktywny i mobilność dla tańczących",
+          "summary": "Bezpieczne zwiększanie zakresów ruchu, praca nad szpagatem i zdrowymi biodrami.",
+          "description": "Łączymy rozciąganie statyczne z aktywnym wzmacnianiem w skrajnych zakresach. Zajęcia otwarte zarówno dla tancerzy, jak i osób chcących poczuć lekkość w ciele.",
+          "category_slug": "dance",
+          "delivery_mode": "in_person",
+          "price_minor": 5500,
+          "price_unit": "session",
+          "min_age_years": 15,
+          "max_age_years": null,
+          "city": "Gdynia",
+          "address_line": "ul. Świętojańska 78",
+          "cover_image_url": "/images/activity-ballet.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Mobilność i stretching", "schedule_label": "Pt · 18:00", "capacity": 14, "start_offset_days": 4, "hour_utc": 17, "duration_min": 60, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "improwizacja-ruchowa-kontakt-gdansk",
+          "title": "Improwizacja ruchowa i kontakt improwizacja",
+          "summary": "Twórcze eksplorowanie ruchu, uważności i dialogu ciałem w przyjaznej grupie.",
+          "description": "Warsztaty uwalniające kreatywność bez sztywnych kroków do zapamiętania. Uczymy się słuchać własnego ciała, przestrzeni i partnera w ruchu.",
+          "category_slug": "dance",
+          "delivery_mode": "in_person",
+          "price_minor": 14000,
+          "price_unit": "workshop",
+          "min_age_years": 18,
+          "max_age_years": null,
+          "city": "Gdańsk",
+          "address_line": "ul. Elektryków 4",
+          "cover_image_url": "/images/activity-dance.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Sobotni jam i warsztat", "schedule_label": "Sob · 12:00", "capacity": 16, "start_offset_days": 5, "hour_utc": 11, "duration_min": 120, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "taniec-wspolczesny-online-poranny",
+          "title": "Poranny rozruch taneczny (na żywo online)",
+          "summary": "45 minut płynnego ruchu, izolacji i ekspresji do świetnej muzyki przed pracą.",
+          "description": "Rozbudź ciało i głowę w domowym salonie. Proste sekwencje inspirowane tańcem współczesnym, które poprawiają nastrój i postawę na cały dzień.",
+          "category_slug": "dance",
+          "delivery_mode": "online",
+          "price_minor": 12000,
+          "price_unit": "month",
+          "min_age_years": 16,
+          "max_age_years": null,
+          "city": null,
+          "address_line": null,
+          "cover_image_url": "/images/activity-dance.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Poranny flow online", "schedule_label": "Pon, Czw · 08:00", "capacity": 20, "start_offset_days": 2, "hour_utc": 7, "duration_min": 45, "sessions_count": 3 }
+          ]
+        }
+      ]
+    },
+    {
+      "email": "rytm@kursingo.test",
+      "display_name": "Studio Tańca Rytm & Scena",
+      "city": "Łódź",
+      "website_url": "https://rytmscena.example.pl",
+      "bio": "Energetyczne studio tańca w Łodzi, Warszawie i Lublinie — salsa, bachata, hip-hop, taniec towarzyski i pierwszy taniec.",
+      "activities": [
+        {
+          "slug": "hip-hop-street-dance-mlodziez-lodz",
+          "title": "Hip-Hop & Street Dance dla młodzieży (11–17 lat)",
+          "summary": "Groove, bounce, freestyle i nowoczesne choreografie do aktualnej muzyki urban.",
+          "description": "Rozwijamy rytmikę, pewność siebie i styl taneczny. Zajęcia prowadzą aktywni tancerze sceniczni i teledyskowi — świetnie odnajdą się zarówno początkujący, jak i tańczący wcześniej.",
+          "category_slug": "dance",
+          "delivery_mode": "in_person",
+          "price_minor": 19500,
+          "price_unit": "month",
+          "min_age_years": 11,
+          "max_age_years": 17,
+          "city": "Łódź",
+          "address_line": "ul. Piotrkowska 138",
+          "cover_image_url": "/images/activity-dance.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Crew 11–17 lat", "schedule_label": "Wt, Czw · 17:00", "capacity": 16, "start_offset_days": 2, "hour_utc": 16, "duration_min": 60, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "salsa-kubanska-od-zera-lodz",
+          "title": "Salsa kubańska od podstaw (w parach i solo)",
+          "summary": "Gorące rytmy Kuby, podstawowe kroki, prowadzenie i świetna zabawa w towarzyskiej grupie.",
+          "description": "Nie musisz przychodzić z partnerem — podczas zajęć regularnie się zmieniamy, ucząc się swobodnego prowadzenia i podążania na parkiecie.",
+          "category_slug": "dance",
+          "delivery_mode": "in_person",
+          "price_minor": 6000,
+          "price_unit": "session",
+          "min_age_years": 18,
+          "max_age_years": null,
+          "city": "Łódź",
+          "address_line": "ul. Piotrkowska 138",
+          "cover_image_url": "/images/activity-dance.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Salsa P1 — poniedziałki", "schedule_label": "Pon · 19:00", "capacity": 20, "start_offset_days": 3, "hour_utc": 18, "duration_min": 60, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "bachata-sensual-pary-warszawa",
+          "title": "Bachata od zera — kurs dla par i singli",
+          "summary": "Zmysłowa muzykalność, płynne obroty i komfortowe prowadzenie na każdej imprezie.",
+          "description": "Krok po kroku poznajesz fundamenty bachaty, izolacje i proste kombinacje użytkowe, które od razu wykorzystasz na parkiecie.",
+          "category_slug": "dance",
+          "delivery_mode": "in_person",
+          "price_minor": 21000,
+          "price_unit": "month",
+          "min_age_years": 18,
+          "max_age_years": null,
+          "city": "Warszawa",
+          "address_line": "ul. Marszałkowska 84",
+          "cover_image_url": "/images/activity-dance.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Bachata Start", "schedule_label": "Śr · 20:00", "capacity": 20, "start_offset_days": 3, "hour_utc": 19, "duration_min": 60, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "taniec-towarzyski-uzytkowy-lublin",
+          "title": "Taniec użytkowy — wesela, bale i przyjęcia",
+          "summary": "Praktyczne kroki i obroty pasujące do każdej muzyki — szybkie efekty w 4 tygodnie.",
+          "description": "Naucz się swobodnie tańczyć w parze do popularnych utworów radiowych i klasyków parkietowych bez sztywnego turniejowego schematu.",
+          "category_slug": "dance",
+          "delivery_mode": "in_person",
+          "price_minor": 32000,
+          "price_unit": "course",
+          "min_age_years": 18,
+          "max_age_years": null,
+          "city": "Lublin",
+          "address_line": "ul. Krakowskie Przedmieście 40",
+          "cover_image_url": "/images/activity-ballet.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Taniec użytkowy — pary", "schedule_label": "Pt · 19:00", "capacity": 16, "start_offset_days": 4, "hour_utc": 18, "duration_min": 75, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "latino-solo-dla-kobiet-lodz",
+          "title": "Latino Solo — salsa, samba i cha-cha dla kobiet",
+          "summary": "Kobiecy ruch, praca bioder, gracja rąk i zastrzyk endorfin bez konieczności posiadania partnera.",
+          "description": "Godzina tańca solo, podczas której spalisz kalorie, wzmocnisz postawę i nauczysz się efektownych kobiecych choreografii w rytmach latino.",
+          "category_slug": "dance",
+          "delivery_mode": "in_person",
+          "price_minor": 5500,
+          "price_unit": "session",
+          "min_age_years": 18,
+          "max_age_years": null,
+          "city": "Łódź",
+          "address_line": "ul. Piotrkowska 138",
+          "cover_image_url": "/images/activity-dance.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Latino Solo Open", "schedule_label": "Czw · 19:30", "capacity": 18, "start_offset_days": 4, "hour_utc": 18, "duration_min": 60, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "breakdance-dzieci-lodz",
+          "title": "Breakdance (Breaking) dla dzieci 7–13 lat",
+          "summary": "Toprock, footwork, podstawowe freezy i elementy akrobatyczne na bezpiecznej macie.",
+          "description": "Dyscyplina olimpijska łącząca siłę, zwinność i kreatywność. Uczymy bezpiecznych progresji, dzięki którym każde dziecko robi widoczne postępy.",
+          "category_slug": "dance",
+          "delivery_mode": "in_person",
+          "price_minor": 18500,
+          "price_unit": "month",
+          "min_age_years": 7,
+          "max_age_years": 13,
+          "city": "Łódź",
+          "address_line": "ul. Zachodnia 70",
+          "cover_image_url": "/images/activity-dance.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "B-Boys & B-Girls 7–13", "schedule_label": "Pon, Śr · 16:30", "capacity": 14, "start_offset_days": 2, "hour_utc": 15, "duration_min": 60, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "tango-argentynskie-podstawy-szczecin",
+          "title": "Tango argentyńskie od podstaw",
+          "summary": "Elegancki dialog w parze, muzykalność i świadomy krok w kameralnym studiu.",
+          "description": "Poznaj świat milong i tanga salonowego od pierwszych podstaw: objęcie, prowadzenie klatką piersiową, ocho i swobodna improwizacja w parze.",
+          "category_slug": "dance",
+          "delivery_mode": "in_person",
+          "price_minor": 6500,
+          "price_unit": "session",
+          "min_age_years": 18,
+          "max_age_years": null,
+          "city": "Szczecin",
+          "address_line": "al. Wojska Polskiego 42",
+          "cover_image_url": "/images/activity-ballet.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Tango Start — niedziele", "schedule_label": "Niedz · 18:00", "capacity": 16, "start_offset_days": 5, "hour_utc": 17, "duration_min": 75, "sessions_count": 3 }
+          ]
+        }
+      ]
+    },
+    {
+      "email": "glina@kursingo.test",
+      "display_name": "Pracownia Glina & Forma",
+      "city": "Kraków",
+      "website_url": "https://glinaiforma.example.pl",
+      "bio": "Autorska pracownia ceramiczna w Krakowie — warsztaty toczenia na kole, ręcznego lepienia, szkliwienia i zajęcia plastyczne dla dzieci.",
+      "activities": [
+        {
+          "slug": "warsztaty-toczenia-na-kole-garncarskim",
+          "title": "Warsztaty toczenia na kole garncarskim",
+          "summary": "Dwugodzinne spotkanie w pracowni na Kazimierzu — wszystkie materiały i wypał w cenie.",
+          "description": "Podczas kameralnych warsztatów poznasz podstawy centrowania gliny oraz formowania naczyń na elektrycznym kole garncarskim. Każdy uczestnik tworzy 2–3 autorskie naczynia gotowe po dwukrotnym wypale.",
+          "category_slug": "art",
+          "delivery_mode": "in_person",
+          "price_minor": 18000,
+          "price_unit": "workshop",
+          "min_age_years": 16,
+          "max_age_years": null,
+          "city": "Kraków",
+          "address_line": "ul. Józefa 24",
+          "cover_image_url": "/images/activity-ceramics.jpg",
+          "featured": true,
+          "groups": [
+            { "name": "Sobotnie koło garncarskie", "schedule_label": "Sob · 11:00", "capacity": 6, "start_offset_days": 3, "hour_utc": 10, "duration_min": 120, "sessions_count": 3 },
+            { "name": "Czwartkowe toczenie wieczorne", "schedule_label": "Czw · 18:00", "capacity": 6, "start_offset_days": 5, "hour_utc": 17, "duration_min": 120, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "kreatywna-pracownia-plastyczno-ruchowa",
+          "title": "Kreatywna pracownia plastyczno-ruchowa",
+          "summary": "Cotygodniowe zajęcia rozwijające motorykę małą, wyobraźnię i współpracę w grupie rówieśniczej.",
+          "description": "Cykl spotkań plastycznych dla najmłodszych łączących lepienie z naturalnej gliny, malowanie i zabawy sensoryczne. Wszystkie materiały są w pełni bezpieczne i nietoksyczne.",
+          "category_slug": "art",
+          "delivery_mode": "in_person",
+          "price_minor": 24000,
+          "price_unit": "month",
+          "min_age_years": 4,
+          "max_age_years": 7,
+          "city": "Kraków",
+          "address_line": "ul. Kalwaryjska 18",
+          "cover_image_url": "/images/activity-ceramics.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Grupa popołudniowa 4–7 lat", "schedule_label": "Czw · 16:30", "capacity": 10, "start_offset_days": 4, "hour_utc": 15, "duration_min": 55, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "ceramika-reczne-lepienie-kubkow-krakow",
+          "title": "Ceramika użytkowa — lepienie kubków i talerzy",
+          "summary": "Technika wałeczków i płatów gliny — stwórz własny komplet śniadaniowy od zera.",
+          "description": "Relaksujące popołudnie w pracowni przy herbacie. Poznasz pracę z masą kamionkową, zdobienie angobami oraz przygotowanie prac do wypału w piecu ceramicznym.",
+          "category_slug": "art",
+          "delivery_mode": "in_person",
+          "price_minor": 16500,
+          "price_unit": "workshop",
+          "min_age_years": 14,
+          "max_age_years": null,
+          "city": "Kraków",
+          "address_line": "ul. Józefa 24",
+          "cover_image_url": "/images/activity-ceramics.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Ręczne lepienie — piątki", "schedule_label": "Pt · 17:30", "capacity": 8, "start_offset_days": 4, "hour_utc": 16, "duration_min": 150, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "akwarela-botaniczna-od-podstaw-krakow",
+          "title": "Akwarela botaniczna dla początkujących",
+          "summary": "Technika mokre-w-mokrym, mieszanie pigmentów i malowanie liści oraz kwiatów.",
+          "description": "Nauczysz się panować nad wodą i papierem bawełnianym 300g. Zapewniamy profesjonalne akwarele, pędzle i szablony pomocnicze dla osób stawiających pierwsze kroki.",
+          "category_slug": "art",
+          "delivery_mode": "in_person",
+          "price_minor": 15000,
+          "price_unit": "workshop",
+          "min_age_years": 15,
+          "max_age_years": null,
+          "city": "Kraków",
+          "address_line": "ul. Józefa 24",
+          "cover_image_url": "/images/activity-watercolor.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Niedzielna akwarela", "schedule_label": "Niedz · 11:00", "capacity": 10, "start_offset_days": 5, "hour_utc": 10, "duration_min": 150, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "ceramika-dla-dzieci-lepienie-zwierzakow-krakow",
+          "title": "Pracownia ceramiczna dla dzieci 7–12 lat",
+          "summary": "Twórcze lepienie figurek, miseczek i ozdób z prawdziwej gliny z wypałem i szkliwieniem.",
+          "description": "Zajęcia rozwijające cierpliwość, wyobraźnię przestrzenną i zdolności manualne. Każda praca po wypale wraca do domu jako trwała pamiątka.",
+          "category_slug": "art",
+          "delivery_mode": "in_person",
+          "price_minor": 26000,
+          "price_unit": "month",
+          "min_age_years": 7,
+          "max_age_years": 12,
+          "city": "Kraków",
+          "address_line": "ul. Kalwaryjska 18",
+          "cover_image_url": "/images/activity-ceramics.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Mali Ceramicy 7–12", "schedule_label": "Wt · 16:30", "capacity": 10, "start_offset_days": 2, "hour_utc": 15, "duration_min": 60, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "szkliwienie-i-zdobienie-ceramiki-krakow",
+          "title": "Warsztaty szkliwienia i chemii szkliw",
+          "summary": "Poznaj efekty zaciekowe, krystaliczne i bezpieczne szkliwa spożywcze do ceramiki.",
+          "description": "Praktyczne zajęcia dla osób mających wypalone biskwity lub chcących poszkliwić przygotowane w pracowni kubki. Omawiamy temperaturę wypału i łączenie kolorów.",
+          "category_slug": "art",
+          "delivery_mode": "in_person",
+          "price_minor": 14000,
+          "price_unit": "workshop",
+          "min_age_years": 16,
+          "max_age_years": null,
+          "city": "Kraków",
+          "address_line": "ul. Józefa 24",
+          "cover_image_url": "/images/activity-ceramics.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Szkliwienie — środy", "schedule_label": "Śr · 18:00", "capacity": 8, "start_offset_days": 3, "hour_utc": 17, "duration_min": 120, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "malarstwo-akrylowe-na-plotnie-katowice",
+          "title": "Malarstwo akrylowe na płótnie — wieczór ze sztuką",
+          "summary": "Namaluj własny obraz krok po kroku pod okiem absolwentki ASP — płótno i farby w cenie.",
+          "description": "Twórczy relaks po pracy bez presji. Omawiamy kompozycję, światłocień i fakturę szpachelką, a na koniec zabierasz gotowe płótno 40x50 cm do domu.",
+          "category_slug": "art",
+          "delivery_mode": "in_person",
+          "price_minor": 16000,
+          "price_unit": "workshop",
+          "min_age_years": 16,
+          "max_age_years": null,
+          "city": "Katowice",
+          "address_line": "ul. 3 Maja 26",
+          "cover_image_url": "/images/activity-painting.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Malowanie przy sztalugach", "schedule_label": "Pt · 18:30", "capacity": 10, "start_offset_days": 4, "hour_utc": 17, "duration_min": 150, "sessions_count": 3 }
+          ]
+        }
+      ]
+    },
+    {
+      "email": "atelier@kursingo.test",
+      "display_name": "Atelier Koloru i Światła",
+      "city": "Warszawa",
+      "website_url": "https://atelierkoloru.example.pl",
+      "bio": "Pracownia rysunku, malarstwa, ilustracji cyfrowej i fotografii w Warszawie oraz online — przygotowanie na ASP i zajęcia hobbystyczne.",
+      "activities": [
+        {
+          "slug": "kurs-rysunku-architektura-asp-warszawa",
+          "title": "Kurs rysunku odręcznego (architektura i ASP)",
+          "summary": "Perspektywa, konstrukcja brył, martwa natura i światłocień pod egzaminy wstępne.",
+          "description": "Intensywne zajęcia w profesjonalnej pracowni rysunkowej z indywidualną korektą każdego arkusza. Budujemy teczkę prac i pewność kreski ołówkiem oraz węglem.",
+          "category_slug": "art",
+          "delivery_mode": "in_person",
+          "price_minor": 38000,
+          "price_unit": "month",
+          "min_age_years": 15,
+          "max_age_years": 22,
+          "city": "Warszawa",
+          "address_line": "ul. Koszykowa 54",
+          "cover_image_url": "/images/activity-painting.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Pracownia Architektura / ASP", "schedule_label": "Sob · 09:30", "capacity": 12, "start_offset_days": 4, "hour_utc": 8, "duration_min": 180, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "fotografia-od-podstaw-tryb-manualny-warszawa",
+          "title": "Fotografia od podstaw — pełna kontrola nad aparatem",
+          "summary": "Przysłona, czas naświetlania, ISO, światło zastane i plener fotograficzny w centrum miasta.",
+          "description": "Pożegnaj tryb Auto na zawsze! Łączymy krótką teorię z praktycznymi ćwiczeniami portretowymi i street photography oraz wspólnym omawianiem kadrów.",
+          "category_slug": "art",
+          "delivery_mode": "in_person",
+          "price_minor": 49000,
+          "price_unit": "course",
+          "min_age_years": 16,
+          "max_age_years": null,
+          "city": "Warszawa",
+          "address_line": "ul. Koszykowa 54",
+          "cover_image_url": "/images/activity-photography.jpg",
+          "featured": true,
+          "groups": [
+            { "name": "Fotografia — weekendowy start", "schedule_label": "Sob · 14:00", "capacity": 8, "start_offset_days": 4, "hour_utc": 13, "duration_min": 150, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "fotografia-portretowa-studio-wroclaw",
+          "title": "Fotografia portretowa i praca ze światłem studyjnym",
+          "summary": "Ustawianie lamp błyskowych, modyfikatorów oraz naturalna praca z modelem.",
+          "description": "Praktyczne warsztaty w w pełni wyposażonym studiu fotograficznym. Przetestujesz softboxy, beauty dish oraz techniki budowania nastroju portretu.",
+          "category_slug": "art",
+          "delivery_mode": "in_person",
+          "price_minor": 24000,
+          "price_unit": "workshop",
+          "min_age_years": 18,
+          "max_age_years": null,
+          "city": "Wrocław",
+          "address_line": "ul. Świdnicka 39",
+          "cover_image_url": "/images/activity-photography.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Portret w studiu", "schedule_label": "Niedz · 12:00", "capacity": 6, "start_offset_days": 5, "hour_utc": 11, "duration_min": 180, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "ilustracja-cyfrowa-procreate-online",
+          "title": "Ilustracja cyfrowa i rysunek na iPadzie (Procreate)",
+          "summary": "Warstwy, pędzle, światło i tworzenie postaci od szkicu po gotową ilustrację.",
+          "description": "Zajęcia online dla młodzieży i dorosłych rysujących na tablecie. Poznajesz workflow profesjonalnych ilustratorów i otrzymujesz zestaw własnych pędzli.",
+          "category_slug": "art",
+          "delivery_mode": "online",
+          "price_minor": 26000,
+          "price_unit": "month",
+          "min_age_years": 12,
+          "max_age_years": null,
+          "city": null,
+          "address_line": null,
+          "cover_image_url": "/images/activity-watercolor.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Digital Art online", "schedule_label": "Śr · 18:00", "capacity": 10, "start_offset_days": 3, "hour_utc": 17, "duration_min": 90, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "malarstwo-olejne-pracownia-otwarta-warszawa",
+          "title": "Malarstwo olejne — techniki klasyczne i impasto",
+          "summary": "Praca z farbami olejnymi, laserunki, dobór mediów i budowanie głębi koloru.",
+          "description": "Kameralna pracownia z indywidualnym wsparciem malarza. Pracujemy nad własnymi tematami — od pejzażu po portret i abstrakcję.",
+          "category_slug": "art",
+          "delivery_mode": "in_person",
+          "price_minor": 32000,
+          "price_unit": "month",
+          "min_age_years": 16,
+          "max_age_years": null,
+          "city": "Warszawa",
+          "address_line": "ul. Koszykowa 54",
+          "cover_image_url": "/images/activity-painting.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Olej — czwartki wieczorem", "schedule_label": "Czw · 18:00", "capacity": 8, "start_offset_days": 4, "hour_utc": 17, "duration_min": 150, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "komiks-i-manga-dla-mlodziezy-gdansk",
+          "title": "Rysunek komiksowy i manga (10–16 lat)",
+          "summary": "Dynamika postaci, mimika, kadrowanie plansz i tuszowanie cienkopisami.",
+          "description": "Stwórz własnego bohatera i pierwszą kilkustronicową historię komiksową pod okiem publikowanego rysownika. Materiały papiernicze na miejscu.",
+          "category_slug": "art",
+          "delivery_mode": "in_person",
+          "price_minor": 23000,
+          "price_unit": "month",
+          "min_age_years": 10,
+          "max_age_years": 16,
+          "city": "Gdańsk",
+          "address_line": "ul. Miszewskiego 17",
+          "cover_image_url": "/images/activity-watercolor.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Komiks & Manga 10–16", "schedule_label": "Wt · 17:00", "capacity": 10, "start_offset_days": 2, "hour_utc": 16, "duration_min": 90, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "fotografia-mobilna-smartfonem-online",
+          "title": "Fotografia smartfonem i edycja w Lightroom Mobile",
+          "summary": "Jak robić zachwycające zdjęcia z podróży i codzienności samym telefonem.",
+          "description": "Kompozycja, światło złotej godziny, proste triki kadrowania i szybka obróbka kolorów, dzięki której Twoje zdjęcia zyskają spójny, profesjonalny styl.",
+          "category_slug": "art",
+          "delivery_mode": "online",
+          "price_minor": 12000,
+          "price_unit": "workshop",
+          "min_age_years": 14,
+          "max_age_years": null,
+          "city": null,
+          "address_line": null,
+          "cover_image_url": "/images/activity-photography.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Mobile Photo online", "schedule_label": "Niedz · 16:00", "capacity": 14, "start_offset_days": 5, "hour_utc": 15, "duration_min": 120, "sessions_count": 3 }
+          ]
+        }
+      ]
+    },
+    {
+      "email": "lab@kursingo.test",
+      "display_name": "Lab Młodych Twórców",
+      "city": "Warszawa",
+      "website_url": "https://labtworcow.example.pl",
+      "bio": "Warsztaty programowania, robotyki, elektroniki Arduino i druku 3D dla dzieci, młodzieży oraz dorosłych — stacjonarnie i hybrydowo.",
+      "activities": [
+        {
+          "slug": "robotyka-i-podstawy-pythona",
+          "title": "Robotyka i podstawy Pythona",
+          "summary": "Praktyczne zajęcia projektowe — budowa robotów z czujnikami i programowanie w Pythonie.",
+          "description": "Uczestnicy pracują w parach na zestawach edukacyjnych z mikrokontrolerami, poznając logikę programowania, pętle, funkcje oraz obsługę czujników odległości i światła. Sprzęt zapewnia organizator.",
+          "category_slug": "coding",
+          "delivery_mode": "hybrid",
+          "price_minor": 11000,
+          "price_unit": "week",
+          "min_age_years": 10,
+          "max_age_years": 14,
+          "city": "Warszawa",
+          "address_line": "ul. Mokotowska 49",
+          "cover_image_url": "/images/activity-coding.jpg",
+          "featured": true,
+          "groups": [
+            { "name": "Piątkowy klub konstruktorów", "schedule_label": "Pt · 16:30", "capacity": 10, "start_offset_days": 4, "hour_utc": 15, "duration_min": 90, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "scratch-tworzenie-gier-dzieci-warszawa",
+          "title": "Programowanie gier w Scratch dla dzieci (7–10 lat)",
+          "summary": "Pierwsze kroki w kodowaniu poprzez budowanie własnych gier zręcznościowych i animacji.",
+          "description": "Dzieci uczą się myślenia algorytmicznego, pętli i warunków w kolorowym środowisku blokowym. Co dwie lekcje każdy uczestnik zabiera gotową grę do pokazania rodzinie.",
+          "category_slug": "coding",
+          "delivery_mode": "in_person",
+          "price_minor": 24000,
+          "price_unit": "month",
+          "min_age_years": 7,
+          "max_age_years": 10,
+          "city": "Warszawa",
+          "address_line": "ul. Mokotowska 49",
+          "cover_image_url": "/images/activity-coding.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Mali Programiści 7–10", "schedule_label": "Wt · 16:30", "capacity": 8, "start_offset_days": 2, "hour_utc": 15, "duration_min": 60, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "arduino-elektronika-i-iot-warszawa",
+          "title": "Elektronika i Arduino — budowa inteligentnych gadżetów",
+          "summary": "Stacje pogodowe, diody LED, serwomechanizmy i lutowanie pod okiem inżyniera elektronika.",
+          "description": "Praktyczny warsztat łączący hardware i kod w C++. Zrozumiesz jak działają rezystory, czujniki temperatury i komunikacja Wi-Fi, tworząc działające urządzenia.",
+          "category_slug": "coding",
+          "delivery_mode": "in_person",
+          "price_minor": 29000,
+          "price_unit": "month",
+          "min_age_years": 12,
+          "max_age_years": 17,
+          "city": "Warszawa",
+          "address_line": "ul. Mokotowska 49",
+          "cover_image_url": "/images/activity-robotics.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Arduino Lab 12–17", "schedule_label": "Śr · 17:30", "capacity": 10, "start_offset_days": 3, "hour_utc": 16, "duration_min": 90, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "tworzenie-stron-www-html-css-js-online",
+          "title": "Tworzenie nowoczesnych stron WWW (HTML, CSS, JS)",
+          "summary": "Zbuduj własne portfolio i interaktywną aplikację webową od pierwszej linijki kodu.",
+          "description": "Praktyczny kurs dla młodzieży i dorosłych stawiających pierwsze kroki we frontendzie. Live coding, code review i publikacja własnego projektu w sieci.",
+          "category_slug": "coding",
+          "delivery_mode": "online",
+          "price_minor": 32000,
+          "price_unit": "month",
+          "min_age_years": 14,
+          "max_age_years": null,
+          "city": null,
+          "address_line": null,
+          "cover_image_url": "/images/activity-coding.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Frontend Start online", "schedule_label": "Czw · 18:30", "capacity": 10, "start_offset_days": 4, "hour_utc": 17, "duration_min": 90, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "python-analiza-danych-i-automatyzacja-online",
+          "title": "Python w praktyce — automatyzacja i praca z danymi",
+          "summary": "Skrypty oszczędzające godziny pracy w Excelu, API i analiza danych w Pandas.",
+          "description": "Dla osób nietechnicznych i początkujących programistów, którzy chcą wykorzystać Pythona w codziennej pracy biurowej, raportowaniu i analizie zbiorów danych.",
+          "category_slug": "coding",
+          "delivery_mode": "online",
+          "price_minor": 79000,
+          "price_unit": "course",
+          "min_age_years": 18,
+          "max_age_years": null,
+          "city": null,
+          "address_line": null,
+          "cover_image_url": "/images/activity-coding.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Python Automatyzacja", "schedule_label": "Wt · 19:00", "capacity": 12, "start_offset_days": 2, "hour_utc": 18, "duration_min": 90, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "robotyka-lego-dla-najmlodszych-warszawa",
+          "title": "Robotyka i konstrukcje LEGO dla dzieci (6–9 lat)",
+          "summary": "Budowanie pojazdów, przekładni i prostych robotów z silnikami i czujnikami ruchu.",
+          "description": "Nauka podstaw mechaniki i programowania w formie pasjonującej zabawy. Każde zajęcia to nowy model robota, który dzieci wspólnie testują i ulepszają.",
+          "category_slug": "coding",
+          "delivery_mode": "in_person",
+          "price_minor": 22000,
+          "price_unit": "month",
+          "min_age_years": 6,
+          "max_age_years": 9,
+          "city": "Warszawa",
+          "address_line": "ul. Mokotowska 49",
+          "cover_image_url": "/images/activity-robotics.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Mali Konstruktorzy 6–9", "schedule_label": "Sob · 10:00", "capacity": 10, "start_offset_days": 4, "hour_utc": 9, "duration_min": 60, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "cyberbezpieczenstwo-i-siec-dla-licealistow-online",
+          "title": "Podstawy cyberbezpieczeństwa i CTF dla młodzieży",
+          "summary": "Jak działają sieci, szyfrowanie i etyczne testowanie aplikacji w bezpiecznych laboratoriach.",
+          "description": "Rozwiązujemy zagadki Capture The Flag, uczymy się higieny cyfrowej, analizy ruchu sieciowego i podstaw Linuksa pod okiem praktyków security.",
+          "category_slug": "coding",
+          "delivery_mode": "online",
+          "price_minor": 28000,
+          "price_unit": "month",
+          "min_age_years": 14,
+          "max_age_years": 19,
+          "city": null,
+          "address_line": null,
+          "cover_image_url": "/images/activity-robotics.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Junior Security Lab", "schedule_label": "Pt · 18:00", "capacity": 10, "start_offset_days": 4, "hour_utc": 17, "duration_min": 90, "sessions_count": 3 }
+          ]
+        }
+      ]
+    },
+    {
+      "email": "algorytm@kursingo.test",
+      "display_name": "Akademia Algorytm & Nauka",
+      "city": "Katowice",
+      "website_url": "https://akademiaalgorytm.example.pl",
+      "bio": "Kółka szachowe, matematyka olimpijska, przygotowanie do matury z przedmiotów ścisłych i warsztaty AI w Katowicach, Krakowie i online.",
+      "activities": [
+        {
+          "slug": "szachy-od-podstaw-dla-dzieci-katowice",
+          "title": "Akademia szachowa dla dzieci (6–12 lat)",
+          "summary": "Nauka strategii, koncentracji, przewidywania ruchów i turniejowej etykiety przy szachownicy.",
+          "description": "Zajęcia z instruktorem PZSzach rozwijające logiczne myślenie i pamięć. Łączymy krótkie zagadki taktyczne z partiami treningowymi i omówieniem najciekawszych pozycji.",
+          "category_slug": "coding",
+          "delivery_mode": "in_person",
+          "price_minor": 18000,
+          "price_unit": "month",
+          "min_age_years": 6,
+          "max_age_years": 12,
+          "city": "Katowice",
+          "address_line": "ul. Warszawska 31",
+          "cover_image_url": "/images/activity-chess.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Młodzi Szachiści 6–12", "schedule_label": "Wt · 16:30", "capacity": 12, "start_offset_days": 2, "hour_utc": 15, "duration_min": 60, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "klub-szachowy-dla-doroslych-krakow",
+          "title": "Szachy dla dorosłych — taktyka i debiuty",
+          "summary": "Praktyczne podnoszenie rankingu z 1000 na 1600+ ELO w towarzyskiej atmosferze.",
+          "description": "Analizujemy typowe błędy w grze środkowej, końcówki pionowe i wieżowe oraz plan gry w popularnych debiutach. Zapewniamy turniejowe szachy i zegary.",
+          "category_slug": "coding",
+          "delivery_mode": "in_person",
+          "price_minor": 6000,
+          "price_unit": "session",
+          "min_age_years": 16,
+          "max_age_years": null,
+          "city": "Kraków",
+          "address_line": "ul. Rajska 12",
+          "cover_image_url": "/images/activity-chess.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Wieczorne Szachy Kraków", "schedule_label": "Czw · 19:00", "capacity": 12, "start_offset_days": 4, "hour_utc": 18, "duration_min": 90, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "matematyka-matura-rozszerzona-online",
+          "title": "Matematyka — kurs roczny do matury rozszerzonej",
+          "summary": "Systematyczne opanowanie geometrii, rachunku różniczkowego i dowodów w małej grupie.",
+          "description": "Zero suchych wykładów — wspólnie rozwiązujemy zadania maturalne na interaktywnej tablicy, tłumacząc skąd biorą się wzory i jak unikać pułapek CKE.",
+          "category_slug": "coding",
+          "delivery_mode": "online",
+          "price_minor": 240000,
+          "price_unit": "year",
+          "min_age_years": 16,
+          "max_age_years": 19,
+          "city": null,
+          "address_line": null,
+          "cover_image_url": "/images/activity-study.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Matura Rozszerzona 2027", "schedule_label": "Pon, Śr · 18:00", "capacity": 8, "start_offset_days": 2, "hour_utc": 17, "duration_min": 75, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "narzedzia-ai-w-pracy-i-biznesie-online",
+          "title": "Praktyczne wykorzystanie AI w pracy codziennej",
+          "summary": "Prompt engineering, automatyzacja dokumentów, analiza danych i tworzenie asystentów.",
+          "description": "Warsztaty bez żargonu akademickiego — skupiamy się na realnych przypadkach użycia AI w marketingu, administracji, badaniach i pracy zespołowej.",
+          "category_slug": "coding",
+          "delivery_mode": "online",
+          "price_minor": 19000,
+          "price_unit": "workshop",
+          "min_age_years": 18,
+          "max_age_years": null,
+          "city": null,
+          "address_line": null,
+          "cover_image_url": "/images/activity-robotics.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "AI w praktyce — sobota", "schedule_label": "Sob · 10:00", "capacity": 16, "start_offset_days": 4, "hour_utc": 9, "duration_min": 180, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "matematyka-osmoklasisty-katowice",
+          "title": "Matematyka bez stresu — egzamin ósmoklasisty",
+          "summary": "Zrozumienie ułamków, równań i geometrii w spokojnym tempie w grupie do 6 osób.",
+          "description": "Pomagamy nadrobić zaległości i wyćwiczyć pewność rozwiązywania zadań otwartych. Każdy uczeń dostaje zestaw krótkich powtórek na tydzień.",
+          "category_slug": "coding",
+          "delivery_mode": "in_person",
+          "price_minor": 24000,
+          "price_unit": "month",
+          "min_age_years": 13,
+          "max_age_years": 15,
+          "city": "Katowice",
+          "address_line": "ul. Warszawska 31",
+          "cover_image_url": "/images/activity-study.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Klasa 8 — grupa czwartkowa", "schedule_label": "Czw · 17:00", "capacity": 6, "start_offset_days": 4, "hour_utc": 16, "duration_min": 75, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "algorytmika-i-olimpiada-informatyczna-online",
+          "title": "Algorytmika w C++ i przygotowanie do OI / OIJ",
+          "summary": "Struktury danych, grafy, programowanie dynamiczne i rozwiązywanie zadań konkursowych.",
+          "description": "Zajęcia prowadzone przez laureatów Olimpiady Informatycznej. Idealne dla uczniów szkół podstawowych i liceów mierzących w konkursy algorytmiczne.",
+          "category_slug": "coding",
+          "delivery_mode": "online",
+          "price_minor": 30000,
+          "price_unit": "month",
+          "min_age_years": 13,
+          "max_age_years": 18,
+          "city": null,
+          "address_line": null,
+          "cover_image_url": "/images/activity-coding.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "OIJ / OI — grupa zaawansowana", "schedule_label": "Niedz · 11:00", "capacity": 8, "start_offset_days": 5, "hour_utc": 10, "duration_min": 90, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "fizyka-eksperymenty-i-matura-poznan",
+          "title": "Fizyka doświadczalna i przygotowanie maturalne",
+          "summary": "Mechanika, elektryczność i optyka tłumaczone na prostych eksperymentach i zadaniach.",
+          "description": "Pokazujemy, że fizyka jest logiczna i intuicyjna. Pracujemy na zadaniach obliczeniowych oraz krótkich pokazach zjawisk, które zostają w pamięci na lata.",
+          "category_slug": "coding",
+          "delivery_mode": "hybrid",
+          "price_minor": 26000,
+          "price_unit": "month",
+          "min_age_years": 15,
+          "max_age_years": 19,
+          "city": "Poznań",
+          "address_line": "ul. Dąbrowskiego 52",
+          "cover_image_url": "/images/activity-robotics.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Fizyka — wtorki", "schedule_label": "Wt · 17:30", "capacity": 8, "start_offset_days": 2, "hour_utc": 16, "duration_min": 90, "sessions_count": 3 }
+          ]
+        }
+      ]
+    },
+    {
+      "email": "smak@kursingo.test",
+      "display_name": "Studio Smaku",
+      "city": "Poznań",
+      "website_url": "https://studiosmaku.example.pl",
+      "bio": "Autorskie warsztaty kulinarne, wypiek pieczywa na zakwasie, kuchnia włoska i cukiernictwo w kameralnym studiu w Poznaniu oraz Warszawie.",
+      "activities": [
+        {
+          "slug": "wypiek-chleba-na-zakwasie-warsztaty",
+          "title": "Wypiek rzemieślniczego chleba na zakwasie",
+          "summary": "Poznaj tajniki fermentacji, składania ciasta i wypieku w warunkach domowych.",
+          "description": "Praktyczne warsztaty piekarnicze dla pasjonatów dobrego jedzenia. Każdy uczestnik zabiera do domu własny słoiczek aktywnego zakwasu, świeżo upieczony bochenek oraz skrypt z przepisami.",
+          "category_slug": "cooking",
+          "delivery_mode": "in_person",
+          "price_minor": 21000,
+          "price_unit": "workshop",
+          "min_age_years": 16,
+          "max_age_years": null,
+          "city": "Poznań",
+          "address_line": "ul. Jackowskiego 32",
+          "cover_image_url": "/images/activity-baking.jpg",
+          "featured": true,
+          "groups": [
+            { "name": "Weekendowa pracownia piekarnicza", "schedule_label": "Niedz · 10:00", "capacity": 8, "start_offset_days": 5, "hour_utc": 9, "duration_min": 180, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "kuchnia-wloska-swiezy-makaron-poznan",
+          "title": "Kuchnia włoska — ręcznie robiony makaron i sosy",
+          "summary": "Tagliatelle, ravioli z ricottą i klasyczne ragù przygotowane od podstaw jak w Bolonii.",
+          "description": "Wspólne gotowanie na własnych stanowiskach pod okiem szefa kuchni. Nauczysz się wyrabiać idealne ciasto makaronowe, lepić pierożki i balansować smaki prostych składników.",
+          "category_slug": "cooking",
+          "delivery_mode": "in_person",
+          "price_minor": 23000,
+          "price_unit": "workshop",
+          "min_age_years": 16,
+          "max_age_years": null,
+          "city": "Poznań",
+          "address_line": "ul. Jackowskiego 32",
+          "cover_image_url": "/images/activity-cooking.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Włoska kolacja — piątek", "schedule_label": "Pt · 18:00", "capacity": 10, "start_offset_days": 4, "hour_utc": 17, "duration_min": 180, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "pizza-neapolitanska-domowy-piekarnik-warszawa",
+          "title": "Pizza neapolitańska z domowego piekarnika",
+          "summary": "Ciasto długofermentowane 48h, rozciąganie bez wałka i sos z pomidorów San Marzano.",
+          "description": "Pokażemy, jak uzyskać puszyste ranty i chrupiący spód bez pieca opalanego drewnem. Każdy uczestnik formuje i wypieka własne pizze oraz zabiera kulkę ciasta do domu.",
+          "category_slug": "cooking",
+          "delivery_mode": "in_person",
+          "price_minor": 22000,
+          "price_unit": "workshop",
+          "min_age_years": 15,
+          "max_age_years": null,
+          "city": "Warszawa",
+          "address_line": "ul. Elektoralna 21",
+          "cover_image_url": "/images/activity-baking.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Neapolitańska sobota", "schedule_label": "Sob · 16:00", "capacity": 10, "start_offset_days": 4, "hour_utc": 15, "duration_min": 180, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "mali-kucharze-warsztaty-kulinarne-poznan",
+          "title": "Mali Kucharze — warsztaty kulinarne dla dzieci (6–11 lat)",
+          "summary": "Zdrowe naleśniki, domowe bułeczki i kolorowe przekąski przygotowywane samodzielnie.",
+          "description": "Bezpieczne stanowiska, nauka podstaw krojenia, odmierzania składników i świetna zabawa smakami. Dzieci z dumą częstują rodziców własnymi wypiekami po zajęciach.",
+          "category_slug": "cooking",
+          "delivery_mode": "in_person",
+          "price_minor": 11500,
+          "price_unit": "workshop",
+          "min_age_years": 6,
+          "max_age_years": 11,
+          "city": "Poznań",
+          "address_line": "ul. Jackowskiego 32",
+          "cover_image_url": "/images/activity-cooking.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Sobota małych szefów", "schedule_label": "Sob · 11:00", "capacity": 10, "start_offset_days": 4, "hour_utc": 10, "duration_min": 120, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "kuchnia-tajska-i-curry-warszawa",
+          "title": "Kuchnia tajska — autentyczne pasty curry i pad thai",
+          "summary": "Trawa cytrynowa, galangal, mleczko kokosowe i ucieranie własnej pasty w moździerzu.",
+          "description": "Odkryj równowagę czterech smaków Tajlandii: słodkiego, kwaśnego, słonego i ostrego. Przygotujemy zupę Tom Kha, zielone curry oraz chrupiącego pad thaia.",
+          "category_slug": "cooking",
+          "delivery_mode": "in_person",
+          "price_minor": 24000,
+          "price_unit": "workshop",
+          "min_age_years": 16,
+          "max_age_years": null,
+          "city": "Warszawa",
+          "address_line": "ul. Elektoralna 21",
+          "cover_image_url": "/images/activity-cooking.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Smaki Bangkoku", "schedule_label": "Czw · 18:30", "capacity": 10, "start_offset_days": 4, "hour_utc": 17, "duration_min": 180, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "francuskie-wypieki-croissanty-brioszki-poznan",
+          "title": "Francuskie piekarstwo — brioszki, bagietki i tarty",
+          "summary": "Laminowanie ciasta masłem, idealna chrupiąca skórka bagietki i krem pâtissière.",
+          "description": "Intensywne warsztaty cukierniczo-piekarnicze dla miłośników paryskich boulangerie. Wszystkie wypieki zabierasz w pudełku do domu.",
+          "category_slug": "cooking",
+          "delivery_mode": "in_person",
+          "price_minor": 25000,
+          "price_unit": "workshop",
+          "min_age_years": 16,
+          "max_age_years": null,
+          "city": "Poznań",
+          "address_line": "ul. Jackowskiego 32",
+          "cover_image_url": "/images/activity-baking.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Paryski poranek", "schedule_label": "Sob · 09:30", "capacity": 8, "start_offset_days": 5, "hour_utc": 8, "duration_min": 210, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "kuchnia-roslinna-na-co-dzien-online",
+          "title": "Kuchnia roślinna pełna smaku — gotowanie na żywo online",
+          "summary": "Szybkie, sycące obiady roślinne bogate w białko — bez skomplikowanych zamienników.",
+          "description": "Gotujemy razem w domowych kuchniach z listy zakupów przesłanej 3 dni wcześniej. Nauczysz się przyprawiać tofu, strączki i pieczone warzywa tak, by zachwyciły każdego.",
+          "category_slug": "cooking",
+          "delivery_mode": "online",
+          "price_minor": 9500,
+          "price_unit": "workshop",
+          "min_age_years": 16,
+          "max_age_years": null,
+          "city": null,
+          "address_line": null,
+          "cover_image_url": "/images/activity-cooking.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Roślinne gotowanie online", "schedule_label": "Śr · 18:30", "capacity": 18, "start_offset_days": 3, "hour_utc": 17, "duration_min": 120, "sessions_count": 3 }
+          ]
+        }
+      ]
+    },
+    {
+      "email": "aromat@kursingo.test",
+      "display_name": "Pracownia Aromat i Piec",
+      "city": "Gdańsk",
+      "website_url": "https://aromatipiec.example.pl",
+      "bio": "Szkolenia baristyczne, alternatywne metody parzenia kawy, domowe wypieki oraz warsztaty kuchni świata w Gdańsku, Krakowie i Wrocławiu.",
+      "activities": [
+        {
+          "slug": "domowy-barista-espresso-latte-art-gdansk",
+          "title": "Domowy Barista — espresso i podstawy Latte Art",
+          "summary": "Kalibracja młynka, idealna ekstrakcja espresso oraz spienianie mleka pod rozetę i serce.",
+          "description": "Praktyczne warsztaty przy profesjonalnym dwugrupowym ekspresie kolbowym. Poznasz parametry parzenia, unikniesz goryczy i nauczysz się tworzyć aksamitną mikropiankę.",
+          "category_slug": "cooking",
+          "delivery_mode": "in_person",
+          "price_minor": 22000,
+          "price_unit": "workshop",
+          "min_age_years": 18,
+          "max_age_years": null,
+          "city": "Gdańsk",
+          "address_line": "ul. Piwna 29",
+          "cover_image_url": "/images/activity-coffee.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Espresso & Latte Art", "schedule_label": "Sob · 10:00", "capacity": 6, "start_offset_days": 4, "hour_utc": 9, "duration_min": 180, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "alternatywne-metody-parzenia-kawy-krakow",
+          "title": "Kawa specialty — drip V60, Chemex i AeroPress",
+          "summary": "Cupping ziaren z Etiopii i Kolumbii oraz parzenie kawy przelewowej jak w najlepszej kawiarni.",
+          "description": "Naucz się dobierać grubość mielenia, temperaturę wody i proporcje, aby wydobyć z ziaren nuty owocowe i kwiatowe w domowym zaciszu.",
+          "category_slug": "cooking",
+          "delivery_mode": "in_person",
+          "price_minor": 16000,
+          "price_unit": "workshop",
+          "min_age_years": 18,
+          "max_age_years": null,
+          "city": "Kraków",
+          "address_line": "ul. Zabłocie 23",
+          "cover_image_url": "/images/activity-coffee.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Przelewy & Cupping", "schedule_label": "Niedz · 11:00", "capacity": 8, "start_offset_days": 5, "hour_utc": 10, "duration_min": 150, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "domowe-sushi-od-podstaw-gdansk",
+          "title": "Sztuka robienia sushi — ryż, rolki maki i nigiri",
+          "summary": "Idealne zaprawienie ryżu, krojenie ryb i zwijanie futomaków, uramaków oraz hosomaków.",
+          "description": "Kompleksowe warsztaty kuchni japońskiej z wykorzystaniem świeżych składników najwyższej jakości. Opcja klasyczna z rybą lub w pełni wegetariańska.",
+          "category_slug": "cooking",
+          "delivery_mode": "in_person",
+          "price_minor": 24000,
+          "price_unit": "workshop",
+          "min_age_years": 15,
+          "max_age_years": null,
+          "city": "Gdańsk",
+          "address_line": "ul. Piwna 29",
+          "cover_image_url": "/images/activity-cooking.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Wieczór z sushi", "schedule_label": "Pt · 18:00", "capacity": 10, "start_offset_days": 4, "hour_utc": 17, "duration_min": 180, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "kuchnia-gruzinska-chinkali-chaczapuri-wroclaw",
+          "title": "Kuchnia gruzińska — chinkali i chaczapuri adżarskie",
+          "summary": "Sztuka zawijania sakiewek z bulionem, ciągnący ser i aromatyczne gruzińskie przyprawy.",
+          "description": "Niezwykle aromatyczne warsztaty kulinarne zakończone wspólną biesiadą przy stole. Poznasz recepturę na elastyczne ciasto oraz mieszankę przypraw chmeli-suneli.",
+          "category_slug": "cooking",
+          "delivery_mode": "in_person",
+          "price_minor": 23000,
+          "price_unit": "workshop",
+          "min_age_years": 16,
+          "max_age_years": null,
+          "city": "Wrocław",
+          "address_line": "ul. Bogusławskiego 18",
+          "cover_image_url": "/images/activity-baking.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Gruzińska uczta", "schedule_label": "Sob · 17:00", "capacity": 10, "start_offset_days": 4, "hour_utc": 16, "duration_min": 180, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "cukiernictwo-nowoczesne-monoporcje-gdansk",
+          "title": "Nowoczesne cukiernictwo — musy, tartaletki i polewa lustrzana",
+          "summary": "Desery jak z autorskiej cukierni: kruche ciasto pâte sucrée, żelki owocowe i lustrzany glaze.",
+          "description": "Poznasz techniki temperowania czekolady, pracy z pektyną i żelatyną oraz precyzyjnego dekorowania monoporcji, które zachwycą gości.",
+          "category_slug": "cooking",
+          "delivery_mode": "in_person",
+          "price_minor": 27000,
+          "price_unit": "workshop",
+          "min_age_years": 16,
+          "max_age_years": null,
+          "city": "Gdańsk",
+          "address_line": "ul. Piwna 29",
+          "cover_image_url": "/images/activity-baking.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Pracownia Monoporcji", "schedule_label": "Niedz · 11:00", "capacity": 8, "start_offset_days": 5, "hour_utc": 10, "duration_min": 210, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "ramen-domowy-bulion-i-makaron-krakow",
+          "title": "Domowy Ramen od zera — bulion, tare i jajko ajitsuke",
+          "summary": "Głębia smaku umami, olej aromatyczny i przygotowanie miski ramenu w domowej kuchni.",
+          "description": "Krok po kroku omawiamy budowę idealnego ramenu: przygotowanie tare, marynowanych jajek, chashu lub pieczonych grzybów shiitake oraz sprężystego makaronu.",
+          "category_slug": "cooking",
+          "delivery_mode": "in_person",
+          "price_minor": 23500,
+          "price_unit": "workshop",
+          "min_age_years": 16,
+          "max_age_years": null,
+          "city": "Kraków",
+          "address_line": "ul. Zabłocie 23",
+          "cover_image_url": "/images/activity-cooking.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Ramen Masterclass", "schedule_label": "Czw · 18:00", "capacity": 10, "start_offset_days": 4, "hour_utc": 17, "duration_min": 180, "sessions_count": 3 }
+          ]
+        },
+        {
+          "slug": "fermentacja-kimchi-kombucha-kiszonki-szczecin",
+          "title": "Domowa fermentacja — kimchi, kombucha i sezonowe kiszonki",
+          "summary": "Naturalne probiotyki w słoiku: nauka bezpiecznej fermentacji mlekowej i octowej.",
+          "description": "Przygotujesz własny słoik koreańskiego kimchi, nastawisz pierwszą kombuchę z grzybkiem SCOBY i dowiesz się, jak kisić warzywa bez pleśni przez cały rok.",
+          "category_slug": "cooking",
+          "delivery_mode": "in_person",
+          "price_minor": 17500,
+          "price_unit": "workshop",
+          "min_age_years": 16,
+          "max_age_years": null,
+          "city": "Szczecin",
+          "address_line": "ul. Jagiellońska 15",
+          "cover_image_url": "/images/activity-coffee.jpg",
+          "featured": false,
+          "groups": [
+            { "name": "Fermentacja w praktyce", "schedule_label": "Sob · 12:00", "capacity": 10, "start_offset_days": 4, "hour_utc": 11, "duration_min": 150, "sessions_count": 3 }
+          ]
+        }
+      ]
+    }
+  ],
+  "customers": [
+    {
+      "email": "anna.kowalska@kursingo.test",
+      "display_name": "Anna Kowalska",
+      "children": [
+        { "first_name": "Zosia", "last_name": "Kowalska", "birth_year": 2016, "notes": "Lubi zajęcia muzyczne i plastyczne." }
+      ],
+      "bookings": [
+        { "slug": "kreatywna-pracownia-plastyczno-ruchowa", "participant_first": "Zosia", "message": "Dzień dobry! Czy na pierwsze zajęcia warto zabrać fartuszek na zmianę?" },
+        { "slug": "lekcje-gry-na-pianinie-indywidualne", "participant_first": "Zosia", "message": "Cześć, Zosia miała wcześniej rok rytmiki — bardzo się cieszy na pierwszą lekcję!" },
+        { "slug": "konwersacje-jezyk-angielski-b2-c1", "participant_first": "Anna", "message": "Hej wszystkim! Czy link do spotkania pojawi się tutaj na czacie przed zajęciami?" }
+      ],
+      "direct_chat": null
+    },
+    {
+      "email": "marek.nowak@kursingo.test",
+      "display_name": "Marek Nowak",
+      "children": [
+        { "first_name": "Filip", "last_name": "Nowak", "birth_year": 2014, "notes": "Pasjonat robotyki i sportu." }
+      ],
+      "bookings": [
+        { "slug": "robotyka-i-podstawy-pythona", "participant_first": "Filip", "message": "Cześć! Czy Filip powinien mieć własnego laptopa, czy wszystko jest na miejscu?" },
+        { "slug": "szkola-tenisa-mlodziez-warszawa", "participant_first": "Filip", "message": "Dzień dobry, Filip ma buty halowe — czy rakietę możemy wypożyczyć?" },
+        { "slug": "warsztaty-toczenia-na-kole-garncarskim", "participant_first": "Marek", "message": "Witam, po jakim czasie od warsztatów naczynia są gotowe do odbioru po wypale?" }
+      ],
+      "direct_chat": {
+        "slug": "warsztaty-toczenia-na-kole-garncarskim",
+        "message": "Dzień dobry, czy istnieje możliwość przyjścia w dwie osoby na sobotni termin?",
+        "reply": "Dzień dobry Panie Marku! Oczywiście, mamy jeszcze wolne miejsca — wystarczy dodać drugiego uczestnika w koncie i zarezerwować kolejne miejsce."
+      }
+    },
+    {
+      "email": "karolina.wisniewska@kursingo.test",
+      "display_name": "Karolina Wiśniewska",
+      "children": [],
+      "bookings": [
+        { "slug": "tenis-ziemny-dla-poczatkujacych-warszawa", "participant_first": "Karolina", "message": "Hej! Jestem zupełnie początkująca, do zobaczenia we wtorek na korcie!" },
+        { "slug": "taniec-wspolczesny-grupa-otwarta", "participant_first": "Karolina", "message": "Cześć! Czy na sali tańczymy w skarpetkach czy boso?" },
+        { "slug": "wypiek-chleba-na-zakwasie-warsztaty", "participant_first": "Karolina", "message": "Nie mogę się doczekać warsztatów! Czy słoik na zakwas zabrać swój?" }
+      ],
+      "direct_chat": null
+    },
+    {
+      "email": "tomasz.zielinski@kursingo.test",
+      "display_name": "Tomasz Zieliński",
+      "children": [
+        { "first_name": "Kuba", "last_name": "Zieliński", "birth_year": 2015, "notes": "Uwielbia szachy i piłkę nożną." }
+      ],
+      "bookings": [
+        { "slug": "szachy-od-podstaw-dla-dzieci-katowice", "participant_first": "Kuba", "message": "Dzień dobry, Kuba zna już ruchy bierek — czy ta grupa będzie dla niego odpowiednia?" },
+        { "slug": "fotografia-od-podstaw-tryb-manualny-warszawa", "participant_first": "Tomasz", "message": "Cześć! Czy na pierwsze zajęcia wystarczy bezlusterkowiec z obiektywem kitowym?" },
+        { "slug": "domowy-barista-espresso-latte-art-gdansk", "participant_first": "Tomasz", "message": "Hej, super inicjatywa — czy podczas warsztatów pracujemy też na mlekach roślinnych?" }
+      ],
+      "direct_chat": null
+    },
+    {
+      "email": "magdalena.kaczmarek@kursingo.test",
+      "display_name": "Magdalena Kaczmarek",
+      "children": [
+        { "first_name": "Maja", "last_name": "Kaczmarek", "birth_year": 2018, "notes": "Lubi balet i malowanie." }
+      ],
+      "bookings": [
+        { "slug": "balet-dla-dzieci-gdynia", "participant_first": "Maja", "message": "Dzień dobry! Jakie baletki polecacie kupić na start dla 8-latki?" },
+        { "slug": "akwarela-botaniczna-od-podstaw-krakow", "participant_first": "Magdalena", "message": "Cześć! Czy wszystkie pędzle i papier są w cenie warsztatów?" },
+        { "slug": "kuchnia-wloska-swiezy-makaron-poznan", "participant_first": "Magdalena", "message": "Hej! Czy będzie dostępna opcja wegetariańska sosu do makaronu?" }
+      ],
+      "direct_chat": null
+    },
+    {
+      "email": "piotr.kaminski@kursingo.test",
+      "display_name": "Piotr Kamiński",
+      "children": [],
+      "bookings": [
+        { "slug": "gitara-akustyczna-od-podstaw-wroclaw", "participant_first": "Piotr", "message": "Cześć, nie mam jeszcze własnej gitary — czy na pierwszą lekcję mogę skorzystać ze studyjnej?" },
+        { "slug": "boks-rekreacyjny-technika-warszawa", "participant_first": "Piotr", "message": "Hej! Czy owijki bokserskie trzeba mieć swoje na pierwsze zajęcia?" },
+        { "slug": "hiszpanski-konwersacje-od-podstaw-wroclaw", "participant_first": "Piotr", "message": "Hola! Czy grupa startuje od całkowitego zera?" }
+      ],
+      "direct_chat": null
+    }
+  ],
+  "organizer_replies": {
+    "kreatywna-pracownia-plastyczno-ruchowa": "Dzień dobry Pani Anno! Mamy fartuszki na miejscu, ale wygodne ubranie, które może się pobrudzić, zawsze się sprawdzi. Do zobaczenia!",
+    "konwersacje-jezyk-angielski-b2-c1": "Cześć Aniu! Tak, wrzucimy link i temat przewodni dzień wcześniej właśnie tutaj w czacie grupy.",
+    "robotyka-i-podstawy-pythona": "Cześć Marku! Cały sprzęt — laptopy i zestawy z czujnikami — czeka na Filipa w pracowni. Wystarczy dobry humor!",
+    "warsztaty-toczenia-na-kole-garncarskim": "Dzień dobry! Po wyschnięciu i dwukrotnym wypale prace są gotowe do odbioru po ok. 2 tygodniach — damy znać na czacie.",
+    "tenis-ziemny-dla-poczatkujacych-warszawa": "Cześć Karolino! Super, grupa jest idealna dla osób startujących od zera — rakiety testowe będą czekać na miejscu.",
+    "fotografia-od-podstaw-tryb-manualny-warszawa": "Cześć Tomaszu! Jak najbardziej, obiektyw kitowy w zupełności wystarczy do opanowania trybu manualnego i kompozycji.",
+    "domowy-barista-espresso-latte-art-gdansk": "Hej Tomaszu! Tak, oprócz mleka krowiego zawsze mamy pod ręką owsiane barista — poćwiczymy na obu.",
+    "gitara-akustyczna-od-podstaw-wroclaw": "Cześć Piotrze! Jasne, mamy w studiu kilka wygodnych gitar akustycznych dla początkujących, na spokojnie przetestujesz przed zakupem."
+  }
+}

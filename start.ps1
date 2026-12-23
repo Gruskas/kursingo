@@ -199,7 +199,6 @@ if ($InMemory) {
 
     $env:DATABASE_URL = "postgres://kurs:kurs_dev_password@127.0.0.1:5432/kurs_dev"
     $env:DB_AUTO_MIGRATE = "true"
-    $env:DB_SEED_DEMO = "true"
     $dbMode = "PostgreSQL (Docker Compose, 127.0.0.1:5432)"
 } else {
     $configuredDbUrl = Resolve-ConfigValue -EnvPath $envFile -Key "DATABASE_URL" -Default ""

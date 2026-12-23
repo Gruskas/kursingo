@@ -16,29 +16,19 @@ import {
 } from '@/components/design-system/icons';
 import { Container } from '@/components/design-system/Layout';
 import { encodeQuery } from '@/lib/api';
+import { resultsCountLabel } from '@/lib/format';
+import type { CategorySummary } from '@/lib/types';
 import { useAuth } from '@/providers/AuthProvider';
 
-const QUICK_TAGS = [
-  'Tenis',
-  'Język angielski',
-  'Ceramika',
-  'Pianino',
-  'Taniec',
-  'Robotyka',
-];
-
-const CATEGORY_OPTIONS = [
-  ['', 'Wszystkie kategorie'],
-  ['sport', 'Sport i ruch'],
-  ['languages', 'Języki obce'],
-  ['music', 'Muzyka'],
-  ['dance', 'Taniec'],
-  ['art', 'Sztuka i rękodzieło'],
-  ['coding', 'Technologia i nauka'],
-  ['cooking', 'Warsztaty kulinarne'],
-] as const;
-
-export function HeroSection() {
+export function HeroSection({
+  categories,
+  totalActivities,
+  loading,
+}: {
+  categories: CategorySummary[];
+  totalActivities: number;
+  loading: boolean;
+}) {
   const { isLoggedIn } = useAuth();
   const router = useRouter();
   const [query, setQuery] = useState('');
@@ -57,6 +47,8 @@ export function HeroSection() {
     event.preventDefault();
     goToResults(query, location, category);
   };
+
+  const quickCategories = categories.slice(0, 6);
 
   return (
     <section
@@ -159,9 +151,10 @@ export function HeroSection() {
                 onChange={(event) => setCategory(event.target.value)}
                 className="h-12 w-full min-w-0 appearance-none rounded-[var(--radius-control)] bg-transparent pl-9 pr-8 text-sm leading-normal text-ink focus:bg-surface-subtle/60 focus-ring cursor-pointer"
               >
-                {CATEGORY_OPTIONS.map(([value, label]) => (
-                  <option key={value || 'all'} value={value}>
-                    {label}
+                <option value="">Wszystkie kategorie</option>
+                {categories.map((cat) => (
+                  <option key={cat.slug} value={cat.slug}>
+                    {cat.name}
                   </option>
                 ))}
               </select>
@@ -178,34 +171,33 @@ export function HeroSection() {
           </div>
         </form>
 
-        <div className="mx-auto mt-5 flex max-w-4xl flex-wrap items-center justify-center gap-2">
-          <span className="mr-1 text-xs font-medium text-ink-muted">Popularne:</span>
-          {QUICK_TAGS.map((tag) => (
-            <button
-              key={tag}
-              type="button"
-              onClick={() => {
-                setQuery(tag);
-                goToResults(tag, location, category);
-              }}
-              className="rounded-full border border-line bg-surface px-3 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700 cursor-pointer focus-ring"
-            >
-              {tag}
-            </button>
-          ))}
-        </div>
+        {quickCategories.length > 0 ? (
+          <div className="mx-auto mt-5 flex max-w-4xl flex-wrap items-center justify-center gap-2">
+            <span className="mr-1 text-xs font-medium text-ink-muted">Popularne:</span>
+            {quickCategories.map((cat) => (
+              <button
+                key={cat.slug}
+                type="button"
+                onClick={() => goToResults('', location, cat.slug)}
+                className="rounded-full border border-line bg-surface px-3 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700 cursor-pointer focus-ring"
+              >
+                {cat.name}
+              </button>
+            ))}
+          </div>
+        ) : null}
 
         <dl className="mx-auto mt-14 grid max-w-4xl grid-cols-2 gap-6 border-t border-line pt-8 text-center sm:grid-cols-3">
           <div>
             <dt className="text-xs font-medium text-ink-muted">Kategorii zajęć</dt>
             <dd className="mt-1 font-display text-2xl font-bold tracking-tight text-ink tabular-nums">
-              7 głównych
+              {loading ? '—' : `${categories.length} głównych`}
             </dd>
           </div>
           <div>
-            <dt className="text-xs font-medium text-ink-muted">Zapisy i grupy</dt>
-            <dd className="mt-1 font-display text-2xl font-bold tracking-tight text-ink">
-              W jednym miejscu
+            <dt className="text-xs font-medium text-ink-muted">Dostępnych ofert</dt>
+            <dd className="mt-1 font-display text-2xl font-bold tracking-tight text-ink tabular-nums">
+              {loading ? '—' : resultsCountLabel(totalActivities)}
             </dd>
           </div>
           <div className="col-span-2 sm:col-span-1">

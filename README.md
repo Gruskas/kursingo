@@ -84,6 +84,8 @@ Remove-Item -Recurse -Force .\.data\postgres
 - `crates/shared` — DTO, walidacja, formatowanie
 - `web/` — Next.js App Router (`web/src/app`, `web/src/components`, `web/src/lib`, `web/src/providers`)
 - `migrations/` — migracje SQLx
+- `scripts/init-demo-data.ps1` — idempotentna inicjalizacja realistycznych danych testowych (konta organizatorów, zajęcia, grupy, terminy, konta klientów, zapisy i czaty; uruchom po starcie API: `.\scripts\init-demo-data.ps1` lub `just seed`)
+- `scripts/reset-db.ps1` — czyszczenie danych z bazy PostgreSQL z zachowaniem kategorii i migracji (`.\scripts\reset-db.ps1`, opcjonalnie `-Force`, `-ClearUploads`, `-Seed` lub `just reset-db`)
 - `infra/docker-compose.yml` — PostgreSQL 17 w Dockerze
 - `start.ps1`, `start-api.ps1`, `start-web.ps1` — launchery dev (całość / tylko API / tylko strona)
 - `justfile` — skróty zadań

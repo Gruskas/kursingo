@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { Footer } from '@/components/Footer';
 import { HeroSection } from '@/components/HeroSection';
@@ -19,11 +19,45 @@ import {
   HomeParallaxMedallions,
   ScrollProgressBar,
 } from '@/components/ParallaxBackdrop';
+import { getJson } from '@/lib/api';
+import type { ActivityListResponse, ActivitySummary, CategorySummary } from '@/lib/types';
 import { useHomeParallax } from '@/lib/useHomeParallax';
 
 export default function HomePage() {
   const stageRef = useRef<HTMLDivElement>(null);
-  useHomeParallax(stageRef);
+
+  const [categories, setCategories] = useState<CategorySummary[]>([]);
+  const [activities, setActivities] = useState<ActivitySummary[]>([]);
+  const [availableCities, setAvailableCities] = useState<string[]>([]);
+  const [totalActivities, setTotalActivities] = useState<number>(0);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    Promise.all([
+      getJson<CategorySummary[]>('/api/v1/categories', { signal: controller.signal }),
+      getJson<ActivityListResponse>('/api/v1/activities?per_page=24', {
+        signal: controller.signal,
+      }),
+    ])
+      .then(([cats, list]) => {
+        setCategories(cats);
+        setActivities(list.items);
+        setAvailableCities(list.available_cities);
+        setTotalActivities(list.total);
+      })
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === 'AbortError') return;
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+
+    return () => controller.abort();
+  }, []);
+
+  useHomeParallax(stageRef, `${loading ? 0 : 1}-${categories.length}-${activities.length}`);
 
   return (
     <div
@@ -36,13 +70,21 @@ export default function HomePage() {
       <HomeParallaxMedallions />
       <Navbar />
       <main className="relative z-10 flex-1">
-        <HeroSection />
-        <CategoriesSection />
-        <FeaturedSection />
-        <RecommendedSection />
-        <NearbySection />
+        <HeroSection
+          categories={categories}
+          totalActivities={totalActivities}
+          loading={loading}
+        />
+        <CategoriesSection categories={categories} loading={loading} />
+        <FeaturedSection activities={activities} loading={loading} />
+        <RecommendedSection activities={activities} loading={loading} />
+        <NearbySection
+          activities={activities}
+          availableCities={availableCities}
+          loading={loading}
+        />
         <HowItWorksSection />
-        <BenefitsSection />
+        <BenefitsSection activities={activities} />
         <CtaSection />
       </main>
       <div className="relative z-10">

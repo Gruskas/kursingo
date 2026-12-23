@@ -24,6 +24,14 @@ docker:
 db:
     docker compose -f infra/docker-compose.yml up -d --wait
 
+# Inicjalizacja realistycznych danych testowych (organizatorzy, zajecia, zapisy, czaty)
+seed:
+    ./scripts/init-demo-data.ps1
+
+# Wyczyszczenie wszystkich danych z bazy (z zachowaniem kategorii i migracji)
+reset-db:
+    ./scripts/reset-db.ps1
+
 # Build produkcyjny: serwer (bez feature embedded-db) + Next.js
 prod-build:
     cargo build --release --package kurs-server

@@ -97,7 +97,7 @@ export function Footer() {
 
         <div className="mt-12 flex flex-col gap-3 border-t border-line pt-6 text-xs text-ink-muted sm:flex-row sm:items-center sm:justify-between">
           <p>© 2026 Kursingo. Wszelkie prawa zastrzeżone.</p>
-          <p>Podgląd frontu · oferty prezentowane na stronie są danymi przykładowymi.</p>
+          <p>Zajęcia, kursy i warsztaty — stacjonarnie i online.</p>
         </div>
       </Container>
     </footer>

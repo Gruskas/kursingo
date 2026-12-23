@@ -49,8 +49,6 @@ pub struct AppConfig {
     pub db_max_connections: u32,
     pub db_auto_migrate: bool,
     pub db_seed_demo: bool,
-    #[cfg_attr(not(feature = "embedded-db"), allow(dead_code))]
-    pub db_seed_demo_explicit: bool,
     pub allow_in_memory_db: bool,
     #[cfg_attr(not(feature = "embedded-db"), allow(dead_code))]
     pub embedded_pg_port: u16,
@@ -139,9 +137,6 @@ impl AppConfig {
         };
 
         let db_auto_migrate = parse_bool_env("DB_AUTO_MIGRATE", false)?;
-        let db_seed_demo_explicit = env::var("DB_SEED_DEMO")
-            .ok()
-            .is_some_and(|v| !v.trim().is_empty());
         let db_seed_demo = parse_bool_env("DB_SEED_DEMO", false)?;
         let allow_in_memory_db = parse_bool_env("ALLOW_IN_MEMORY_DB", false)?;
         let embedded_pg_port = parse_port_env("EMBEDDED_PG_PORT", DEFAULT_EMBEDDED_PG_PORT)?;
@@ -157,7 +152,6 @@ impl AppConfig {
             db_max_connections,
             db_auto_migrate,
             db_seed_demo,
-            db_seed_demo_explicit,
             allow_in_memory_db,
             embedded_pg_port,
         })

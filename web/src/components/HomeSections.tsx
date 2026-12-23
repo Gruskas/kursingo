@@ -1,11 +1,11 @@
 'use client';
 
-import { useState, type CSSProperties } from 'react';
+import { useMemo, useState, type CSSProperties } from 'react';
 import Link from 'next/link';
 
-import { ActivityCard } from '@/components/ActivityCard';
+import { LiveActivityCard } from '@/components/LiveActivityCard';
 import { Badge } from '@/components/design-system/Badge';
-import { composeButtonClasses } from '@/components/design-system/Button';
+import { LinkButton, composeButtonClasses } from '@/components/design-system/Button';
 import { Card } from '@/components/design-system/Card';
 import {
   IconActivity,
@@ -15,6 +15,7 @@ import {
   IconCode,
   IconDumbbell,
   IconGlobe,
+  IconGrid,
   IconLayers,
   IconMusic,
   IconPalette,
@@ -24,32 +25,34 @@ import {
   IconUtensils,
 } from '@/components/design-system/icons';
 import { Section, SectionHeading } from '@/components/design-system/Layout';
-import {
-  allDemoActivities,
-  DEMO_CATEGORIES,
-  DEMO_CITIES,
-  FEATURED_ACTIVITIES,
-  RECOMMENDED_ACTIVITIES,
-  type CategoryIcon,
-} from '@/lib/demo';
+import { formatAgeRangeOr, resultsCountLabel } from '@/lib/format';
+import type { ActivitySummary, CategorySummary } from '@/lib/types';
 import { useAuth } from '@/providers/AuthProvider';
 
-function renderCategoryIcon(icon: CategoryIcon) {
-  switch (icon) {
+function renderCategoryIcon(iconKey: string) {
+  switch (iconKey) {
+    case 'dumbbell':
     case 'sport':
       return <IconDumbbell className="h-5 w-5" />;
+    case 'globe':
     case 'languages':
       return <IconGlobe className="h-5 w-5" />;
     case 'music':
       return <IconMusic className="h-5 w-5" />;
+    case 'activity':
     case 'dance':
       return <IconActivity className="h-5 w-5" />;
+    case 'palette':
     case 'art':
       return <IconPalette className="h-5 w-5" />;
+    case 'code':
     case 'coding':
       return <IconCode className="h-5 w-5" />;
+    case 'utensils':
     case 'cooking':
       return <IconUtensils className="h-5 w-5" />;
+    default:
+      return <IconGrid className="h-5 w-5" />;
   }
 }
 
@@ -57,7 +60,13 @@ function revealStyle(delayMs: number): CSSProperties {
   return { '--reveal-delay': `${delayMs}ms` } as CSSProperties;
 }
 
-export function CategoriesSection() {
+export function CategoriesSection({
+  categories,
+  loading,
+}: {
+  categories: CategorySummary[];
+  loading: boolean;
+}) {
   return (
     <Section id="kategorie" surface="canvas" className="home-section-canvas">
       <div
@@ -78,65 +87,85 @@ export function CategoriesSection() {
         </Link>
       </div>
 
-      <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {DEMO_CATEGORIES.map((cat, idx) => (
+      {loading ? (
+        <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {Array.from({ length: 8 }, (_, idx) => (
+            <div
+              key={idx}
+              className="h-36 animate-pulse rounded-[var(--radius-card)] border border-line bg-surface"
+            />
+          ))}
+        </div>
+      ) : (
+        <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {categories.map((cat) => (
+            <Link
+              key={cat.slug}
+              href={`/szukaj?category=${cat.slug}`}
+              className="group focus-ring rounded-[var(--radius-card)]"
+            >
+              <Card padding="md" interactive className="h-full">
+                <div className="flex items-start justify-between gap-3">
+                  <span className="inline-flex h-11 w-11 items-center justify-center rounded-[var(--radius-control)] bg-brand-100 text-brand-600 transition-colors group-hover:bg-brand-500 group-hover:text-white">
+                    {renderCategoryIcon(cat.icon_key)}
+                  </span>
+                  <span className="text-xs font-semibold text-ink-muted tabular-nums">
+                    {resultsCountLabel(cat.activity_count)}
+                  </span>
+                </div>
+                <h3 className="mt-4 font-display text-base font-semibold text-ink group-hover:text-brand-600 transition-colors">
+                  {cat.name}
+                </h3>
+                {cat.description ? (
+                  <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
+                    {cat.description}
+                  </p>
+                ) : null}
+              </Card>
+            </Link>
+          ))}
+
           <Link
-            key={cat.slug}
-            href={`/szukaj?category=${cat.slug}`}
-            data-scroll-reveal=""
-            style={revealStyle((idx % 4) * 55)}
-            className="scroll-reveal group focus-ring rounded-[var(--radius-card)]"
+            href="/szukaj"
+            className="group focus-ring rounded-[var(--radius-card)]"
           >
-            <Card padding="md" interactive className="h-full">
+            <Card
+              padding="md"
+              interactive
+              className="h-full border-brand-200/80 bg-brand-50/50 dark:border-brand-500/30 dark:bg-brand-500/10"
+            >
               <div className="flex items-start justify-between gap-3">
-                <span className="inline-flex h-11 w-11 items-center justify-center rounded-[var(--radius-control)] bg-brand-100 text-brand-600 transition-colors group-hover:bg-brand-500 group-hover:text-white">
-                  {renderCategoryIcon(cat.icon)}
+                <span className="inline-flex h-11 w-11 items-center justify-center rounded-[var(--radius-control)] bg-brand-500 text-white transition-transform duration-150 group-hover:scale-105">
+                  <IconSearch className="h-5 w-5" />
                 </span>
-                <span className="text-xs font-semibold text-ink-muted tabular-nums">
-                  {cat.listingCount}
-                </span>
+                <IconArrowRight className="h-4 w-4 text-brand-600 transition-transform duration-150 group-hover:translate-x-0.5" />
               </div>
-              <h3 className="mt-4 font-display text-base font-semibold text-ink group-hover:text-brand-600 transition-colors">
-                {cat.label}
+              <h3 className="mt-4 font-display text-base font-semibold text-brand-700 dark:text-brand-800">
+                Wszystkie zajęcia
               </h3>
               <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
-                {cat.subtitle}
+                Przeglądaj pełny katalog — filtruj po mieście, wieku i cenie
               </p>
             </Card>
           </Link>
-        ))}
-
-        <Link
-          href="/szukaj"
-          data-scroll-reveal=""
-          style={revealStyle(3 * 55)}
-          className="scroll-reveal group focus-ring rounded-[var(--radius-card)]"
-        >
-          <Card
-            padding="md"
-            interactive
-            className="h-full border-brand-200/80 bg-brand-50/50 dark:border-brand-500/30 dark:bg-brand-500/10"
-          >
-            <div className="flex items-start justify-between gap-3">
-              <span className="inline-flex h-11 w-11 items-center justify-center rounded-[var(--radius-control)] bg-brand-500 text-white transition-transform duration-150 group-hover:scale-105">
-                <IconSearch className="h-5 w-5" />
-              </span>
-              <IconArrowRight className="h-4 w-4 text-brand-600 transition-transform duration-150 group-hover:translate-x-0.5" />
-            </div>
-            <h3 className="mt-4 font-display text-base font-semibold text-brand-700 dark:text-brand-800">
-              Wszystkie zajęcia
-            </h3>
-            <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
-              Przeglądaj pełny katalog — filtruj po mieście, wieku i cenie
-            </p>
-          </Card>
-        </Link>
-      </div>
+        </div>
+      )}
     </Section>
   );
 }
 
-export function FeaturedSection() {
+export function FeaturedSection({
+  activities,
+  loading,
+}: {
+  activities: ActivitySummary[];
+  loading: boolean;
+}) {
+  const featured = useMemo(() => {
+    const marked = activities.filter((item) => item.is_featured);
+    return (marked.length > 0 ? marked : activities).slice(0, 3);
+  }, [activities]);
+
   return (
     <Section
       id="wyroznione"
@@ -150,28 +179,74 @@ export function FeaturedSection() {
         <SectionHeading
           eyebrow="Wybrane dla Ciebie"
           title="Wyróżnione zajęcia"
-          subtitle="Przykładowe oferty pokazujące, jak przejrzyście prezentujemy grupy, terminy i ceny."
+          subtitle="Sprawdzone oferty z przejrzystymi grupami, terminami i ceną."
         />
-        <Badge tone="outline">Dane przykładowe</Badge>
+        <Link
+          href="/szukaj"
+          className="inline-flex items-center gap-1.5 text-sm font-medium text-brand-600 hover:text-brand-700 transition-colors shrink-0"
+        >
+          Zobacz cały katalog
+          <IconArrowRight className="h-4 w-4" />
+        </Link>
       </div>
 
-      <div className="mt-10 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-        {FEATURED_ACTIVITIES.map((item, idx) => (
-          <div
-            key={item.id}
-            data-scroll-reveal=""
-            style={revealStyle(idx * 70)}
-            className="scroll-reveal h-full [&>*]:h-full"
-          >
-            <ActivityCard activity={item} />
+      {loading ? (
+        <div className="mt-10 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+          {[1, 2, 3].map((k) => (
+            <div
+              key={k}
+              className="h-[24rem] animate-pulse rounded-[var(--radius-card)] border border-line bg-surface-subtle"
+            />
+          ))}
+        </div>
+      ) : featured.length === 0 ? (
+        <Card padding="lg" className="mt-10 text-center">
+          <p className="font-display text-base font-semibold text-ink">
+            Brak opublikowanych zajęć
+          </p>
+          <p className="mt-1 text-sm text-ink-secondary">
+            Gdy organizatorzy opublikują pierwsze oferty, pojawią się tutaj automatycznie.
+          </p>
+          <div className="mt-5 flex justify-center">
+            <LinkButton href="/organizer" variant="primary" size="sm">
+              Dodaj pierwsze zajęcia
+            </LinkButton>
           </div>
-        ))}
-      </div>
+        </Card>
+      ) : (
+        <div className="mt-10 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+          {featured.map((item) => (
+            <div key={item.id} className="h-full">
+              <LiveActivityCard activity={item} />
+            </div>
+          ))}
+        </div>
+      )}
     </Section>
   );
 }
 
-export function RecommendedSection() {
+export function RecommendedSection({
+  activities,
+  loading,
+}: {
+  activities: ActivitySummary[];
+  loading: boolean;
+}) {
+  const recommended = useMemo(() => {
+    const featuredIds = new Set(
+      (activities.some((a) => a.is_featured)
+        ? activities.filter((a) => a.is_featured)
+        : activities
+      )
+        .slice(0, 3)
+        .map((a) => a.id),
+    );
+    return activities.filter((item) => !featuredIds.has(item.id)).slice(0, 3);
+  }, [activities]);
+
+  if (!loading && recommended.length === 0) return null;
+
   return (
     <Section id="polecane" surface="canvas" className="home-section-canvas">
       <div data-scroll-reveal="" className="scroll-reveal">
@@ -182,30 +257,70 @@ export function RecommendedSection() {
         />
       </div>
 
-      <div className="mt-10 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-        {RECOMMENDED_ACTIVITIES.map((item, idx) => (
-          <div
-            key={item.id}
-            data-scroll-reveal=""
-            style={revealStyle(idx * 70)}
-            className="scroll-reveal h-full [&>*]:h-full"
-          >
-            <ActivityCard activity={item} />
-          </div>
-        ))}
-      </div>
+      {loading ? (
+        <div className="mt-10 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+          {[1, 2, 3].map((k) => (
+            <div
+              key={k}
+              className="h-[24rem] animate-pulse rounded-[var(--radius-card)] border border-line bg-surface-subtle"
+            />
+          ))}
+        </div>
+      ) : (
+        <div className="mt-10 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+          {recommended.map((item) => (
+            <div key={item.id} className="h-full">
+              <LiveActivityCard activity={item} />
+            </div>
+          ))}
+        </div>
+      )}
     </Section>
   );
 }
 
-export function NearbySection() {
+export function NearbySection({
+  activities,
+  availableCities,
+  loading,
+}: {
+  activities: ActivitySummary[];
+  availableCities: string[];
+  loading: boolean;
+}) {
   const [selectedCity, setSelectedCity] = useState('Wszystkie');
 
-  const all = allDemoActivities();
-  const filtered =
-    selectedCity === 'Wszystkie'
-      ? all.slice(0, 3)
-      : all.filter((item) => item.city === selectedCity);
+  const hasOnline = useMemo(
+    () =>
+      activities.some(
+        (item) => item.delivery_mode === 'online' || item.delivery_mode === 'hybrid',
+      ),
+    [activities],
+  );
+
+  const cityTabs = useMemo(() => {
+    const list = ['Wszystkie', ...availableCities];
+    if (hasOnline) list.push('Online');
+    return list;
+  }, [availableCities, hasOnline]);
+
+  const activeCity = cityTabs.includes(selectedCity) ? selectedCity : 'Wszystkie';
+
+  const filtered = useMemo(() => {
+    if (activeCity === 'Wszystkie') return activities.slice(0, 6);
+    if (activeCity === 'Online') {
+      return activities
+        .filter(
+          (item) => item.delivery_mode === 'online' || item.delivery_mode === 'hybrid',
+        )
+        .slice(0, 6);
+    }
+    return activities
+      .filter((item) => item.city?.toLowerCase() === activeCity.toLowerCase())
+      .slice(0, 6);
+  }, [activities, activeCity]);
+
+  if (!loading && activities.length === 0) return null;
 
   return (
     <Section id="w-okolicy" surface="white" className="home-section-surface border-y border-line">
@@ -216,12 +331,12 @@ export function NearbySection() {
         <SectionHeading
           eyebrow="Blisko Ciebie"
           title="Popularne w Twojej okolicy"
-          subtitle="Przełącz miasto, aby zobaczyć podgląd filtrowania zajęć po lokalizacji lub trybie online."
+          subtitle="Przełącz miasto, aby od razu zobaczyć dostępne zajęcia lokalne lub online."
         />
 
         <div className="flex flex-wrap gap-2" role="tablist" aria-label="Filtr miasta">
-          {DEMO_CITIES.map((city) => {
-            const isActive = selectedCity === city;
+          {cityTabs.map((city) => {
+            const isActive = activeCity === city;
             return (
               <button
                 key={city}
@@ -242,15 +357,30 @@ export function NearbySection() {
         </div>
       </div>
 
-      <div
-        data-scroll-reveal=""
-        style={revealStyle(80)}
-        className="scroll-reveal mt-10 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3"
-      >
-        {filtered.map((item) => (
-          <ActivityCard key={item.id} activity={item} />
-        ))}
-      </div>
+      {loading ? (
+        <div className="mt-10 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+          {[1, 2, 3].map((k) => (
+            <div
+              key={k}
+              className="h-[24rem] animate-pulse rounded-[var(--radius-card)] border border-line bg-surface-subtle"
+            />
+          ))}
+        </div>
+      ) : filtered.length === 0 ? (
+        <Card padding="md" className="mt-10 text-center">
+          <p className="text-sm text-ink-secondary">
+            Brak zajęć w wybranej lokalizacji.
+          </p>
+        </Card>
+      ) : (
+        <div className="mt-10 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+          {filtered.map((item) => (
+            <div key={item.id} className="h-full">
+              <LiveActivityCard activity={item} />
+            </div>
+          ))}
+        </div>
+      )}
     </Section>
   );
 }
@@ -280,7 +410,7 @@ export function HowItWorksSection() {
         <SectionHeading
           eyebrow="Jak to działa"
           title="Od pomysłu do pierwszych zajęć w trzech krokach"
-          subtitle="Projektujemy platformę tak, aby zapis na zajęcia trwał minutę — bez telefonów i rozrzuconych wiadomości."
+          subtitle="Zapis na zajęcia trwa minutę — bez telefonów i rozrzuconych wiadomości."
           align="center"
         />
       </div>
@@ -308,18 +438,20 @@ const PARTICIPANT_POINTS = [
   'Wiarygodne informacje o wieku, poziomie i wielkości grupy',
   'Przejrzysty podział na zajęcia stacjonarne i online',
   'Wygodne zarządzanie zapisami dla siebie i dzieci w jednym miejscu',
-  'Czytelne zasady rezygnacji i przypomnienia o nadchodzących spotkaniach',
+  'Czytelne zasady rezygnacji i bezpośredni kontakt z organizatorem',
 ];
 
 const ORGANIZER_POINTS = [
   'Tworzenie zajęć, cyklicznych grup i limitów miejsc w kilku kliknięciach',
-  'Przejrzyste listy uczestników oraz wygodne sprawdzanie obecności',
+  'Przejrzyste listy uczestników oraz wygodne zarządzanie terminami',
   'Dotarcie do lokalnych rodziców, uczniów i dorosłych szukających zajęć',
   'Dedykowane czaty grupowe i szybki kontakt z zapisanymi uczestnikami',
 ];
 
-export function BenefitsSection() {
+export function BenefitsSection({ activities }: { activities: ActivitySummary[] }) {
   const { isLoggedIn } = useAuth();
+  const sampleFirst = activities[0] ?? null;
+  const sampleSecond = activities[1] ?? null;
 
   return (
     <Section id="korzysci" surface="white" className="home-section-surface">
@@ -360,33 +492,53 @@ export function BenefitsSection() {
               <Badge tone="brand">Ten tydzień</Badge>
             </div>
             <div className="mt-4 space-y-3">
-              <div className="flex items-center justify-between rounded-[var(--radius-control)] border border-line bg-surface p-3.5">
-                <div className="flex items-center gap-3">
-                  <span className="flex h-9 w-9 items-center justify-center rounded-[var(--radius-control)] bg-brand-100 text-brand-600">
-                    <IconCalendar className="h-4 w-4" />
-                  </span>
-                  <div>
-                    <p className="text-sm font-semibold text-ink">Tenis ziemny · grupa A</p>
-                    <p className="text-xs text-ink-muted">Wtorek, 18:30</p>
+              {sampleFirst ? (
+                <Link
+                  href={`/zajecia/${sampleFirst.slug}`}
+                  className="flex items-center justify-between gap-3 rounded-[var(--radius-control)] border border-line bg-surface p-3.5 transition-colors hover:border-brand-300"
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius-control)] bg-brand-100 text-brand-600">
+                      <IconCalendar className="h-4 w-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-ink">
+                        {sampleFirst.title}
+                      </p>
+                      <p className="truncate text-xs text-ink-muted">
+                        {sampleFirst.next_schedule_label ?? sampleFirst.organizer_name}
+                      </p>
+                    </div>
                   </div>
-                </div>
-                <Badge tone="success">Zapisano</Badge>
-              </div>
-              <div className="flex items-center justify-between rounded-[var(--radius-control)] border border-line bg-surface p-3.5">
-                <div className="flex items-center gap-3">
-                  <span className="flex h-9 w-9 items-center justify-center rounded-[var(--radius-control)] bg-brand-100 text-brand-600">
-                    <IconUsers className="h-4 w-4" />
-                  </span>
-                  <div>
-                    <p className="text-sm font-semibold text-ink">Robotyka i Python</p>
-                    <p className="text-xs text-ink-muted">Piątek, 16:30</p>
+                  <Badge tone="success">Dostępne</Badge>
+                </Link>
+              ) : null}
+              {sampleSecond ? (
+                <Link
+                  href={`/zajecia/${sampleSecond.slug}`}
+                  className="flex items-center justify-between gap-3 rounded-[var(--radius-control)] border border-line bg-surface p-3.5 transition-colors hover:border-brand-300"
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius-control)] bg-brand-100 text-brand-600">
+                      <IconUsers className="h-4 w-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-ink">
+                        {sampleSecond.title}
+                      </p>
+                      <p className="truncate text-xs text-ink-muted">
+                        {sampleSecond.next_schedule_label ?? sampleSecond.organizer_name}
+                      </p>
+                    </div>
                   </div>
-                </div>
-                <Badge tone="neutral">10–14 lat</Badge>
-              </div>
-              <div className="flex items-center justify-between rounded-[var(--radius-control)] border border-line bg-surface p-3.5">
+                  <Badge tone="neutral">
+                    {formatAgeRangeOr(sampleSecond.min_age_years, sampleSecond.max_age_years)}
+                  </Badge>
+                </Link>
+              ) : null}
+              <div className="flex items-center justify-between gap-3 rounded-[var(--radius-control)] border border-line bg-surface p-3.5">
                 <div className="flex items-center gap-3">
-                  <span className="flex h-9 w-9 items-center justify-center rounded-[var(--radius-control)] bg-brand-100 text-brand-600">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius-control)] bg-brand-100 text-brand-600">
                     <IconShieldCheck className="h-4 w-4" />
                   </span>
                   <div>
@@ -394,7 +546,7 @@ export function BenefitsSection() {
                     <p className="text-xs text-ink-muted">Osobne profile opiekuna i uczestnika</p>
                   </div>
                 </div>
-                <Badge tone="outline">Plan</Badge>
+                <Badge tone="outline">Konto</Badge>
               </div>
             </div>
           </Card>
@@ -431,8 +583,8 @@ export function BenefitsSection() {
                 <p className="mt-1 text-white/60">Cykliczne harmonogramy</p>
               </div>
               <div className="rounded-[var(--radius-control)] border border-white/10 bg-white/5 p-3.5">
-                <p className="font-semibold text-white">Lista obecności</p>
-                <p className="mt-1 text-white/60">Historia i frekwencja</p>
+                <p className="font-semibold text-white">Lista zapisów</p>
+                <p className="mt-1 text-white/60">Eksport i czaty grup</p>
               </div>
             </div>
           </Card>
@@ -503,8 +655,8 @@ export function CtaSection() {
             Gotowy na nowe zajęcia lub nowych uczestników?
           </h2>
           <p className="mt-3.5 text-base leading-relaxed text-ink-secondary">
-            Budujemy platformę etap po etapie. Sprawdź przykładową ofertę lub wróć do
-            wyszukiwarki, aby przetestować interfejs.
+            Przeglądaj dostępne zajęcia w Twoim mieście i online albo załóż konto
+            organizatora i zacznij przyjmować zapisy.
           </p>
           <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
             <Link

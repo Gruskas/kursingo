@@ -102,12 +102,7 @@ async fn main() -> anyhow::Result<()> {
                 db::run_migrations(&pool).await?;
                 tracing::info!("PostgreSQL migrations applied");
 
-                let should_seed = if app_config.db_seed_demo_explicit {
-                    app_config.db_seed_demo
-                } else {
-                    true
-                };
-                if should_seed {
+                if app_config.db_seed_demo {
                     db::seed::seed_dev_catalog(&pool, app_config.env).await?;
                     tracing::info!("development marketplace demo catalog seeded");
                 }
