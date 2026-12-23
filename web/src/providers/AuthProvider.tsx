@@ -6,8 +6,10 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
 
 import { getJson, postJson } from '@/lib/api';
 import type {
@@ -18,6 +20,61 @@ import type {
 } from '@/lib/types';
 
 const MODE_STORAGE_KEY = 'kurs_account_mode';
+
+export interface ModeMotionState {
+  phase: 'idle' | 'leaving' | 'entering';
+  target: AccountMode | null;
+  originPath: string | null;
+}
+
+const IDLE_MOTION: ModeMotionState = {
+  phase: 'idle',
+  target: null,
+  originPath: null,
+};
+
+export function modeStageClass(
+  motion: ModeMotionState,
+  currentPath?: string,
+): string {
+  if (motion.phase === 'idle' || !motion.target) return '';
+  if (motion.phase === 'leaving') {
+    // Once the destination route mounts, enter immediately on frame 1 (no flicker).
+    if (
+      currentPath !== undefined &&
+      motion.originPath !== null &&
+      currentPath !== motion.originPath
+    ) {
+      return motion.target === 'organizer'
+        ? 'mode-stage-enter-to-organizer'
+        : 'mode-stage-enter-to-customer';
+    }
+    return motion.target === 'organizer'
+      ? 'mode-stage-leave-to-organizer'
+      : 'mode-stage-leave-to-customer';
+  }
+  return motion.target === 'organizer'
+    ? 'mode-stage-enter-to-organizer'
+    : 'mode-stage-enter-to-customer';
+}
+
+export function modeNavFadeClass(
+  motion: ModeMotionState,
+  currentPath?: string,
+): string {
+  if (motion.phase === 'leaving') {
+    if (
+      currentPath !== undefined &&
+      motion.originPath !== null &&
+      currentPath !== motion.originPath
+    ) {
+      return 'mode-nav-fade-in';
+    }
+    return 'mode-nav-fade-out';
+  }
+  if (motion.phase === 'entering') return 'mode-nav-fade-in';
+  return '';
+}
 
 function loadStoredMode(): AccountMode | null {
   try {
@@ -42,6 +99,19 @@ function clearStoredMode() {
   } catch {
     // ignore
   }
+}
+
+function prefersReducedMotion(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false;
+  }
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function waitMs(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    window.setTimeout(resolve, ms);
+  });
 }
 
 export function userHasOrganizerAccess(
@@ -70,11 +140,17 @@ export function defaultModeForUser(
   return 'customer';
 }
 
+export interface SwitchModeOptions {
+  navigateTo?: string;
+}
+
 interface AuthContextValue {
   user: AuthUserResponse | null;
   loaded: boolean;
   mode: AccountMode;
   switchingMode: boolean;
+  transitionTarget: AccountMode | null;
+  modeMotion: ModeMotionState;
   hasOrganizerAccess: boolean;
   isLoggedIn: boolean;
   isOrganizerMode: boolean;
@@ -83,16 +159,35 @@ interface AuthContextValue {
   setMode: (mode: AccountMode) => void;
   clearSession: () => void;
   logout: () => Promise<void>;
-  switchMode: (target: AccountMode) => Promise<void>;
+  switchMode: (target: AccountMode, options?: SwitchModeOptions) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const router = useRouter();
+  const pathname = usePathname();
+
   const [user, setUser] = useState<AuthUserResponse | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [mode, setModeState] = useState<AccountMode>('customer');
   const [switchingMode, setSwitchingMode] = useState(false);
+  const [modeMotion, setModeMotion] = useState<ModeMotionState>(IDLE_MOTION);
+
+  const routeWaitRef = useRef<{
+    expectedPath: string;
+    resolve: () => void;
+  } | null>(null);
+  const pathnameRef = useRef(pathname);
+
+  useEffect(() => {
+    pathnameRef.current = pathname;
+    const pending = routeWaitRef.current;
+    if (pending && pathname === pending.expectedPath) {
+      routeWaitRef.current = null;
+      pending.resolve();
+    }
+  }, [pathname]);
 
   const setMode = useCallback((next: AccountMode) => {
     setModeState(next);
@@ -132,31 +227,94 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [clearSession]);
 
   const switchMode = useCallback(
-    async (target: AccountMode) => {
+    async (target: AccountMode, options?: SwitchModeOptions) => {
       if (switchingMode) return;
       const currentUser = user;
       if (!currentUser) {
         throw new Error('Wymagane logowanie.');
       }
 
-      if (userHasModeRole(currentUser, target)) {
-        setMode(target);
+      const navigateTo = options?.navigateTo;
+      const normalizedNavPath = navigateTo ? navigateTo.split('?')[0] : null;
+      const hasRole = userHasModeRole(currentUser, target);
+      const alreadyInTarget = mode === target && hasRole;
+
+      if (alreadyInTarget) {
+        if (navigateTo && normalizedNavPath !== pathnameRef.current) {
+          router.push(navigateTo);
+        }
         return;
       }
 
       setSwitchingMode(true);
+
+      if (prefersReducedMotion()) {
+        try {
+          if (!hasRole) {
+            const updated = await postJson<SwitchModeRequest, AuthUserResponse>(
+              '/api/v1/auth/mode',
+              { mode: target },
+            );
+            setUser(updated);
+          }
+          setMode(target);
+          if (navigateTo && normalizedNavPath !== pathnameRef.current) {
+            router.push(navigateTo);
+          }
+        } finally {
+          setSwitchingMode(false);
+        }
+        return;
+      }
+
       try {
-        const updated = await postJson<SwitchModeRequest, AuthUserResponse>(
-          '/api/v1/auth/mode',
-          { mode: target },
+        const originPath = pathnameRef.current;
+        // Start sliding pill + leaving content immediately while any API call runs.
+        setModeMotion({ phase: 'leaving', target, originPath });
+
+        const apiPromise = hasRole
+          ? Promise.resolve<AuthUserResponse | null>(null)
+          : postJson<SwitchModeRequest, AuthUserResponse>('/api/v1/auth/mode', {
+              mode: target,
+            });
+
+        const [, updatedUser] = await Promise.all([waitMs(130), apiPromise]);
+
+        if (updatedUser) {
+          setUser(updatedUser);
+        }
+
+        const shouldNavigate = Boolean(
+          navigateTo &&
+            normalizedNavPath &&
+            normalizedNavPath !== pathnameRef.current,
         );
-        setUser(updated);
-        setMode(target);
+
+        if (shouldNavigate && navigateTo && normalizedNavPath) {
+          const routeArrived = new Promise<void>((resolve) => {
+            routeWaitRef.current = { expectedPath: normalizedNavPath, resolve };
+          });
+          setMode(target);
+          router.push(navigateTo);
+          await Promise.race([routeArrived, waitMs(1200)]);
+          routeWaitRef.current = null;
+          setModeMotion({ phase: 'entering', target, originPath: null });
+        } else {
+          if (typeof window !== 'undefined') {
+            window.scrollTo({ top: 0, behavior: 'auto' });
+          }
+          setMode(target);
+          setModeMotion({ phase: 'entering', target, originPath: null });
+        }
+
+        await waitMs(330);
       } finally {
+        routeWaitRef.current = null;
+        setModeMotion(IDLE_MOTION);
         setSwitchingMode(false);
       }
     },
-    [setMode, switchingMode, user],
+    [mode, router, setMode, switchingMode, user],
   );
 
   useEffect(() => {
@@ -189,6 +347,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       loaded,
       mode,
       switchingMode,
+      transitionTarget: modeMotion.target,
+      modeMotion,
       hasOrganizerAccess: userHasOrganizerAccess(user),
       isLoggedIn: Boolean(user),
       isOrganizerMode: mode === 'organizer',
@@ -204,6 +364,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       loaded,
       mode,
       switchingMode,
+      modeMotion,
       setAuthenticatedUser,
       updateUser,
       setMode,

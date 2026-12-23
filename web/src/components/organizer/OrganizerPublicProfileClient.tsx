@@ -107,10 +107,10 @@ export default function OrganizerPublicProfileClient() {
                     <img
                       src={profile.avatar_url}
                       alt={profile.display_name}
-                      className="h-20 w-20 shrink-0 rounded-2xl object-cover shadow-xs"
+                      className="h-20 w-20 shrink-0 rounded-full object-cover shadow-xs"
                     />
                   ) : (
-                    <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl bg-brand-500 font-display text-2xl font-bold text-white shadow-card">
+                    <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-full bg-brand-100 font-display text-2xl font-bold text-brand-700 shadow-xs">
                       {initialOf(profile.display_name)}
                     </div>
                   )}

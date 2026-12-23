@@ -105,6 +105,7 @@ html.dark {
     background-color: var(--color-canvas);
     color: var(--color-ink);
     scroll-behavior: smooth;
+    scrollbar-gutter: stable;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
@@ -286,6 +287,69 @@ html.scroll-reveal-ready .scroll-reveal.is-revealed {
   transform: translate3d(0, 0, 0) scale(1);
 }
 
+/* Smooth element-level transitions when switching between Klient and Organizator */
+@keyframes modeStageLeave {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0);
+  }
+}
+
+@keyframes modeStageEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes modeNavFadeOut {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes modeNavFadeIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 4px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.mode-stage-leave-to-organizer,
+.mode-stage-leave-to-customer {
+  animation: modeStageLeave 120ms cubic-bezier(0.4, 0, 1, 1) forwards;
+  pointer-events: none;
+}
+
+.mode-stage-enter-to-organizer,
+.mode-stage-enter-to-customer {
+  animation: modeStageEnter 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.mode-nav-fade-out {
+  animation: modeNavFadeOut 110ms ease-out forwards;
+  pointer-events: none;
+}
+
+.mode-nav-fade-in {
+  animation: modeNavFadeIn 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
@@ -302,5 +366,14 @@ html.scroll-reveal-ready .scroll-reveal.is-revealed {
     opacity: 1 !important;
     transform: none !important;
     transition: none !important;
+  }
+
+  .mode-stage-leave-to-organizer,
+  .mode-stage-enter-to-organizer,
+  .mode-stage-leave-to-customer,
+  .mode-stage-enter-to-customer,
+  .mode-nav-fade-out,
+  .mode-nav-fade-in {
+    animation: none !important;
   }
 }

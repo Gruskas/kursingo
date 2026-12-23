@@ -24,16 +24,34 @@ import { OrganizerHomeView } from '@/components/organizer/OrganizerHomeView';
 import { getJson } from '@/lib/api';
 import type { ActivityListResponse, ActivitySummary, CategorySummary } from '@/lib/types';
 import { useHomeParallax } from '@/lib/useHomeParallax';
-import { useAuth } from '@/providers/AuthProvider';
+import { modeNavFadeClass, modeStageClass, useAuth } from '@/providers/AuthProvider';
+
+interface ClientHomeCache {
+  categories: CategorySummary[];
+  activities: ActivitySummary[];
+  availableCities: string[];
+  totalActivities: number;
+}
+
+let clientHomeCache: ClientHomeCache | null = null;
 
 function ClientHomeView() {
+  const auth = useAuth();
   const stageRef = useRef<HTMLDivElement>(null);
 
-  const [categories, setCategories] = useState<CategorySummary[]>([]);
-  const [activities, setActivities] = useState<ActivitySummary[]>([]);
-  const [availableCities, setAvailableCities] = useState<string[]>([]);
-  const [totalActivities, setTotalActivities] = useState<number>(0);
-  const [loading, setLoading] = useState(true);
+  const [categories, setCategories] = useState<CategorySummary[]>(
+    () => clientHomeCache?.categories ?? [],
+  );
+  const [activities, setActivities] = useState<ActivitySummary[]>(
+    () => clientHomeCache?.activities ?? [],
+  );
+  const [availableCities, setAvailableCities] = useState<string[]>(
+    () => clientHomeCache?.availableCities ?? [],
+  );
+  const [totalActivities, setTotalActivities] = useState<number>(
+    () => clientHomeCache?.totalActivities ?? 0,
+  );
+  const [loading, setLoading] = useState(() => !clientHomeCache);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -45,6 +63,12 @@ function ClientHomeView() {
       }),
     ])
       .then(([cats, list]) => {
+        clientHomeCache = {
+          categories: cats,
+          activities: list.items,
+          availableCities: list.available_cities,
+          totalActivities: list.total,
+        };
         setCategories(cats);
         setActivities(list.items);
         setAvailableCities(list.available_cities);
@@ -72,7 +96,7 @@ function ClientHomeView() {
       <HomeParallaxBackdrop />
       <HomeParallaxMedallions />
       <Navbar />
-      <main className="relative z-10 flex-1">
+      <main className={`relative z-10 flex-1 min-h-[calc(100vh-4rem)] ${modeStageClass(auth.modeMotion, '/')}`}>
         <HeroSection
           categories={categories}
           totalActivities={totalActivities}
@@ -91,7 +115,7 @@ function ClientHomeView() {
         <CtaSection />
         <BecomeOrganizerSection />
       </main>
-      <div className="relative z-10">
+      <div className={`relative z-10 ${modeNavFadeClass(auth.modeMotion, '/')}`}>
         <Footer />
       </div>
     </div>

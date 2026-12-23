@@ -9,7 +9,7 @@ import { ThemeToggle } from '@/components/ThemeToggle';
 import { composeButtonClasses } from '@/components/design-system/Button';
 import { BrandMark, IconMenu, IconX } from '@/components/design-system/icons';
 import { initialOf } from '@/lib/format';
-import { useAuth } from '@/providers/AuthProvider';
+import { modeNavFadeClass, useAuth } from '@/providers/AuthProvider';
 
 const CLIENT_NAV_LINKS = [
   { href: '/#kategorie', label: 'Kategorie' },
@@ -74,7 +74,7 @@ export function Navbar() {
 
         <nav
           aria-label="Nawigacja główna"
-          className="hidden md:flex items-center justify-self-center gap-7 text-sm font-medium text-ink-secondary whitespace-nowrap"
+          className={`hidden md:flex items-center justify-self-center gap-7 text-sm font-medium text-ink-secondary whitespace-nowrap ${modeNavFadeClass(auth.modeMotion, pathname)}`}
         >
           {navLinks.map((link) => (
             <Link

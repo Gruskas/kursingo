@@ -25,10 +25,12 @@ import {
 export function OrganizerProfileView({
   profile,
   email,
+  avatarUrl,
   onSaved,
 }: {
   profile: OrganizerProfileDto;
   email: string;
+  avatarUrl: string | null;
   onSaved: (profile: OrganizerProfileDto) => void;
 }) {
   const [displayName, setDisplayName] = useState(profile.display_name);
@@ -182,9 +184,18 @@ export function OrganizerProfileView({
               Podgląd wizytówki
             </p>
             <div className="mt-4 flex items-start gap-3.5">
-              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-brand-500 font-display text-lg font-bold text-white shadow-card">
-                {displayInitial(previewName)}
-              </div>
+              {avatarUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={avatarUrl}
+                  alt={previewName}
+                  className="h-12 w-12 shrink-0 rounded-full object-cover"
+                />
+              ) : (
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-brand-100 font-display text-base font-bold text-brand-700">
+                  {displayInitial(previewName)}
+                </div>
+              )}
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <p className="truncate font-display text-base font-bold text-ink">

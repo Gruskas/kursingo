@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 
 import { Footer } from '@/components/Footer';
+import { ModeSwitcherPill } from '@/components/ModeSwitcherPill';
 import { Navbar } from '@/components/Navbar';
 import { Badge } from '@/components/design-system/Badge';
 import { LinkButton, composeButtonClasses } from '@/components/design-system/Button';
@@ -54,9 +55,22 @@ import type {
   OrganizerProfileDto,
   OrganizerRosterResponse,
 } from '@/lib/types';
-import { useAuth } from '@/providers/AuthProvider';
+import {
+  modeNavFadeClass,
+  modeStageClass,
+  useAuth,
+} from '@/providers/AuthProvider';
 
 type OrganizerNav = 'overview' | 'activities' | 'roster' | 'profile';
+
+interface OrganizerStudioCache {
+  userId: string;
+  profile: OrganizerProfileDto;
+  activities: OrganizerActivitySummary[];
+  categories: CategorySummary[];
+}
+
+let organizerStudioCache: OrganizerStudioCache | null = null;
 
 interface LoadIssue {
   unavailable: boolean;
@@ -168,11 +182,26 @@ export default function OrganizerPage() {
   const auth = useAuth();
   const router = useRouter();
 
+  useEffect(() => {
+    router.prefetch('/konto');
+  }, [router]);
+
+  const cachedStudio =
+    auth.user && organizerStudioCache?.userId === auth.user.id
+      ? organizerStudioCache
+      : null;
+
   const [nav, setNav] = useState<OrganizerNav>('overview');
-  const [profile, setProfile] = useState<OrganizerProfileDto | null>(null);
-  const [activities, setActivities] = useState<OrganizerActivitySummary[]>([]);
-  const [categories, setCategories] = useState<CategorySummary[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [profile, setProfile] = useState<OrganizerProfileDto | null>(
+    () => cachedStudio?.profile ?? null,
+  );
+  const [activities, setActivities] = useState<OrganizerActivitySummary[]>(
+    () => cachedStudio?.activities ?? [],
+  );
+  const [categories, setCategories] = useState<CategorySummary[]>(
+    () => cachedStudio?.categories ?? [],
+  );
+  const [loading, setLoading] = useState(() => !cachedStudio);
   const [loadError, setLoadError] = useState<LoadIssue | null>(null);
   const [reload, setReload] = useState(0);
 
@@ -195,12 +224,21 @@ export default function OrganizerPage() {
     auth.loaded && Boolean(auth.user) && hasOrganizerAccess(auth.user?.roles);
 
   useEffect(() => {
-    if (!allowed) return;
+    if (!allowed || !auth.user) return;
     if (!auth.isOrganizerMode) auth.setMode('organizer');
 
     let active = true;
+    const userId = auth.user.id;
     setLoadError(null);
-    if (!profile) setLoading(true);
+
+    if (organizerStudioCache?.userId === userId) {
+      setProfile(organizerStudioCache.profile);
+      setActivities(organizerStudioCache.activities);
+      setCategories(organizerStudioCache.categories);
+      setLoading(false);
+    } else if (!profile) {
+      setLoading(true);
+    }
 
     Promise.all([
       getJson<OrganizerProfileDto>('/api/v1/organizer/profile'),
@@ -209,6 +247,12 @@ export default function OrganizerPage() {
     ])
       .then(([loadedProfile, loadedActivities, loadedCategories]) => {
         if (!active) return;
+        organizerStudioCache = {
+          userId,
+          profile: loadedProfile,
+          activities: loadedActivities.items,
+          categories: loadedCategories,
+        };
         setProfile(loadedProfile);
         setActivities(loadedActivities.items);
         setCategories(loadedCategories);
@@ -363,8 +407,7 @@ export default function OrganizerPage() {
 
   const switchToCustomer = async () => {
     try {
-      await auth.switchMode('customer');
-      router.push('/konto');
+      await auth.switchMode('customer', { navigateTo: '/konto' });
     } catch (error) {
       setNotice({ isError: true, message: errorMessage(error) });
     }
@@ -426,7 +469,7 @@ export default function OrganizerPage() {
   return (
     <div className="min-h-screen flex flex-col bg-canvas">
       <Navbar />
-      <main className="flex-1 py-6 sm:py-10">
+      <main className="flex-1 min-h-[calc(100vh-4rem)] overflow-x-clip py-6 sm:py-10">
         <Container>
           {!auth.loaded ? (
             <div className="grid gap-6 lg:grid-cols-[264px_minmax(0,1fr)]">
@@ -461,117 +504,120 @@ export default function OrganizerPage() {
                 </LinkButton>
               </div>
             </Card>
-          ) : loading || !profile ? (
-            <div className="grid gap-6 lg:grid-cols-[264px_minmax(0,1fr)]">
-              <div className="h-96 animate-pulse rounded-[var(--radius-card)] border border-line bg-surface" />
-              <div className="space-y-4">
-                <div className="h-28 animate-pulse rounded-[var(--radius-card)] border border-line bg-surface" />
-                <div className="h-64 animate-pulse rounded-[var(--radius-card)] border border-line bg-surface" />
-              </div>
-            </div>
           ) : (
             <div className="grid items-start gap-6 lg:grid-cols-[264px_minmax(0,1fr)] lg:gap-8">
               {/* Left Studio Sidebar */}
               <aside className="space-y-4 lg:sticky lg:top-22">
-                <div className="rounded-[var(--radius-card)] border border-line bg-surface p-4 shadow-xs">
+                <div className="rounded-[var(--radius-card)] border border-line bg-surface p-4 shadow-xs lg:min-h-[26rem]">
                   <div className="flex items-center gap-3">
-                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-500 font-display text-base font-bold text-white shadow-card">
-                      {displayInitial(profile.display_name)}
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleNavClick('profile')}
+                      title="Profil organizatora"
+                      className="relative shrink-0 rounded-full focus-ring cursor-pointer"
+                    >
+                      {auth.user.avatar_url ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={auth.user.avatar_url}
+                          alt={profile?.display_name ?? auth.user.display_name}
+                          className="h-12 w-12 rounded-full object-cover"
+                        />
+                      ) : (
+                        <div className="flex h-12 w-12 items-center justify-center rounded-full bg-brand-100 font-display text-base font-bold text-brand-700">
+                          {displayInitial(profile?.display_name ?? auth.user.display_name)}
+                        </div>
+                      )}
+                    </button>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5">
                         <p className="truncate font-display text-sm font-bold text-ink">
-                          {profile.display_name}
+                          {profile?.display_name ?? auth.user.display_name}
                         </p>
-                        {profile.verified ? (
+                        {profile?.verified ? (
                           <IconShieldCheck className="h-3.5 w-3.5 shrink-0 text-success-600" />
                         ) : null}
                       </div>
+                      <p className="truncate text-xs text-ink-secondary">
+                        {profile?.city ?? auth.user.email}
+                      </p>
                     </div>
                   </div>
 
-                  {/* Fiverr-style Switcher */}
-                  <div className="mt-4 rounded-xl bg-surface-subtle p-1">
-                    <div className="grid grid-cols-2 gap-1">
-                      <button
-                        type="button"
-                        disabled={auth.switchingMode}
-                        onClick={() => void switchToCustomer()}
-                        className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:text-brand-600 focus-ring disabled:opacity-50 cursor-pointer"
-                      >
-                        {auth.switchingMode ? '...' : 'Klient'}
-                      </button>
-                      <button
-                        type="button"
-                        className="inline-flex items-center justify-center gap-1 rounded-lg bg-surface px-2.5 py-1.5 text-xs font-semibold text-ink shadow-xs"
-                      >
-                        <IconBriefcase className="h-3.5 w-3.5 text-brand-500" />
-                        Organizator
-                      </button>
-                    </div>
-                  </div>
+                  {/* Workspace switcher */}
+                  <ModeSwitcherPill
+                    activeMode="organizer"
+                    pendingMode={auth.transitionTarget}
+                    disabled={auth.switchingMode}
+                    onSelectCustomer={() => void switchToCustomer()}
+                    onSelectOrganizer={() => {}}
+                  />
 
-                  <button
-                    type="button"
-                    onClick={startNewActivity}
-                    className={composeButtonClasses('primary', 'sm', true, 'mt-3')}
-                  >
-                    <IconPlus className="h-4 w-4" />
-                    Nowe zajęcia
-                  </button>
-
-                  {/* Desktop Nav */}
-                  <nav
-                    aria-label="Nawigacja panelu organizatora"
-                    className="mt-4 hidden space-y-1 lg:block"
-                  >
-                    {navItems.map((item) => {
-                      const active = nav === item.id;
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={() => handleNavClick(item.id)}
-                          className={`flex w-full items-center justify-between gap-2 rounded-[var(--radius-control)] px-3 py-2.5 text-sm font-medium transition-colors cursor-pointer focus-ring ${
-                            active
-                              ? 'bg-brand-50 text-brand-700 dark:bg-brand-100/70'
-                              : 'text-ink-secondary hover:bg-surface-subtle hover:text-ink'
-                          }`}
-                        >
-                          <span className="flex items-center gap-2.5">
-                            {item.icon}
-                            {item.label}
-                          </span>
-                          {typeof item.badge === 'number' && item.badge > 0 ? (
-                            <span
-                              className={`inline-flex min-w-5 items-center justify-center rounded-full px-1.5 py-0.5 text-[11px] font-semibold tabular-nums ${
-                                active
-                                  ? 'bg-brand-500 text-white'
-                                  : 'bg-surface-subtle text-ink-secondary'
-                              }`}
-                            >
-                              {item.badge}
-                            </span>
-                          ) : null}
-                        </button>
-                      );
-                    })}
-                  </nav>
-
-                  <div className="mt-4 hidden border-t border-line pt-3 lg:block">
-                    <Link
-                      href="/wiadomosci"
-                      className="flex items-center gap-2.5 rounded-[var(--radius-control)] px-3 py-2 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-subtle hover:text-ink"
+                  {/* Lower sidebar section fades cleanly while header & pill stay pinned */}
+                  <div className={modeNavFadeClass(auth.modeMotion, '/organizer')}>
+                    <button
+                      type="button"
+                      disabled={loading}
+                      onClick={startNewActivity}
+                      className={composeButtonClasses('primary', 'sm', true, 'mt-3')}
                     >
-                      <IconMessage className="h-4 w-4" />
-                      Wiadomości i czaty grup
-                    </Link>
+                      <IconPlus className="h-4 w-4" />
+                      Nowe zajęcia
+                    </button>
+
+                    {/* Desktop Nav */}
+                    <nav
+                      aria-label="Nawigacja panelu organizatora"
+                      className="mt-4 hidden space-y-1 lg:block"
+                    >
+                      {navItems.map((item) => {
+                        const active = nav === item.id;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => handleNavClick(item.id)}
+                            className={`flex w-full items-center justify-between gap-2 rounded-[var(--radius-control)] px-3 py-2.5 text-sm font-medium transition-colors cursor-pointer focus-ring ${
+                              active
+                                ? 'bg-brand-50 text-brand-700 dark:bg-brand-100/70'
+                                : 'text-ink-secondary hover:bg-surface-subtle hover:text-ink'
+                            }`}
+                          >
+                            <span className="flex items-center gap-2.5">
+                              {item.icon}
+                              {item.label}
+                            </span>
+                            {typeof item.badge === 'number' && item.badge > 0 ? (
+                              <span
+                                className={`inline-flex min-w-5 items-center justify-center rounded-full px-1.5 py-0.5 text-[11px] font-semibold tabular-nums ${
+                                  active
+                                    ? 'bg-brand-500 text-white'
+                                    : 'bg-surface-subtle text-ink-secondary'
+                                }`}
+                              >
+                                {item.badge}
+                              </span>
+                            ) : null}
+                          </button>
+                        );
+                      })}
+                    </nav>
+
+                    <div className="mt-4 hidden border-t border-line pt-3 lg:block">
+                      <Link
+                        href="/wiadomosci"
+                        className="flex items-center gap-2.5 rounded-[var(--radius-control)] px-3 py-2 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-subtle hover:text-ink"
+                      >
+                        <IconMessage className="h-4 w-4" />
+                        Wiadomości i czaty grup
+                      </Link>
+                    </div>
                   </div>
                 </div>
               </aside>
 
               {/* Main Studio Content */}
-              <div className="min-w-0 space-y-5">
+              <div className={`min-w-0 space-y-5 ${modeStageClass(auth.modeMotion, '/organizer')}`}>
                 {/* Mobile horizontal nav */}
                 <div className="grid grid-cols-4 gap-1 rounded-[var(--radius-control)] border border-line bg-surface p-1 shadow-xs lg:hidden">
                   {navItems.map((item) => {
@@ -620,8 +666,12 @@ export default function OrganizerPage() {
                   </div>
                 ) : null}
 
-                {/* View 1: Overview Dashboard */}
-                {nav === 'overview' ? (
+                {loading || !profile ? (
+                  <div className="space-y-4">
+                    <div className="h-28 animate-pulse rounded-[var(--radius-card)] border border-line bg-surface" />
+                    <div className="h-64 animate-pulse rounded-[var(--radius-card)] border border-line bg-surface" />
+                  </div>
+                ) : nav === 'overview' ? (
                   <div className="space-y-6">
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
                       <div>
@@ -855,6 +905,7 @@ export default function OrganizerPage() {
                   <OrganizerProfileView
                     profile={profile}
                     email={auth.user.email}
+                    avatarUrl={auth.user.avatar_url}
                     onSaved={(updated) => {
                       auth.updateUser((u) => ({
                         ...u,
@@ -873,7 +924,9 @@ export default function OrganizerPage() {
           )}
         </Container>
       </main>
-      <Footer />
+      <div className={modeNavFadeClass(auth.modeMotion, '/organizer')}>
+        <Footer />
+      </div>
 
       {editor ? (
         <ActivityEditor

@@ -602,7 +602,7 @@ export function CtaSection() {
 }
 
 export function BecomeOrganizerSection() {
-  const { hasOrganizerAccess } = useAuth();
+  const auth = useAuth();
 
   return (
     <Section
@@ -640,13 +640,17 @@ export function BecomeOrganizerSection() {
             Zobacz, jak to działa
             <IconArrowRight className="h-4 w-4" />
           </Link>
-          {hasOrganizerAccess ? (
-            <Link
-              href="/organizer"
-              className="inline-flex h-10 items-center justify-center rounded-[var(--radius-control)] border border-white/20 bg-white/10 px-4 text-sm font-semibold text-white transition-colors hover:bg-white/15 focus-ring"
+          {auth.hasOrganizerAccess ? (
+            <button
+              type="button"
+              disabled={auth.switchingMode}
+              onClick={() =>
+                void auth.switchMode('organizer', { navigateTo: '/organizer' })
+              }
+              className="inline-flex h-10 items-center justify-center rounded-[var(--radius-control)] border border-white/20 bg-white/10 px-4 text-sm font-semibold text-white transition-colors hover:bg-white/15 focus-ring disabled:opacity-50 cursor-pointer"
             >
               Otwórz studio
-            </Link>
+            </button>
           ) : null}
         </div>
       </div>

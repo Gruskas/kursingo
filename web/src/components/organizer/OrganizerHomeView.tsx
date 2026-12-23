@@ -40,23 +40,59 @@ import type {
   OrganizerActivitySummary,
   OrganizerProfileDto,
 } from '@/lib/types';
-import { useAuth } from '@/providers/AuthProvider';
+import {
+  modeNavFadeClass,
+  modeStageClass,
+  useAuth,
+} from '@/providers/AuthProvider';
+
+interface OrganizerHomeCache {
+  userId: string;
+  profile: OrganizerProfileDto;
+  activities: OrganizerActivitySummary[];
+  threads: ChatThreadSummary[];
+  unreadTotal: number;
+}
+
+let organizerHomeCache: OrganizerHomeCache | null = null;
 
 export function OrganizerHomeView() {
   const auth = useAuth();
-  const [profile, setProfile] = useState<OrganizerProfileDto | null>(null);
-  const [activities, setActivities] = useState<OrganizerActivitySummary[]>([]);
-  const [threads, setThreads] = useState<ChatThreadSummary[]>([]);
-  const [unreadTotal, setUnreadTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const cached =
+    auth.user && organizerHomeCache?.userId === auth.user.id
+      ? organizerHomeCache
+      : null;
+
+  const [profile, setProfile] = useState<OrganizerProfileDto | null>(
+    () => cached?.profile ?? null,
+  );
+  const [activities, setActivities] = useState<OrganizerActivitySummary[]>(
+    () => cached?.activities ?? [],
+  );
+  const [threads, setThreads] = useState<ChatThreadSummary[]>(
+    () => cached?.threads ?? [],
+  );
+  const [unreadTotal, setUnreadTotal] = useState(() => cached?.unreadTotal ?? 0);
+  const [loading, setLoading] = useState(() => !cached);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
   const [switchError, setSwitchError] = useState<string | null>(null);
 
   useEffect(() => {
+    const userId = auth.user?.id;
+    if (!userId) return;
+
     let active = true;
     setLoadError(null);
-    setLoading(true);
+    if (organizerHomeCache?.userId === userId) {
+      setProfile(organizerHomeCache.profile);
+      setActivities(organizerHomeCache.activities);
+      setThreads(organizerHomeCache.threads);
+      setUnreadTotal(organizerHomeCache.unreadTotal);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
 
     Promise.all([
       getJson<OrganizerProfileDto>('/api/v1/organizer/profile'),
@@ -65,11 +101,20 @@ export function OrganizerHomeView() {
     ])
       .then(([loadedProfile, loadedActivities, loadedChats]) => {
         if (!active) return;
+        const nextThreads = loadedChats ? loadedChats.items.slice(0, 3) : [];
+        const nextUnread = loadedChats ? loadedChats.unread_total : 0;
+        organizerHomeCache = {
+          userId,
+          profile: loadedProfile,
+          activities: loadedActivities.items,
+          threads: nextThreads,
+          unreadTotal: nextUnread,
+        };
         setProfile(loadedProfile);
         setActivities(loadedActivities.items);
         if (loadedChats) {
-          setThreads(loadedChats.items.slice(0, 3));
-          setUnreadTotal(loadedChats.unread_total);
+          setThreads(nextThreads);
+          setUnreadTotal(nextUnread);
         }
       })
       .catch((error: unknown) => {
@@ -82,7 +127,7 @@ export function OrganizerHomeView() {
     return () => {
       active = false;
     };
-  }, [reloadTick]);
+  }, [auth.user?.id, reloadTick]);
 
   const stats = useMemo(() => {
     const published = activities.filter((a) => a.status === 'published').length;
@@ -120,7 +165,7 @@ export function OrganizerHomeView() {
   return (
     <div className="min-h-screen flex flex-col bg-canvas">
       <Navbar />
-      <main className="flex-1">
+      <main className={`flex-1 min-h-[calc(100vh-4rem)] overflow-x-clip ${modeStageClass(auth.modeMotion, '/')}`}>
         {/* Organizer Home Hero */}
         <section className="relative overflow-hidden border-b border-line bg-surface">
           <div
@@ -614,7 +659,9 @@ export function OrganizerHomeView() {
           </Container>
         </section>
       </main>
-      <Footer />
+      <div className={modeNavFadeClass(auth.modeMotion, '/')}>
+        <Footer />
+      </div>
     </div>
   );
 }

@@ -26,7 +26,7 @@ import {
 } from '@/components/design-system/icons';
 import { Container, Section, SectionHeading } from '@/components/design-system/Layout';
 import { errorMessage } from '@/lib/api';
-import { useAuth } from '@/providers/AuthProvider';
+import { modeNavFadeClass, modeStageClass, useAuth } from '@/providers/AuthProvider';
 
 const HIGHLIGHTS = [
   { label: 'Koszt startu', value: '0 zł', sub: 'Darmowe konto i publikacja ofert' },
@@ -169,8 +169,7 @@ export function ForOrganizersPageClient() {
     }
 
     try {
-      await auth.switchMode('organizer');
-      router.push(destination);
+      await auth.switchMode('organizer', { navigateTo: destination });
     } catch (err) {
       setActionError(errorMessage(err));
     }
@@ -248,7 +247,7 @@ export function ForOrganizersPageClient() {
   return (
     <div className="min-h-screen flex flex-col bg-canvas">
       <Navbar />
-      <main className="flex-1">
+      <main className={`flex-1 min-h-[calc(100vh-4rem)] overflow-x-clip ${modeStageClass(auth.modeMotion, '/dla-organizatorow')}`}>
         {/* Hero */}
         <section className="relative overflow-hidden border-b border-line bg-surface">
           <div
@@ -518,7 +517,9 @@ export function ForOrganizersPageClient() {
           </div>
         </Section>
       </main>
-      <Footer />
+      <div className={modeNavFadeClass(auth.modeMotion, '/dla-organizatorow')}>
+        <Footer />
+      </div>
     </div>
   );
 }

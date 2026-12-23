@@ -1,10 +1,9 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
 
 import { Badge } from '@/components/design-system/Badge';
-import { LinkButton, composeButtonClasses } from '@/components/design-system/Button';
+import { composeButtonClasses } from '@/components/design-system/Button';
 import { Card } from '@/components/design-system/Card';
 import {
   IconBriefcase,
@@ -36,7 +35,6 @@ export function AccountProfileTab({
   onNotify: (notice: { isError: boolean; message: string }) => void;
 }) {
   const auth = useAuth();
-  const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [avatarBusy, setAvatarBusy] = useState(false);
@@ -81,8 +79,7 @@ export function AccountProfileTab({
 
   const activateOrOpenOrganizer = async () => {
     try {
-      await auth.switchMode('organizer');
-      router.push('/organizer');
+      await auth.switchMode('organizer', { navigateTo: '/organizer' });
     } catch (err) {
       onNotify({ isError: true, message: errorMessage(err) });
     }
@@ -251,23 +248,21 @@ export function AccountProfileTab({
           </div>
 
           <div className="flex shrink-0 flex-wrap items-center gap-2">
-            {auth.hasOrganizerAccess ? (
-              <LinkButton href="/organizer" variant="primary" size="md">
-                Otwórz panel organizatora
-              </LinkButton>
-            ) : (
-              <button
-                type="button"
-                disabled={auth.switchingMode}
-                onClick={() => void activateOrOpenOrganizer()}
-                className={composeButtonClasses('primary', 'md', false)}
-              >
-                <IconSwitchHorizontal className="h-4 w-4" />
-                {auth.switchingMode
+            <button
+              type="button"
+              disabled={auth.switchingMode}
+              onClick={() => void activateOrOpenOrganizer()}
+              className={composeButtonClasses('primary', 'md', false)}
+            >
+              <IconSwitchHorizontal className="h-4 w-4" />
+              {auth.hasOrganizerAccess
+                ? auth.switchingMode
+                  ? 'Przełączanie...'
+                  : 'Otwórz panel organizatora'
+                : auth.switchingMode
                   ? 'Aktywowanie...'
                   : 'Utwórz konto organizatora'}
-              </button>
-            )}
+            </button>
           </div>
         </div>
       </Card>
