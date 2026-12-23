@@ -6,11 +6,11 @@ start:
 
 # Uruchomienie tylko API (Rust/Axum + baza danych)
 api:
-    ./start.ps1 -ApiOnly
+    ./start-api.ps1
 
 # Uruchomienie tylko strony (Next.js)
 web:
-    ./start.ps1 -WebOnly
+    ./start-web.ps1
 
 # Wymuszenie przebudowy serwera i zaleznosci frontendu przed startem
 build:

@@ -170,7 +170,7 @@ if ($WebOnly) {
     Write-Host "[kurs] Web UI (Next.js): http://127.0.0.1:$webPort" -ForegroundColor Green
     Write-Host "[kurs] Docelowe API:     $apiOrigin" -ForegroundColor Cyan
     if (-not (Test-TcpPortListening -Port ([int]$apiPort)) -and $apiOrigin -eq "http://${apiHost}:$apiPort") {
-        Write-Host "[kurs] Uwaga:            API nie nasluchuje jeszcze na porcie $apiPort (mozesz uruchomic je osobno: .\start.ps1 -ApiOnly)." -ForegroundColor Yellow
+        Write-Host "[kurs] Uwaga:            API nie nasluchuje jeszcze na porcie $apiPort (mozesz uruchomic je osobno: .\start-api.ps1)." -ForegroundColor Yellow
     }
     Write-Host "[kurs] Zatrzymanie:      Ctrl+C" -ForegroundColor DarkGray
     Write-Host ""

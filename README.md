@@ -13,17 +13,17 @@ Domyślnie API nasłuchuje na `http://127.0.0.1:8080`, a UI na `http://127.0.0.1
 ## Szybki start
 
 ```powershell
-.\start.ps1           # całość: API (Rust :8080) + strona (Next.js :3000)
-.\start.ps1 -ApiOnly  # tylko API (Rust/Axum :8080 + baza)
-.\start.ps1 -WebOnly  # tylko strona (Next.js :3000 -> API_ORIGIN)
+.\start.ps1      # całość: API (Rust :8080) + strona (Next.js :3000)
+.\start-api.ps1  # tylko API (Rust/Axum :8080 + baza, bez Node/Next.js)
+.\start-web.ps1  # tylko strona (Next.js :3000 -> API_ORIGIN, bez Rust/bazy)
 ```
 
 Launcher:
 
 1. Tworzy `.env` na podstawie `.env.example` (jeśli nie istnieje).
 2. Wybiera bazę: `DATABASE_URL` > `-Docker` > `-InMemory` > lokalny PostgreSQL 17 w `.data/`.
-3. Instaluje zależności frontendu (`npm install`) i buduje `kurs-server` (feature `embedded-db`, gdy używana jest lokalna baza).
-4. Uruchamia API na `:8080`, czeka na `/health`, następnie uruchamia `npm run dev` na `:3000` (albo tylko wybrany komponent przy `-ApiOnly` / `-WebOnly`).
+3. Instaluje zależności frontendu (`npm ci`/`npm install`) i buduje `kurs-server` (feature `embedded-db`, gdy używana jest lokalna baza).
+4. Uruchamia API na `:8080`, czeka na `/health`, następnie uruchamia `npm run dev` na `:3000` (albo tylko wybrany komponent przez `start-api.ps1` / `start-web.ps1`).
 5. `Ctrl+C` zatrzymuje Next.js, `kurs-server` oraz lokalny PostgreSQL (porty zwolnione).
 
 Jeśli masz `just`: `just` (całość), `just api` (tylko API), `just web` (tylko strona), `just build`, `just docker`, `just db`, `just prod-build`, `just test`.
@@ -31,11 +31,11 @@ Jeśli masz `just`: `just` (całość), `just api` (tylko API), `just web` (tylk
 ## Opcje
 
 ```powershell
-.\start.ps1 -ApiOnly   # uruchom wyłącznie Rust API + bazę (bez Node/Next.js)
-.\start.ps1 -WebOnly   # uruchom wyłącznie frontend Next.js (bez Rust/bazy)
 .\start.ps1 -Build     # przebuduj serwer i zależności frontendu przed startem
 .\start.ps1 -Docker    # PostgreSQL z infra/docker-compose.yml
 .\start.ps1 -InMemory  # jawny tryb in-memory bez PostgreSQL (tylko testy dev)
+.\start-api.ps1 -Docker   # tylko API z PostgreSQL w Dockerze
+.\start-web.ps1 -Build    # tylko strona z odświeżeniem zależności npm
 ```
 
 ## Wymagania
@@ -85,7 +85,7 @@ Remove-Item -Recurse -Force .\.data\postgres
 - `web/` — Next.js App Router (`web/src/app`, `web/src/components`, `web/src/lib`, `web/src/providers`)
 - `migrations/` — migracje SQLx
 - `infra/docker-compose.yml` — PostgreSQL 17 w Dockerze
-- `start.ps1` — launcher dev
+- `start.ps1`, `start-api.ps1`, `start-web.ps1` — launchery dev (całość / tylko API / tylko strona)
 - `justfile` — skróty zadań
 
 ## Zmienne środowiskowe
