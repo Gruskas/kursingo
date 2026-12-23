@@ -1,0 +1,830 @@
+//! Marketplace trust & engagement routes:
+//! - Public organizer profile (`GET /api/v1/organizers/{slug}`)
+//! - Activity reviews (`GET/POST /api/v1/activities/{slug}/reviews`, `DELETE /api/v1/activities/{slug}/reviews/{id}`)
+//! - Favorites / wishlist (`GET /api/v1/favorites`, `GET /api/v1/favorites/ids`, `POST/DELETE /api/v1/favorites/{activity_id}`)
+//! - Waitlist (`GET/POST /api/v1/waitlist`, `DELETE /api/v1/waitlist/{id}`)
+//! - Moderation reports (`POST /api/v1/reports`)
+
+use anyhow::anyhow;
+use axum::{
+    Json,
+    extract::{Path, State},
+    http::{HeaderMap, StatusCode},
+};
+use chrono::{DateTime, Utc};
+use kurs_shared::{
+    admin::CreateModerationReportRequest,
+    auth::AccountRole,
+    marketplace::{
+        ActivityReviewDto, ActivityReviewsResponse, ActivitySummary, DeliveryModeDto,
+        FavoriteIdsResponse, FavoriteListResponse, PriceUnitDto, PublicOrganizerProfile,
+        UpsertReviewRequest, WaitlistEntryDto, WaitlistJoinRequest, WaitlistListResponse,
+        is_valid_slug,
+    },
+};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use crate::{
+    auth::extractors::{AuthenticatedUser, resolve_optional_user},
+    error::AppError,
+    state::AppState,
+};
+
+fn require_pg(state: &AppState) -> Result<&PgPool, AppError> {
+    if let Some(pool) = state.db.as_ref() {
+        Ok(pool)
+    } else if state.dev_store.is_some() {
+        Err(AppError::ServiceUnavailable(
+            "Ta funkcja wymaga bazy PostgreSQL — tryb pamięci nie obsługuje tej operacji."
+                .to_string(),
+        ))
+    } else {
+        Err(AppError::ServiceUnavailable(
+            "Baza danych nie jest obecnie skonfigurowana.".to_string(),
+        ))
+    }
+}
+
+fn parse_uuid(raw: &str, label: &str) -> Result<Uuid, AppError> {
+    Uuid::parse_str(raw.trim())
+        .map_err(|_| AppError::BadRequest(format!("Nieprawidłowy identyfikator {label}.")))
+}
+
+#[derive(sqlx::FromRow)]
+struct ActivityCardRow {
+    id: Uuid,
+    slug: String,
+    title: String,
+    summary: String,
+    category_slug: String,
+    category_name: String,
+    organizer_slug: String,
+    organizer_name: String,
+    organizer_verified: bool,
+    delivery_mode: String,
+    currency: String,
+    price_minor: i64,
+    price_unit: String,
+    min_age_years: Option<i16>,
+    max_age_years: Option<i16>,
+    city: Option<String>,
+    cover_image_url: Option<String>,
+    is_featured: bool,
+    next_schedule_label: Option<String>,
+    active_group_count: i64,
+    total_capacity: i64,
+    average_rating: Option<f64>,
+    reviews_count: i64,
+}
+
+fn map_card_row(row: ActivityCardRow) -> Result<ActivitySummary, AppError> {
+    let delivery_mode = DeliveryModeDto::parse(&row.delivery_mode)
+        .ok_or_else(|| AppError::Internal(anyhow!("invalid delivery_mode in DB")))?;
+    let price_unit = PriceUnitDto::parse(&row.price_unit)
+        .ok_or_else(|| AppError::Internal(anyhow!("invalid price_unit in DB")))?;
+    Ok(ActivitySummary {
+        id: row.id.to_string(),
+        slug: row.slug,
+        title: row.title,
+        summary: row.summary,
+        category_slug: row.category_slug,
+        category_name: row.category_name,
+        organizer_slug: row.organizer_slug,
+        organizer_name: row.organizer_name,
+        organizer_verified: row.organizer_verified,
+        delivery_mode,
+        currency: row.currency,
+        price_minor: row.price_minor,
+        price_unit,
+        min_age_years: row.min_age_years,
+        max_age_years: row.max_age_years,
+        city: row.city,
+        cover_image_url: row.cover_image_url,
+        is_featured: row.is_featured,
+        next_schedule_label: row.next_schedule_label,
+        active_group_count: row.active_group_count,
+        total_capacity: row.total_capacity,
+        average_rating: row.average_rating,
+        reviews_count: row.reviews_count,
+    })
+}
+
+const CARD_SELECT_PREFIX: &str = "\
+SELECT
+    a.id,
+    a.slug,
+    a.title,
+    a.summary,
+    c.slug AS category_slug,
+    COALESCE(t_pl.name, c.slug) AS category_name,
+    o.slug AS organizer_slug,
+    o.display_name AS organizer_name,
+    (o.verified_at IS NOT NULL) AS organizer_verified,
+    a.delivery_mode,
+    a.currency,
+    a.price_minor,
+    a.price_unit,
+    a.min_age_years,
+    a.max_age_years,
+    a.city,
+    a.cover_image_url,
+    a.is_featured,
+    COALESCE(g_agg.next_schedule_label, NULL) AS next_schedule_label,
+    COALESCE(g_agg.active_group_count, 0)::BIGINT AS active_group_count,
+    COALESCE(g_agg.total_capacity, 0)::BIGINT AS total_capacity,
+    r_agg.average_rating,
+    COALESCE(r_agg.reviews_count, 0)::BIGINT AS reviews_count
+FROM activities a
+INNER JOIN categories c ON c.id = a.category_id
+INNER JOIN organizer_profiles o ON o.id = a.organizer_id
+LEFT JOIN category_translations t_pl
+    ON t_pl.category_id = c.id AND t_pl.locale = 'pl'
+LEFT JOIN LATERAL (
+    SELECT
+        COUNT(*)::BIGINT AS active_group_count,
+        COALESCE(SUM(g.capacity), 0)::BIGINT AS total_capacity,
+        (
+            SELECT g2.schedule_label
+            FROM activity_groups g2
+            WHERE g2.activity_id = a.id
+              AND g2.is_active = TRUE
+              AND g2.schedule_label IS NOT NULL
+            ORDER BY g2.created_at ASC
+            LIMIT 1
+        ) AS next_schedule_label
+    FROM activity_groups g
+    WHERE g.activity_id = a.id AND g.is_active = TRUE
+) g_agg ON TRUE
+LEFT JOIN LATERAL (
+    SELECT
+        AVG(ar.rating)::DOUBLE PRECISION AS average_rating,
+        COUNT(*)::BIGINT AS reviews_count
+    FROM activity_reviews ar
+    WHERE ar.activity_id = a.id
+) r_agg ON TRUE";
+
+// ---------------------------------------------------------------------------
+// Public organizer profile
+// ---------------------------------------------------------------------------
+
+#[derive(sqlx::FromRow)]
+struct PublicOrganizerRow {
+    id: Uuid,
+    slug: String,
+    display_name: String,
+    bio: Option<String>,
+    website_url: Option<String>,
+    city: Option<String>,
+    verified: bool,
+    avatar_url: Option<String>,
+    average_rating: Option<f64>,
+    reviews_count: i64,
+}
+
+/// `GET /api/v1/organizers/{slug}` — public organizer profile and published activities.
+pub async fn get_public_organizer(
+    State(state): State<AppState>,
+    Path(slug): Path<String>,
+) -> Result<Json<PublicOrganizerProfile>, AppError> {
+    if !is_valid_slug(&slug) {
+        return Err(AppError::NotFound);
+    }
+    let pool = require_pg(&state)?;
+
+    let org = sqlx::query_as::<_, PublicOrganizerRow>(
+        "SELECT
+            o.id,
+            o.slug,
+            o.display_name,
+            o.bio,
+            o.website_url,
+            o.city,
+            (o.verified_at IS NOT NULL) AS verified,
+            u.avatar_url,
+            r_agg.average_rating,
+            COALESCE(r_agg.reviews_count, 0)::BIGINT AS reviews_count
+         FROM organizer_profiles o
+         INNER JOIN users u ON u.id = o.user_id
+         LEFT JOIN LATERAL (
+            SELECT
+                AVG(ar.rating)::DOUBLE PRECISION AS average_rating,
+                COUNT(*)::BIGINT AS reviews_count
+            FROM activity_reviews ar
+            INNER JOIN activities a ON a.id = ar.activity_id
+            WHERE a.organizer_id = o.id AND a.status = 'published'
+         ) r_agg ON TRUE
+         WHERE o.slug = $1 AND u.is_active = TRUE",
+    )
+    .bind(&slug)
+    .fetch_optional(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?
+    .ok_or(AppError::NotFound)?;
+
+    let sql = format!(
+        "{CARD_SELECT_PREFIX}
+         WHERE a.organizer_id = $1 AND a.status = 'published'
+         ORDER BY a.is_featured DESC, a.published_at DESC NULLS LAST, a.created_at DESC"
+    );
+    let rows = sqlx::query_as::<_, ActivityCardRow>(sqlx::AssertSqlSafe(sql))
+        .bind(org.id)
+        .fetch_all(pool)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+    let mut activities = Vec::with_capacity(rows.len());
+    for row in rows {
+        activities.push(map_card_row(row)?);
+    }
+
+    Ok(Json(PublicOrganizerProfile {
+        slug: org.slug,
+        display_name: org.display_name,
+        bio: org.bio,
+        website_url: org.website_url,
+        city: org.city,
+        verified: org.verified,
+        avatar_url: org.avatar_url,
+        average_rating: org.average_rating,
+        reviews_count: org.reviews_count,
+        activities,
+    }))
+}
+
+// ---------------------------------------------------------------------------
+// Activity reviews
+// ---------------------------------------------------------------------------
+
+#[derive(sqlx::FromRow)]
+struct ReviewRow {
+    id: Uuid,
+    activity_id: Uuid,
+    user_id: Uuid,
+    author_name: String,
+    author_avatar_url: Option<String>,
+    rating: i16,
+    comment: Option<String>,
+    created_at: DateTime<Utc>,
+    updated_at: DateTime<Utc>,
+}
+
+async fn user_can_review_activity(
+    pool: &PgPool,
+    activity_id: Uuid,
+    user_id: Uuid,
+) -> Result<bool, AppError> {
+    // Eligible if the user has an attended booking OR a confirmed booking on this activity.
+    sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(
+            SELECT 1
+            FROM bookings b
+            INNER JOIN activities a ON a.id = b.activity_id
+            INNER JOIN organizer_profiles op ON op.id = a.organizer_id
+            WHERE b.activity_id = $1
+              AND b.user_id = $2
+              AND b.status IN ('attended', 'confirmed')
+              AND op.user_id <> $2
+         )",
+    )
+    .bind(activity_id)
+    .bind(user_id)
+    .fetch_one(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))
+}
+
+async fn load_reviews_response(
+    pool: &PgPool,
+    activity_id: Uuid,
+    viewer_user_id: Option<Uuid>,
+) -> Result<ActivityReviewsResponse, AppError> {
+    let rows = sqlx::query_as::<_, ReviewRow>(
+        "SELECT
+            r.id,
+            r.activity_id,
+            r.user_id,
+            u.display_name AS author_name,
+            u.avatar_url AS author_avatar_url,
+            r.rating,
+            r.comment,
+            r.created_at,
+            r.updated_at
+         FROM activity_reviews r
+         INNER JOIN users u ON u.id = r.user_id
+         WHERE r.activity_id = $1
+         ORDER BY r.updated_at DESC, r.created_at DESC",
+    )
+    .bind(activity_id)
+    .fetch_all(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    let reviews_count = rows.len() as i64;
+    let average_rating = if reviews_count > 0 {
+        let sum: i64 = rows.iter().map(|r| i64::from(r.rating)).sum();
+        Some((sum as f64) / (reviews_count as f64))
+    } else {
+        None
+    };
+
+    let can_review = match viewer_user_id {
+        Some(uid) => user_can_review_activity(pool, activity_id, uid).await?,
+        None => false,
+    };
+
+    let items = rows
+        .into_iter()
+        .map(|r| ActivityReviewDto {
+            id: r.id.to_string(),
+            activity_id: r.activity_id.to_string(),
+            user_id: r.user_id.to_string(),
+            author_name: r.author_name,
+            author_avatar_url: r.author_avatar_url,
+            rating: r.rating,
+            comment: r.comment,
+            created_at: r.created_at.to_rfc3339(),
+            updated_at: r.updated_at.to_rfc3339(),
+            is_own: viewer_user_id == Some(r.user_id),
+        })
+        .collect();
+
+    Ok(ActivityReviewsResponse {
+        average_rating,
+        reviews_count,
+        can_review,
+        items,
+    })
+}
+
+/// `GET /api/v1/activities/{slug}/reviews`
+pub async fn list_activity_reviews(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(slug): Path<String>,
+) -> Result<Json<ActivityReviewsResponse>, AppError> {
+    if !is_valid_slug(&slug) {
+        return Err(AppError::NotFound);
+    }
+    let pool = require_pg(&state)?;
+    let viewer = resolve_optional_user(&headers, &state).await?;
+    let viewer_id = viewer
+        .as_ref()
+        .and_then(|u| Uuid::parse_str(&u.id).ok());
+
+    let activity_id = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM activities WHERE slug = $1 AND status = 'published'",
+    )
+    .bind(&slug)
+    .fetch_optional(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?
+    .ok_or(AppError::NotFound)?;
+
+    Ok(Json(load_reviews_response(pool, activity_id, viewer_id).await?))
+}
+
+/// `POST /api/v1/activities/{slug}/reviews` — create or update caller's review.
+pub async fn upsert_activity_review(
+    AuthenticatedUser(user): AuthenticatedUser,
+    State(state): State<AppState>,
+    Path(slug): Path<String>,
+    Json(payload): Json<UpsertReviewRequest>,
+) -> Result<Json<ActivityReviewsResponse>, AppError> {
+    if !is_valid_slug(&slug) {
+        return Err(AppError::NotFound);
+    }
+    let pool = require_pg(&state)?;
+    let user_id = Uuid::parse_str(&user.id).map_err(|err| AppError::Internal(err.into()))?;
+    let (rating, comment) = payload
+        .normalize()
+        .map_err(|msg| AppError::BadRequest(msg.to_string()))?;
+
+    let activity_id = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM activities WHERE slug = $1 AND status = 'published'",
+    )
+    .bind(&slug)
+    .fetch_optional(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?
+    .ok_or(AppError::NotFound)?;
+
+    if !user_can_review_activity(pool, activity_id, user_id).await? {
+        return Err(AppError::Forbidden(
+            "Opinię mogą wystawić wyłącznie zapisani uczestnicy tych zajęć.".to_string(),
+        ));
+    }
+
+    sqlx::query(
+        "INSERT INTO activity_reviews (activity_id, user_id, rating, comment)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (activity_id, user_id)
+         DO UPDATE SET rating = EXCLUDED.rating, comment = EXCLUDED.comment, updated_at = NOW()",
+    )
+    .bind(activity_id)
+    .bind(user_id)
+    .bind(rating)
+    .bind(comment)
+    .execute(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    Ok(Json(
+        load_reviews_response(pool, activity_id, Some(user_id)).await?,
+    ))
+}
+
+/// `DELETE /api/v1/activities/{slug}/reviews/{review_id}` — remove own review (or admin moderation).
+pub async fn delete_activity_review(
+    AuthenticatedUser(user): AuthenticatedUser,
+    State(state): State<AppState>,
+    Path((slug, review_id)): Path<(String, String)>,
+) -> Result<Json<ActivityReviewsResponse>, AppError> {
+    if !is_valid_slug(&slug) {
+        return Err(AppError::NotFound);
+    }
+    let pool = require_pg(&state)?;
+    let user_id = Uuid::parse_str(&user.id).map_err(|err| AppError::Internal(err.into()))?;
+    let review_id = parse_uuid(&review_id, "opinii")?;
+    let is_admin = user.roles.contains(&AccountRole::Admin);
+
+    let activity_id = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM activities WHERE slug = $1 AND status = 'published'",
+    )
+    .bind(&slug)
+    .fetch_optional(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?
+    .ok_or(AppError::NotFound)?;
+
+    let deleted = if is_admin {
+        sqlx::query("DELETE FROM activity_reviews WHERE id = $1 AND activity_id = $2")
+            .bind(review_id)
+            .bind(activity_id)
+            .execute(pool)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))?
+    } else {
+        sqlx::query(
+            "DELETE FROM activity_reviews WHERE id = $1 AND activity_id = $2 AND user_id = $3",
+        )
+        .bind(review_id)
+        .bind(activity_id)
+        .bind(user_id)
+        .execute(pool)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?
+    };
+
+    if deleted.rows_affected() == 0 {
+        return Err(AppError::NotFound);
+    }
+
+    Ok(Json(
+        load_reviews_response(pool, activity_id, Some(user_id)).await?,
+    ))
+}
+
+// ---------------------------------------------------------------------------
+// Favorites / Wishlist
+// ---------------------------------------------------------------------------
+
+/// `GET /api/v1/favorites/ids`
+pub async fn list_favorite_ids(
+    AuthenticatedUser(user): AuthenticatedUser,
+    State(state): State<AppState>,
+) -> Result<Json<FavoriteIdsResponse>, AppError> {
+    let pool = require_pg(&state)?;
+    let user_id = Uuid::parse_str(&user.id).map_err(|err| AppError::Internal(err.into()))?;
+
+    let ids: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT f.activity_id
+         FROM user_favorites f
+         INNER JOIN activities a ON a.id = f.activity_id
+         WHERE f.user_id = $1 AND a.status = 'published'
+         ORDER BY f.created_at DESC",
+    )
+    .bind(user_id)
+    .fetch_all(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    Ok(Json(FavoriteIdsResponse {
+        activity_ids: ids.into_iter().map(|id| id.to_string()).collect(),
+    }))
+}
+
+/// `GET /api/v1/favorites`
+pub async fn list_favorites(
+    AuthenticatedUser(user): AuthenticatedUser,
+    State(state): State<AppState>,
+) -> Result<Json<FavoriteListResponse>, AppError> {
+    let pool = require_pg(&state)?;
+    let user_id = Uuid::parse_str(&user.id).map_err(|err| AppError::Internal(err.into()))?;
+
+    let sql = format!(
+        "{CARD_SELECT_PREFIX}
+         INNER JOIN user_favorites uf ON uf.activity_id = a.id
+         WHERE uf.user_id = $1 AND a.status = 'published'
+         ORDER BY uf.created_at DESC"
+    );
+    let rows = sqlx::query_as::<_, ActivityCardRow>(sqlx::AssertSqlSafe(sql))
+        .bind(user_id)
+        .fetch_all(pool)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+    let mut items = Vec::with_capacity(rows.len());
+    for row in rows {
+        items.push(map_card_row(row)?);
+    }
+
+    Ok(Json(FavoriteListResponse { items }))
+}
+
+/// `POST /api/v1/favorites/{activity_id}`
+pub async fn add_favorite(
+    AuthenticatedUser(user): AuthenticatedUser,
+    State(state): State<AppState>,
+    Path(activity_id): Path<String>,
+) -> Result<StatusCode, AppError> {
+    let pool = require_pg(&state)?;
+    let user_id = Uuid::parse_str(&user.id).map_err(|err| AppError::Internal(err.into()))?;
+    let activity_id = parse_uuid(&activity_id, "zajęć")?;
+
+    let exists = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM activities WHERE id = $1 AND status = 'published')",
+    )
+    .bind(activity_id)
+    .fetch_one(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    if !exists {
+        return Err(AppError::NotFound);
+    }
+
+    sqlx::query(
+        "INSERT INTO user_favorites (user_id, activity_id)
+         VALUES ($1, $2)
+         ON CONFLICT (user_id, activity_id) DO NOTHING",
+    )
+    .bind(user_id)
+    .bind(activity_id)
+    .execute(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `DELETE /api/v1/favorites/{activity_id}`
+pub async fn remove_favorite(
+    AuthenticatedUser(user): AuthenticatedUser,
+    State(state): State<AppState>,
+    Path(activity_id): Path<String>,
+) -> Result<StatusCode, AppError> {
+    let pool = require_pg(&state)?;
+    let user_id = Uuid::parse_str(&user.id).map_err(|err| AppError::Internal(err.into()))?;
+    let activity_id = parse_uuid(&activity_id, "zajęć")?;
+
+    sqlx::query("DELETE FROM user_favorites WHERE user_id = $1 AND activity_id = $2")
+        .bind(user_id)
+        .bind(activity_id)
+        .execute(pool)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// ---------------------------------------------------------------------------
+// Waitlist
+// ---------------------------------------------------------------------------
+
+#[derive(sqlx::FromRow)]
+struct WaitlistRow {
+    id: Uuid,
+    activity_id: Uuid,
+    activity_slug: String,
+    activity_title: String,
+    organizer_name: String,
+    group_name: String,
+    session_id: Uuid,
+    session_starts_at: DateTime<Utc>,
+    session_ends_at: DateTime<Utc>,
+    participant_id: Uuid,
+    participant_name: String,
+    capacity: i32,
+    booked_count: i32,
+    created_at: DateTime<Utc>,
+}
+
+/// `GET /api/v1/waitlist`
+pub async fn list_waitlist(
+    AuthenticatedUser(user): AuthenticatedUser,
+    State(state): State<AppState>,
+) -> Result<Json<WaitlistListResponse>, AppError> {
+    let pool = require_pg(&state)?;
+    let user_id = Uuid::parse_str(&user.id).map_err(|err| AppError::Internal(err.into()))?;
+
+    let rows = sqlx::query_as::<_, WaitlistRow>(
+        "SELECT
+            w.id,
+            a.id AS activity_id,
+            a.slug AS activity_slug,
+            a.title AS activity_title,
+            op.display_name AS organizer_name,
+            g.name AS group_name,
+            s.id AS session_id,
+            s.starts_at AS session_starts_at,
+            s.ends_at AS session_ends_at,
+            w.participant_id,
+            TRIM(CONCAT_WS(' ', p.first_name, p.last_name)) AS participant_name,
+            COALESCE(s.capacity_override, g.capacity) AS capacity,
+            (
+                SELECT COUNT(*)::INT
+                FROM bookings b
+                WHERE b.session_id = s.id AND b.status = 'confirmed'
+            ) AS booked_count,
+            w.created_at
+         FROM session_waitlist w
+         INNER JOIN activity_sessions s ON s.id = w.session_id
+         INNER JOIN activity_groups g ON g.id = s.group_id
+         INNER JOIN activities a ON a.id = g.activity_id
+         INNER JOIN organizer_profiles op ON op.id = a.organizer_id
+         INNER JOIN participants p ON p.id = w.participant_id
+         WHERE w.user_id = $1 AND s.status = 'scheduled' AND s.starts_at > NOW()
+         ORDER BY s.starts_at ASC, w.created_at ASC",
+    )
+    .bind(user_id)
+    .fetch_all(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    let items = rows
+        .into_iter()
+        .map(|row| WaitlistEntryDto {
+            id: row.id.to_string(),
+            activity_id: row.activity_id.to_string(),
+            activity_slug: row.activity_slug,
+            activity_title: row.activity_title,
+            organizer_name: row.organizer_name,
+            group_name: row.group_name,
+            session_id: row.session_id.to_string(),
+            session_starts_at: row.session_starts_at.to_rfc3339(),
+            session_ends_at: row.session_ends_at.to_rfc3339(),
+            participant_id: row.participant_id.to_string(),
+            participant_name: row.participant_name,
+            seats_left: (row.capacity - row.booked_count).max(0),
+            created_at: row.created_at.to_rfc3339(),
+        })
+        .collect();
+
+    Ok(Json(WaitlistListResponse { items }))
+}
+
+/// `POST /api/v1/waitlist` — add participant to a full session's waitlist.
+pub async fn join_waitlist(
+    AuthenticatedUser(user): AuthenticatedUser,
+    State(state): State<AppState>,
+    Json(payload): Json<WaitlistJoinRequest>,
+) -> Result<(StatusCode, Json<WaitlistListResponse>), AppError> {
+    let pool = require_pg(&state)?;
+    let user_id = Uuid::parse_str(&user.id).map_err(|err| AppError::Internal(err.into()))?;
+    let session_id = parse_uuid(&payload.session_id, "terminu")?;
+    let participant_id = parse_uuid(&payload.participant_id, "uczestnika")?;
+
+    let owner = sqlx::query_scalar::<_, Uuid>(
+        "SELECT owner_user_id FROM participants WHERE id = $1",
+    )
+    .bind(participant_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    if owner != Some(user_id) {
+        return Err(AppError::NotFound);
+    }
+
+    let valid_session = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(
+            SELECT 1
+            FROM activity_sessions s
+            INNER JOIN activity_groups g ON g.id = s.group_id
+            INNER JOIN activities a ON a.id = g.activity_id
+            WHERE s.id = $1
+              AND s.status = 'scheduled'
+              AND s.starts_at > NOW()
+              AND g.is_active = TRUE
+              AND a.status = 'published'
+         )",
+    )
+    .bind(session_id)
+    .fetch_one(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    if !valid_session {
+        return Err(AppError::Conflict(
+            "Ten termin nie jest dostępny dla listy rezerwowej.".to_string(),
+        ));
+    }
+
+    let already_booked = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(
+            SELECT 1 FROM bookings
+            WHERE session_id = $1 AND participant_id = $2 AND status IN ('confirmed', 'attended')
+         )",
+    )
+    .bind(session_id)
+    .bind(participant_id)
+    .fetch_one(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    if already_booked {
+        return Err(AppError::Conflict(
+            "Ten uczestnik ma już potwierdzoną rezerwację na ten termin.".to_string(),
+        ));
+    }
+
+    let inserted = sqlx::query(
+        "INSERT INTO session_waitlist (user_id, session_id, participant_id)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (session_id, participant_id) DO NOTHING",
+    )
+    .bind(user_id)
+    .bind(session_id)
+    .bind(participant_id)
+    .execute(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    if inserted.rows_affected() == 0 {
+        return Err(AppError::Conflict(
+            "Ten uczestnik jest już na liście rezerwowej dla wybranego terminu.".to_string(),
+        ));
+    }
+
+    let Json(list) = list_waitlist(AuthenticatedUser(user), State(state)).await?;
+    Ok((StatusCode::CREATED, Json(list)))
+}
+
+/// `DELETE /api/v1/waitlist/{id}`
+pub async fn leave_waitlist(
+    AuthenticatedUser(user): AuthenticatedUser,
+    State(state): State<AppState>,
+    Path(entry_id): Path<String>,
+) -> Result<StatusCode, AppError> {
+    let pool = require_pg(&state)?;
+    let user_id = Uuid::parse_str(&user.id).map_err(|err| AppError::Internal(err.into()))?;
+    let entry_id = parse_uuid(&entry_id, "wpisu")?;
+
+    let deleted = sqlx::query(
+        "DELETE FROM session_waitlist WHERE id = $1 AND user_id = $2",
+    )
+    .bind(entry_id)
+    .bind(user_id)
+    .execute(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    if deleted.rows_affected() == 0 {
+        return Err(AppError::NotFound);
+    }
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// ---------------------------------------------------------------------------
+// User moderation reports
+// ---------------------------------------------------------------------------
+
+/// `POST /api/v1/reports` — submit a moderation report for a chat message, activity, or user.
+pub async fn create_report(
+    AuthenticatedUser(user): AuthenticatedUser,
+    State(state): State<AppState>,
+    Json(payload): Json<CreateModerationReportRequest>,
+) -> Result<StatusCode, AppError> {
+    let pool = require_pg(&state)?;
+    let user_id = Uuid::parse_str(&user.id).map_err(|err| AppError::Internal(err.into()))?;
+    let (target_type, raw_target_id, reason) = payload
+        .normalize()
+        .map_err(|msg| AppError::BadRequest(msg.to_string()))?;
+    let target_id = parse_uuid(&raw_target_id, "zgłaszanego zasobu")?;
+
+    sqlx::query(
+        "INSERT INTO moderation_reports (reporter_user_id, target_type, target_id, reason)
+         VALUES ($1, $2, $3, $4)",
+    )
+    .bind(user_id)
+    .bind(&target_type)
+    .bind(target_id)
+    .bind(&reason)
+    .execute(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    Ok(StatusCode::CREATED)
+}

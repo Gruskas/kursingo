@@ -87,6 +87,16 @@ export async function proxyRequest(
     });
   }
 
+  const contentType = upstream.headers.get('content-type') ?? '';
+  if (contentType.includes('text/event-stream') && upstream.body) {
+    responseHeaders.set('cache-control', 'no-cache, no-transform');
+    responseHeaders.set('x-accel-buffering', 'no');
+    return new Response(upstream.body, {
+      status: upstream.status,
+      headers: responseHeaders,
+    });
+  }
+
   return new Response(await upstream.arrayBuffer(), {
     status: upstream.status,
     headers: responseHeaders,

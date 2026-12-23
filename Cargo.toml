@@ -17,6 +17,7 @@ kurs-shared = { path = "crates/shared" }
 
 axum = { version = "0.8" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "net"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
 tower = { version = "0.5" }
 tower-http = { version = "0.6", features = ["fs", "trace", "compression-gzip", "compression-br", "set-header", "cors"] }
 http = "1"

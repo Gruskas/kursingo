@@ -86,6 +86,7 @@ export function ActivityEditor({
   const isEditing = draft.id !== null;
   const editingId = draft.id;
   const coverInputRef = useRef<HTMLInputElement>(null);
+  const galleryInputRef = useRef<HTMLInputElement>(null);
 
   const [activeTab, setActiveTab] = useState<EditorTab>('basic');
   const [form, setForm] = useState<ActivityForm>(draft);
@@ -94,6 +95,7 @@ export function ActivityEditor({
   );
   const [saving, setSaving] = useState(false);
   const [uploadingCover, setUploadingCover] = useState(false);
+  const [uploadingGallery, setUploadingGallery] = useState(false);
   const [draggingCover, setDraggingCover] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -159,6 +161,37 @@ export function ActivityEditor({
       setUploadError(errorMessage(error, 'Nie udało się przesłać zdjęcia. Spróbuj ponownie.'));
     } finally {
       setUploadingCover(false);
+    }
+  };
+
+  const uploadGalleryFiles = async (files: FileList | null) => {
+    if (!files || files.length === 0 || uploadingGallery) return;
+    const remaining = Math.max(0, 10 - form.galleryImages.length);
+    if (remaining === 0) {
+      setUploadError('Galeria może zawierać maksymalnie 10 zdjęć.');
+      return;
+    }
+    setUploadError(null);
+    setUploadingGallery(true);
+    try {
+      const selected = Array.from(files).slice(0, remaining);
+      const urls: string[] = [];
+      for (const file of selected) {
+        const uploaded = await uploadRawImage<UploadedImageResponse>(
+          '/api/v1/organizer/uploads',
+          file,
+          'Nie udało się przesłać zdjęcia do galerii.',
+        );
+        urls.push(uploaded.url);
+      }
+      setForm((current) => ({
+        ...current,
+        galleryImages: [...current.galleryImages, ...urls].slice(0, 10),
+      }));
+    } catch (error) {
+      setUploadError(errorMessage(error, 'Nie udało się przesłać zdjęcia do galerii.'));
+    } finally {
+      setUploadingGallery(false);
     }
   };
 
@@ -625,6 +658,76 @@ export function ActivityEditor({
                   {uploadError}
                 </p>
               ) : null}
+            </section>
+
+            <section className="space-y-3 border-t border-line pt-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-xs font-semibold uppercase tracking-[0.08em] text-ink-muted">
+                    Galeria zdjęć ({form.galleryImages.length}/10)
+                  </h3>
+                  <p className="mt-0.5 text-xs text-ink-secondary">
+                    Dodatkowe zdjęcia sali, sprzętu lub prac uczestników wyświetlane na stronie oferty.
+                  </p>
+                </div>
+                <input
+                  ref={galleryInputRef}
+                  type="file"
+                  multiple
+                  accept="image/jpeg,image/png,image/webp,image/gif"
+                  className="sr-only"
+                  onChange={(event) => {
+                    void uploadGalleryFiles(event.target.files);
+                    event.target.value = '';
+                  }}
+                />
+                <button
+                  type="button"
+                  disabled={uploadingGallery || form.galleryImages.length >= 10}
+                  onClick={() => galleryInputRef.current?.click()}
+                  className={composeButtonClasses('secondary', 'sm', false)}
+                >
+                  <IconPlus className="h-4 w-4" />
+                  {uploadingGallery ? 'Przesyłanie...' : 'Dodaj zdjęcia'}
+                </button>
+              </div>
+
+              {form.galleryImages.length > 0 ? (
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  {form.galleryImages.map((url, idx) => (
+                    <div
+                      key={`${url}-${idx}`}
+                      className="group relative overflow-hidden rounded-xl border border-line bg-surface"
+                    >
+                      <div className="aspect-[4/3] w-full overflow-hidden">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={url}
+                          alt={`Zdjęcie w galerii ${idx + 1}`}
+                          className="h-full w-full object-cover"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        aria-label="Usuń zdjęcie z galerii"
+                        onClick={() =>
+                          setForm((current) => ({
+                            ...current,
+                            galleryImages: current.galleryImages.filter((_, i) => i !== idx),
+                          }))
+                        }
+                        className="absolute right-1.5 top-1.5 inline-flex h-7 w-7 items-center justify-center rounded-full bg-surface/90 text-danger-600 shadow-xs transition-colors hover:bg-danger-50 cursor-pointer"
+                      >
+                        <IconTrash className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="rounded-xl border border-dashed border-line bg-canvas/50 px-4 py-4 text-center text-xs text-ink-muted">
+                  Brak dodatkowych zdjęć w galerii.
+                </p>
+              )}
             </section>
           </div>
         ) : null}

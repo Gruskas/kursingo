@@ -80,6 +80,14 @@ export function Navbar() {
           <ThemeToggle />
           {auth.isLoggedIn ? (
             <>
+              {auth.user?.roles.includes('admin') ? (
+                <Link
+                  href="/admin"
+                  className={composeButtonClasses('soft', 'sm', false)}
+                >
+                  Admin
+                </Link>
+              ) : null}
               <Link
                 href="/konto"
                 className="flex items-center gap-2 rounded-lg px-2 py-1 text-sm font-medium text-ink transition-colors hover:bg-surface-subtle hover:text-brand-600 focus-ring"

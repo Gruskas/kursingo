@@ -19,6 +19,15 @@ impl AccountRole {
             Self::Admin => "admin",
         }
     }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "customer" => Some(Self::Customer),
+            "organizer" => Some(Self::Organizer),
+            "admin" => Some(Self::Admin),
+            _ => None,
+        }
+    }
 }
 
 /// Active workspace perspective (Fiverr-style client/organizer switcher).

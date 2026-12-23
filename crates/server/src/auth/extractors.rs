@@ -1,7 +1,5 @@
 //! Server-side Axum extractors and role authorization helpers.
 
-use std::str::FromStr;
-
 use axum::extract::FromRequestParts;
 use http::request::Parts;
 use kurs_shared::auth::{AccountRole, AuthUserResponse};
@@ -10,7 +8,6 @@ use uuid::Uuid;
 
 use crate::{
     auth::session::{extract_session_token, hash_session_token},
-    db::models::UserRole,
     error::AppError,
     state::AppState,
 };
@@ -69,7 +66,6 @@ impl FromRequestParts<AppState> for AuthenticatedUser {
 }
 
 /// Checks whether the authenticated user holds the required role.
-#[allow(dead_code)] // Used by protected organizer/admin endpoints starting in Phase 6–7.
 pub fn require_role(user: &AuthUserResponse, required: AccountRole) -> Result<(), AppError> {
     if user.roles.contains(&required) {
         Ok(())
@@ -133,12 +129,8 @@ pub async fn fetch_user_roles(pool: &PgPool, user_id: Uuid) -> Result<Vec<Accoun
 
     let mut roles = Vec::with_capacity(role_strings.len());
     for raw in role_strings {
-        let mapped = match UserRole::from_str(&raw) {
-            Ok(UserRole::Customer) => AccountRole::Customer,
-            Ok(UserRole::Organizer) => AccountRole::Organizer,
-            Ok(UserRole::Admin) => AccountRole::Admin,
-            Err(err) => return Err(AppError::Internal(err.into())),
-        };
+        let mapped = AccountRole::parse(&raw)
+            .ok_or_else(|| AppError::Internal(anyhow::anyhow!("invalid user role in DB: {raw}")))?;
         roles.push(mapped);
     }
 

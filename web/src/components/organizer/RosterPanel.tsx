@@ -12,11 +12,13 @@ import {
   IconSearch,
   IconUsers,
 } from '@/components/design-system/icons';
+import { errorMessage, putJson } from '@/lib/api';
 import { formatDateLocalPl, formatDatetimeLocalPl, formatPriceMinor } from '@/lib/format';
 import type {
   BookingStatus,
   OrganizerActivitySummary,
   OrganizerRosterResponse,
+  UpdateBookingStatusRequest,
 } from '@/lib/types';
 import {
   SELECT_CLASS,
@@ -33,6 +35,13 @@ const FILTER_OPTIONS: Array<[string, string]> = [
   ['no_show' satisfies BookingStatus, 'Nieobecność'],
 ];
 
+const STATUS_ACTIONS: Array<[BookingStatus, string]> = [
+  ['confirmed', 'Potwierdzona'],
+  ['attended', 'Obecny'],
+  ['no_show', 'Nieobecny'],
+  ['cancelled', 'Anuluj'],
+];
+
 function escapeCsv(value: string): string {
   if (/[",\n\r]/.test(value)) {
     return `"${value.replace(/"/g, '""')}"`;
@@ -47,6 +56,8 @@ export function RosterPanel({
   activities,
   selectedActivityId,
   onSelectActivity,
+  onRosterUpdated,
+  onNotify,
   embedded = false,
 }: {
   roster: OrganizerRosterResponse | null;
@@ -55,10 +66,14 @@ export function RosterPanel({
   activities?: OrganizerActivitySummary[];
   selectedActivityId?: string | null;
   onSelectActivity?: (activityId: string) => void;
+  onRosterUpdated?: (updated: OrganizerRosterResponse) => void;
+  onNotify?: (notice: { isError: boolean; message: string }) => void;
   embedded?: boolean;
 }) {
   const [statusFilter, setStatusFilter] = useState('all');
   const [search, setSearch] = useState('');
+  const [busyBookingId, setBusyBookingId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const filtered = useMemo(() => {
     if (!roster) return [];
@@ -72,6 +87,29 @@ export function RosterPanel({
         item.group_name.toLowerCase().includes(needle),
     );
   }, [roster, statusFilter, search]);
+
+  const updateBookingStatus = async (bookingId: string, status: BookingStatus) => {
+    if (busyBookingId) return;
+    setBusyBookingId(bookingId);
+    setActionError(null);
+    try {
+      const updated = await putJson<UpdateBookingStatusRequest, OrganizerRosterResponse>(
+        `/api/v1/organizer/bookings/${bookingId}/status`,
+        { status },
+      );
+      onRosterUpdated?.(updated);
+      onNotify?.({
+        isError: false,
+        message: `Zaktualizowano status zapisu na: ${rosterStatusLabel(status)}.`,
+      });
+    } catch (err) {
+      const msg = errorMessage(err);
+      setActionError(msg);
+      onNotify?.({ isError: true, message: msg });
+    } finally {
+      setBusyBookingId(null);
+    }
+  };
 
   const exportCsv = () => {
     if (!roster || filtered.length === 0) return;
@@ -103,10 +141,10 @@ export function RosterPanel({
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <h1 className="font-display text-2xl font-bold tracking-[-0.025em] text-ink">
-              Lista zapisów
+              Lista zapisów i obecność
             </h1>
             <p className="mt-1 text-sm text-ink-secondary">
-              Przeglądaj uczestników zapisanych na Twoje zajęcia, filtruj statusy i eksportuj listy.
+              Przeglądaj uczestników, oznaczaj obecność, anuluj rezerwacje i eksportuj listy CSV.
             </p>
           </div>
           {roster && filtered.length > 0 ? (
@@ -149,7 +187,7 @@ export function RosterPanel({
             ) : roster ? (
               <div className="flex items-center gap-2">
                 <h2 className="font-display text-base font-semibold text-ink">
-                  Zapisy: {roster.activity_title}
+                  Zapisy i obecność: {roster.activity_title}
                 </h2>
                 <Badge tone="brand">{roster.items.length}</Badge>
               </div>
@@ -200,6 +238,15 @@ export function RosterPanel({
           })}
         </div>
 
+        {actionError ? (
+          <div
+            role="alert"
+            className="rounded-[var(--radius-control)] border border-danger-600/20 bg-danger-50 px-4 py-2.5 text-xs font-medium text-danger-600"
+          >
+            {actionError}
+          </div>
+        ) : null}
+
         {error ? (
           <div
             role="alert"
@@ -248,67 +295,107 @@ export function RosterPanel({
                     <th className="px-4 py-3 font-semibold">Grupa</th>
                     <th className="px-4 py-3 font-semibold">Termin</th>
                     <th className="px-4 py-3 font-semibold">Status</th>
+                    <th className="px-4 py-3 font-semibold">Obecność / akcja</th>
                     <th className="px-4 py-3 font-semibold text-right">Kwota</th>
-                    <th className="px-4 py-3 font-semibold text-right">Zapisano</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line bg-surface">
-                  {filtered.map((item) => (
-                    <tr
-                      key={item.booking_id}
-                      className="transition-colors hover:bg-surface-subtle/40"
-                    >
-                      <td className="px-4 py-3">
-                        <p className="font-semibold text-ink">{item.participant_name}</p>
-                        <p className="text-[11px] text-ink-muted">{item.account_email}</p>
-                      </td>
-                      <td className="px-4 py-3 text-ink-secondary">{item.group_name}</td>
-                      <td className="px-4 py-3 text-ink-secondary tabular-nums">
-                        {formatDatetimeLocalPl(item.session_starts_at)}
-                      </td>
-                      <td className="px-4 py-3">
-                        <Badge tone={rosterStatusTone(item.status)}>
-                          {rosterStatusLabel(item.status)}
-                        </Badge>
-                      </td>
-                      <td className="px-4 py-3 text-right font-medium tabular-nums text-ink">
-                        {formatPriceMinor(item.price_minor, item.currency)}
-                      </td>
-                      <td className="px-4 py-3 text-right text-ink-muted tabular-nums">
-                        {formatDateLocalPl(item.created_at)}
-                      </td>
-                    </tr>
-                  ))}
+                  {filtered.map((item) => {
+                    const isBusy = busyBookingId === item.booking_id;
+                    return (
+                      <tr
+                        key={item.booking_id}
+                        className="transition-colors hover:bg-surface-subtle/40"
+                      >
+                        <td className="px-4 py-3">
+                          <p className="font-semibold text-ink">{item.participant_name}</p>
+                          <p className="text-[11px] text-ink-muted">{item.account_email}</p>
+                        </td>
+                        <td className="px-4 py-3 text-ink-secondary">{item.group_name}</td>
+                        <td className="px-4 py-3 text-ink-secondary tabular-nums">
+                          {formatDatetimeLocalPl(item.session_starts_at)}
+                        </td>
+                        <td className="px-4 py-3">
+                          <Badge tone={rosterStatusTone(item.status)}>
+                            {rosterStatusLabel(item.status)}
+                          </Badge>
+                        </td>
+                        <td className="px-4 py-3">
+                          <select
+                            aria-label={`Zmień status dla ${item.participant_name}`}
+                            disabled={isBusy}
+                            value={item.status}
+                            onChange={(event) =>
+                              void updateBookingStatus(
+                                item.booking_id,
+                                event.target.value as BookingStatus,
+                              )
+                            }
+                            className="h-8 rounded-lg border border-line-strong bg-canvas px-2 text-xs font-medium text-ink focus:border-brand-500 focus-ring disabled:opacity-50 cursor-pointer"
+                          >
+                            {STATUS_ACTIONS.map(([val, label]) => (
+                              <option key={val} value={val}>
+                                {label}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                        <td className="px-4 py-3 text-right font-medium tabular-nums text-ink">
+                          {formatPriceMinor(item.price_minor, item.currency)}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
 
             {/* Mobile Cards */}
             <div className="space-y-2.5 md:hidden">
-              {filtered.map((item) => (
-                <div
-                  key={item.booking_id}
-                  className="rounded-xl border border-line bg-surface p-3.5 text-xs"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <p className="font-semibold text-ink">{item.participant_name}</p>
-                      <p className="text-[11px] text-ink-muted">{item.account_email}</p>
+              {filtered.map((item) => {
+                const isBusy = busyBookingId === item.booking_id;
+                return (
+                  <div
+                    key={item.booking_id}
+                    className="rounded-xl border border-line bg-surface p-3.5 text-xs space-y-2.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="font-semibold text-ink">{item.participant_name}</p>
+                        <p className="text-[11px] text-ink-muted">{item.account_email}</p>
+                      </div>
+                      <Badge tone={rosterStatusTone(item.status)}>
+                        {rosterStatusLabel(item.status)}
+                      </Badge>
                     </div>
-                    <Badge tone={rosterStatusTone(item.status)}>
-                      {rosterStatusLabel(item.status)}
-                    </Badge>
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2 text-ink-secondary">
+                      <span>
+                        {item.group_name} · {formatDatetimeLocalPl(item.session_starts_at)}
+                      </span>
+                      <span className="font-semibold text-ink">
+                        {formatPriceMinor(item.price_minor, item.currency)}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 border-t border-line pt-2">
+                      {STATUS_ACTIONS.map(([val, label]) => (
+                        <button
+                          key={val}
+                          type="button"
+                          disabled={isBusy || item.status === val}
+                          onClick={() => void updateBookingStatus(item.booking_id, val)}
+                          className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer disabled:opacity-45 ${
+                            item.status === val
+                              ? 'bg-brand-500 text-white'
+                              : 'border border-line bg-canvas text-ink-secondary hover:text-ink'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                  <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2 text-ink-secondary">
-                    <span>
-                      {item.group_name} · {formatDatetimeLocalPl(item.session_starts_at)}
-                    </span>
-                    <span className="font-semibold text-ink">
-                      {formatPriceMinor(item.price_minor, item.currency)}
-                    </span>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </>
         )}

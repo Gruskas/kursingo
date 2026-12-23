@@ -152,6 +152,8 @@ struct ActivityListRow {
     next_schedule_label: Option<String>,
     active_group_count: i64,
     total_capacity: i64,
+    average_rating: Option<f64>,
+    reviews_count: i64,
 }
 
 fn push_activity_filters(
@@ -162,15 +164,15 @@ fn push_activity_filters(
     qb.push(" WHERE a.status = 'published'");
 
     if let Some(pattern) = escaped_search {
-        qb.push(" AND (a.title ILIKE ");
+        qb.push(" AND (normalize_pl_search(a.title) LIKE normalize_pl_search(");
         qb.push_bind(pattern.to_string());
-        qb.push(" ESCAPE '\\' OR a.summary ILIKE ");
+        qb.push(") ESCAPE '\\' OR normalize_pl_search(a.summary) LIKE normalize_pl_search(");
         qb.push_bind(pattern.to_string());
-        qb.push(" ESCAPE '\\' OR COALESCE(a.city, '') ILIKE ");
+        qb.push(") ESCAPE '\\' OR normalize_pl_search(COALESCE(a.city, '')) LIKE normalize_pl_search(");
         qb.push_bind(pattern.to_string());
-        qb.push(" ESCAPE '\\' OR o.display_name ILIKE ");
+        qb.push(") ESCAPE '\\' OR normalize_pl_search(o.display_name) LIKE normalize_pl_search(");
         qb.push_bind(pattern.to_string());
-        qb.push(" ESCAPE '\\')");
+        qb.push(") ESCAPE '\\')");
     }
 
     if let Some(ref cat_slug) = filter.category_slug {
@@ -179,7 +181,7 @@ fn push_activity_filters(
     }
 
     if let Some(ref city) = filter.city {
-        qb.push(" AND LOWER(a.city) = LOWER(");
+        qb.push(" AND normalize_pl_search(COALESCE(a.city, '')) = normalize_pl_search(");
         qb.push_bind(city.clone());
         qb.push(")");
     }
@@ -210,6 +212,46 @@ fn push_activity_filters(
     if let Some(featured) = filter.featured {
         qb.push(" AND a.is_featured = ");
         qb.push_bind(featured);
+    }
+
+    if filter.only_available
+        || filter.day_of_week.is_some()
+        || filter.date_from.is_some()
+        || filter.date_to.is_some()
+    {
+        qb.push(
+            " AND EXISTS (
+                SELECT 1
+                FROM activity_sessions s
+                INNER JOIN activity_groups g ON g.id = s.group_id
+                WHERE g.activity_id = a.id
+                  AND g.is_active = TRUE
+                  AND s.status = 'scheduled'
+                  AND s.starts_at > NOW()",
+        );
+        if filter.only_available {
+            qb.push(
+                " AND COALESCE(s.capacity_override, g.capacity) > (
+                    SELECT COUNT(*) FROM bookings b
+                    WHERE b.session_id = s.id AND b.status = 'confirmed'
+                )",
+            );
+        }
+        if let Some(dow) = filter.day_of_week {
+            qb.push(" AND EXTRACT(ISODOW FROM (s.starts_at AT TIME ZONE a.timezone))::INT = ");
+            qb.push_bind(i32::from(dow));
+        }
+        if let Some(ref date_from) = filter.date_from {
+            qb.push(" AND (s.starts_at AT TIME ZONE a.timezone)::DATE >= ");
+            qb.push_bind(date_from.clone());
+            qb.push("::DATE");
+        }
+        if let Some(ref date_to) = filter.date_to {
+            qb.push(" AND (s.starts_at AT TIME ZONE a.timezone)::DATE <= ");
+            qb.push_bind(date_to.clone());
+            qb.push("::DATE");
+        }
+        qb.push(")");
     }
 }
 
@@ -269,7 +311,9 @@ pub async fn list_activities(
             a.is_featured,
             COALESCE(g_agg.next_schedule_label, NULL) AS next_schedule_label,
             COALESCE(g_agg.active_group_count, 0)::BIGINT AS active_group_count,
-            COALESCE(g_agg.total_capacity, 0)::BIGINT AS total_capacity
+            COALESCE(g_agg.total_capacity, 0)::BIGINT AS total_capacity,
+            r_agg.average_rating,
+            COALESCE(r_agg.reviews_count, 0)::BIGINT AS reviews_count
          FROM activities a
          INNER JOIN categories c ON c.id = a.category_id
          INNER JOIN organizer_profiles o ON o.id = a.organizer_id
@@ -295,7 +339,14 @@ pub async fn list_activities(
                 ) AS next_schedule_label
             FROM activity_groups g
             WHERE g.activity_id = a.id AND g.is_active = TRUE
-          ) g_agg ON TRUE",
+          ) g_agg ON TRUE
+          LEFT JOIN LATERAL (
+            SELECT
+                AVG(ar.rating)::DOUBLE PRECISION AS average_rating,
+                COUNT(*)::BIGINT AS reviews_count
+            FROM activity_reviews ar
+            WHERE ar.activity_id = a.id
+          ) r_agg ON TRUE",
     );
 
     push_activity_filters(&mut list_qb, &filter, escaped_search.as_deref());
@@ -354,6 +405,8 @@ pub async fn list_activities(
             next_schedule_label: row.next_schedule_label,
             active_group_count: row.active_group_count,
             total_capacity: row.total_capacity,
+            average_rating: row.average_rating,
+            reviews_count: row.reviews_count,
         });
     }
 
@@ -409,6 +462,8 @@ struct ActivityDetailRow {
     timezone: String,
     cover_image_url: Option<String>,
     is_featured: bool,
+    average_rating: Option<f64>,
+    reviews_count: i64,
 }
 
 #[derive(sqlx::FromRow)]
@@ -482,7 +537,9 @@ pub async fn get_activity(
             a.address_line,
             a.timezone,
             a.cover_image_url,
-            a.is_featured
+            a.is_featured,
+            r_agg.average_rating,
+            COALESCE(r_agg.reviews_count, 0)::BIGINT AS reviews_count
          FROM activities a
          INNER JOIN categories c ON c.id = a.category_id
          INNER JOIN organizer_profiles o ON o.id = a.organizer_id
@@ -490,6 +547,13 @@ pub async fn get_activity(
             ON t_req.category_id = c.id AND t_req.locale = $2
          LEFT JOIN category_translations t_pl
             ON t_pl.category_id = c.id AND t_pl.locale = 'pl'
+         LEFT JOIN LATERAL (
+            SELECT
+                AVG(ar.rating)::DOUBLE PRECISION AS average_rating,
+                COUNT(*)::BIGINT AS reviews_count
+            FROM activity_reviews ar
+            WHERE ar.activity_id = a.id
+         ) r_agg ON TRUE
          WHERE a.slug = $1 AND a.status = 'published'",
     )
     .bind(&slug)
@@ -582,6 +646,17 @@ pub async fn get_activity(
         })
         .collect();
 
+    let gallery_images: Vec<String> = sqlx::query_scalar(
+        "SELECT image_url
+         FROM activity_images
+         WHERE activity_id = $1
+         ORDER BY sort_order ASC, created_at ASC",
+    )
+    .bind(row.id)
+    .fetch_all(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
     Ok(Json(ActivityDetail {
         id: row.id.to_string(),
         slug: row.slug,
@@ -611,7 +686,10 @@ pub async fn get_activity(
         address_line: row.address_line,
         timezone: row.timezone,
         cover_image_url: row.cover_image_url,
+        gallery_images,
         is_featured: row.is_featured,
+        average_rating: row.average_rating,
+        reviews_count: row.reviews_count,
         groups,
     }))
 }

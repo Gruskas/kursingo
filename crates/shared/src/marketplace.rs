@@ -139,7 +139,7 @@ pub struct OrganizerSummary {
 }
 
 /// Compact activity card representation returned by `GET /api/v1/activities`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ActivitySummary {
     pub id: String,
     pub slug: String,
@@ -162,6 +162,10 @@ pub struct ActivitySummary {
     pub next_schedule_label: Option<String>,
     pub active_group_count: i64,
     pub total_capacity: i64,
+    #[serde(default)]
+    pub average_rating: Option<f64>,
+    #[serde(default)]
+    pub reviews_count: i64,
 }
 
 /// Scheduled session occurrence within a group.
@@ -191,7 +195,7 @@ pub struct ActivityGroupDto {
 }
 
 /// Full activity detail returned by `GET /api/v1/activities/{slug}`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ActivityDetail {
     pub id: String,
     pub slug: String,
@@ -213,8 +217,119 @@ pub struct ActivityDetail {
     pub address_line: Option<String>,
     pub timezone: String,
     pub cover_image_url: Option<String>,
+    #[serde(default)]
+    pub gallery_images: Vec<String>,
     pub is_featured: bool,
+    #[serde(default)]
+    pub average_rating: Option<f64>,
+    #[serde(default)]
+    pub reviews_count: i64,
     pub groups: Vec<ActivityGroupDto>,
+}
+
+/// Public organizer profile returned by `GET /api/v1/organizers/{slug}`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PublicOrganizerProfile {
+    pub slug: String,
+    pub display_name: String,
+    pub bio: Option<String>,
+    pub website_url: Option<String>,
+    pub city: Option<String>,
+    pub verified: bool,
+    pub avatar_url: Option<String>,
+    pub average_rating: Option<f64>,
+    pub reviews_count: i64,
+    pub activities: Vec<ActivitySummary>,
+}
+
+/// Single review item for an activity.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ActivityReviewDto {
+    pub id: String,
+    pub activity_id: String,
+    pub user_id: String,
+    pub author_name: String,
+    pub author_avatar_url: Option<String>,
+    pub rating: i16,
+    pub comment: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+    pub is_own: bool,
+}
+
+/// `GET /api/v1/activities/{slug}/reviews` response.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ActivityReviewsResponse {
+    pub average_rating: Option<f64>,
+    pub reviews_count: i64,
+    pub can_review: bool,
+    pub items: Vec<ActivityReviewDto>,
+}
+
+/// `POST /api/v1/activities/{slug}/reviews` payload.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UpsertReviewRequest {
+    pub rating: i16,
+    #[serde(default)]
+    pub comment: Option<String>,
+}
+
+impl UpsertReviewRequest {
+    pub fn normalize(self) -> Result<(i16, Option<String>), &'static str> {
+        if !(1..=5).contains(&self.rating) {
+            return Err("Ocena musi mieścić się w skali od 1 do 5.");
+        }
+        let comment = trim_non_empty(self.comment);
+        if let Some(ref c) = comment
+            && c.chars().count() > 2000
+        {
+            return Err("Treść opinii może mieć maksymalnie 2000 znaków.");
+        }
+        Ok((self.rating, comment))
+    }
+}
+
+/// `GET /api/v1/favorites` response.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FavoriteListResponse {
+    pub items: Vec<ActivitySummary>,
+}
+
+/// `GET /api/v1/favorites/ids` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FavoriteIdsResponse {
+    pub activity_ids: Vec<String>,
+}
+
+/// `POST /api/v1/waitlist` payload.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WaitlistJoinRequest {
+    pub session_id: String,
+    pub participant_id: String,
+}
+
+/// Entry on a session waitlist.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WaitlistEntryDto {
+    pub id: String,
+    pub activity_id: String,
+    pub activity_slug: String,
+    pub activity_title: String,
+    pub organizer_name: String,
+    pub group_name: String,
+    pub session_id: String,
+    pub session_starts_at: String,
+    pub session_ends_at: String,
+    pub participant_id: String,
+    pub participant_name: String,
+    pub seats_left: i32,
+    pub created_at: String,
+}
+
+/// `GET /api/v1/waitlist` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WaitlistListResponse {
+    pub items: Vec<WaitlistEntryDto>,
 }
 
 /// Query string parameters accepted by `GET /api/v1/activities`.
@@ -228,6 +343,13 @@ pub struct ActivityListQuery {
     pub max_price_minor: Option<i64>,
     pub age: Option<i16>,
     pub featured: Option<bool>,
+    pub only_available: Option<bool>,
+    /// ISO weekday (1 = Monday .. 7 = Sunday).
+    pub day_of_week: Option<u8>,
+    /// Inclusive start date (`YYYY-MM-DD`).
+    pub date_from: Option<String>,
+    /// Inclusive end date (`YYYY-MM-DD`).
+    pub date_to: Option<String>,
     pub sort: Option<ActivitySort>,
     pub page: Option<u32>,
     pub per_page: Option<u32>,
@@ -245,6 +367,10 @@ pub struct NormalizedActivityQuery {
     pub max_price_minor: Option<i64>,
     pub age: Option<i16>,
     pub featured: Option<bool>,
+    pub only_available: bool,
+    pub day_of_week: Option<u8>,
+    pub date_from: Option<String>,
+    pub date_to: Option<String>,
     pub sort: ActivitySort,
     pub page: u32,
     pub per_page: u32,
@@ -306,6 +432,30 @@ impl ActivityListQuery {
             return Err("Wiek uczestnika musi mieścić się w przedziale 0–120 lat.");
         }
 
+        if let Some(dow) = self.day_of_week
+            && !(1..=7).contains(&dow)
+        {
+            return Err("Nieprawidłowy dzień tygodnia (wybierz od poniedziałku do niedzieli).");
+        }
+
+        let date_from = trim_non_empty(self.date_from);
+        let date_to = trim_non_empty(self.date_to);
+        if let Some(ref d) = date_from
+            && !is_iso_date(d)
+        {
+            return Err("Nieprawidłowy format daty początkowej (RRRR-MM-DD).");
+        }
+        if let Some(ref d) = date_to
+            && !is_iso_date(d)
+        {
+            return Err("Nieprawidłowy format daty końcowej (RRRR-MM-DD).");
+        }
+        if let (Some(from), Some(to)) = (&date_from, &date_to)
+            && from > to
+        {
+            return Err("Data początkowa nie może być późniejsza niż końcowa.");
+        }
+
         let page = self.page.unwrap_or(DEFAULT_PAGE).max(1);
         let per_page = self
             .per_page
@@ -326,6 +476,10 @@ impl ActivityListQuery {
             max_price_minor: self.max_price_minor,
             age: self.age,
             featured: self.featured,
+            only_available: self.only_available.unwrap_or(false),
+            day_of_week: self.day_of_week,
+            date_from,
+            date_to,
             sort: self.sort.unwrap_or_default(),
             page,
             per_page,
@@ -335,7 +489,7 @@ impl ActivityListQuery {
 }
 
 /// Paginated response returned by `GET /api/v1/activities`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ActivityListResponse {
     pub items: Vec<ActivitySummary>,
     pub total: i64,
@@ -391,6 +545,17 @@ pub fn is_valid_slug(slug: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
         && !slug.starts_with('-')
         && !slug.ends_with('-')
+}
+
+fn is_iso_date(raw: &str) -> bool {
+    let bytes = raw.as_bytes();
+    bytes.len() == 10
+        && bytes[4] == b'-'
+        && bytes[7] == b'-'
+        && bytes
+            .iter()
+            .enumerate()
+            .all(|(i, b)| i == 4 || i == 7 || b.is_ascii_digit())
 }
 
 fn trim_non_empty(value: Option<String>) -> Option<String> {

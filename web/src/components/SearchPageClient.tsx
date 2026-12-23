@@ -10,11 +10,22 @@ import { Navbar } from '@/components/Navbar';
 import { Badge } from '@/components/design-system/Badge';
 import { Button, composeButtonClasses } from '@/components/design-system/Button';
 import { Card } from '@/components/design-system/Card';
-import { IconChevronDown, IconMapPin, IconSearch } from '@/components/design-system/icons';
+import {
+  IconChevronDown,
+  IconMapPin,
+  IconSearch,
+} from '@/components/design-system/icons';
 import { Container } from '@/components/design-system/Layout';
 import { encodeQuery, errorMessage, getJson } from '@/lib/api';
-import { resultsCountLabel } from '@/lib/format';
-import type { ActivityListResponse, CategorySummary } from '@/lib/types';
+import {
+  deliveryModeLabelPl,
+  resultsCountLabel,
+} from '@/lib/format';
+import type {
+  ActivityListResponse,
+  CategorySummary,
+  DeliveryModeDto,
+} from '@/lib/types';
 
 const PER_PAGE = 12;
 
@@ -25,12 +36,37 @@ const SORT_OPTIONS = [
   ['price_desc', 'Cena: od najwyższej'],
 ] as const;
 
+const DELIVERY_OPTIONS: Array<[string, string]> = [
+  ['', 'Wszystkie formy'],
+  ['in_person', 'Stacjonarnie'],
+  ['online', 'Online'],
+  ['hybrid', 'Hybrydowo'],
+];
+
+const WEEKDAY_OPTIONS: Array<[string, string]> = [
+  ['', 'Dowolny dzień'],
+  ['1', 'Poniedziałek'],
+  ['2', 'Wtorek'],
+  ['3', 'Środa'],
+  ['4', 'Czwartek'],
+  ['5', 'Piątek'],
+  ['6', 'Sobota'],
+  ['7', 'Niedziela'],
+];
+
 const DEFAULT_SORT = 'featured';
 
 interface Filters {
   q: string;
   city: string;
   category: string;
+  deliveryMode: string;
+  minPrice: string;
+  maxPrice: string;
+  dayOfWeek: string;
+  dateFrom: string;
+  dateTo: string;
+  onlyAvailable: boolean;
   sort: string;
   age: number | null;
 }
@@ -43,33 +79,72 @@ function readFilters(params: URLSearchParams): Filters {
   const age =
     Number.isInteger(ageNum) && ageNum >= 0 && ageNum <= 120 ? ageNum : null;
 
+  const deliveryRaw = params.get('delivery_mode') ?? '';
+  const deliveryMode = DELIVERY_OPTIONS.some(([v]) => v === deliveryRaw)
+    ? deliveryRaw
+    : '';
+  const dowRaw = params.get('day_of_week') ?? '';
+  const dayOfWeek = WEEKDAY_OPTIONS.some(([v]) => v === dowRaw) ? dowRaw : '';
+
   return {
     q: params.get('q') ?? '',
     city: params.get('city') ?? '',
     category: params.get('category') ?? '',
+    deliveryMode,
+    minPrice: params.get('min_price') ?? '',
+    maxPrice: params.get('max_price') ?? '',
+    dayOfWeek,
+    dateFrom: params.get('date_from') ?? '',
+    dateTo: params.get('date_to') ?? '',
+    onlyAvailable: params.get('only_available') === 'true',
     sort,
     age,
   };
 }
 
-function filterPairs(filters: Filters): Array<[string, string]> {
+function parseZlotyToMinor(raw: string): number | null {
+  const cleaned = raw.trim().replace(',', '.');
+  if (!cleaned) return null;
+  const n = Number(cleaned);
+  if (!Number.isFinite(n) || n < 0) return null;
+  return Math.round(n * 100);
+}
+
+function filterPairs(filters: Filters, forApi: boolean): Array<[string, string]> {
   const pairs: Array<[string, string]> = [];
   if (filters.q.trim()) pairs.push(['q', filters.q.trim()]);
   if (filters.city.trim()) pairs.push(['city', filters.city.trim()]);
   if (filters.category) pairs.push(['category', filters.category]);
+  if (filters.deliveryMode) pairs.push(['delivery_mode', filters.deliveryMode]);
+  if (filters.minPrice.trim()) {
+    const minor = parseZlotyToMinor(filters.minPrice);
+    if (minor !== null) {
+      pairs.push(forApi ? ['min_price_minor', String(minor)] : ['min_price', filters.minPrice.trim()]);
+    }
+  }
+  if (filters.maxPrice.trim()) {
+    const minor = parseZlotyToMinor(filters.maxPrice);
+    if (minor !== null) {
+      pairs.push(forApi ? ['max_price_minor', String(minor)] : ['max_price', filters.maxPrice.trim()]);
+    }
+  }
+  if (filters.dayOfWeek) pairs.push(['day_of_week', filters.dayOfWeek]);
+  if (filters.dateFrom) pairs.push(['date_from', filters.dateFrom]);
+  if (filters.dateTo) pairs.push(['date_to', filters.dateTo]);
+  if (filters.onlyAvailable) pairs.push(['only_available', 'true']);
   if (filters.sort !== DEFAULT_SORT) pairs.push(['sort', filters.sort]);
   if (filters.age !== null) pairs.push(['age', String(filters.age)]);
   return pairs;
 }
 
 function buildHref(filters: Filters, page: number): string {
-  const pairs = filterPairs(filters);
+  const pairs = filterPairs(filters, false);
   if (page > 1) pairs.push(['page', String(page)]);
   return pairs.length ? `/szukaj?${encodeQuery(pairs)}` : '/szukaj';
 }
 
 function buildApiUrl(filters: Filters, page: number): string {
-  const pairs = filterPairs(filters);
+  const pairs = filterPairs(filters, true);
   if (page > 1) pairs.push(['page', String(page)]);
   pairs.push(['per_page', String(PER_PAGE)]);
   return `/api/v1/activities?${encodeQuery(pairs)}`;
@@ -90,6 +165,13 @@ function SearchContent() {
   const [query, setQuery] = useState(filters.q);
   const [city, setCity] = useState(filters.city);
   const [category, setCategory] = useState(filters.category);
+  const [deliveryMode, setDeliveryMode] = useState(filters.deliveryMode);
+  const [minPrice, setMinPrice] = useState(filters.minPrice);
+  const [maxPrice, setMaxPrice] = useState(filters.maxPrice);
+  const [dayOfWeek, setDayOfWeek] = useState(filters.dayOfWeek);
+  const [dateFrom, setDateFrom] = useState(filters.dateFrom);
+  const [dateTo, setDateTo] = useState(filters.dateTo);
+  const [onlyAvailable, setOnlyAvailable] = useState(filters.onlyAvailable);
   const [ageInput, setAgeInput] = useState(filters.age === null ? '' : String(filters.age));
   const [sort, setSort] = useState(filters.sort);
 
@@ -104,7 +186,7 @@ function SearchContent() {
     getJson<CategorySummary[]>('/api/v1/categories', { signal: controller.signal })
       .then((cats) => setCategories(cats))
       .catch(() => {
-        // non-blocking; search results still load
+        // non-blocking
       });
     return () => controller.abort();
   }, []);
@@ -114,6 +196,13 @@ function SearchContent() {
     setQuery(next.q);
     setCity(next.city);
     setCategory(next.category);
+    setDeliveryMode(next.deliveryMode);
+    setMinPrice(next.minPrice);
+    setMaxPrice(next.maxPrice);
+    setDayOfWeek(next.dayOfWeek);
+    setDateFrom(next.dateFrom);
+    setDateTo(next.dateTo);
+    setOnlyAvailable(next.onlyAvailable);
     setAgeInput(next.age === null ? '' : String(next.age));
     setSort(next.sort);
   }, [urlKey]);
@@ -156,29 +245,43 @@ function SearchContent() {
     q: query.trim(),
     city: city.trim(),
     category,
+    deliveryMode,
+    minPrice: minPrice.trim(),
+    maxPrice: maxPrice.trim(),
+    dayOfWeek,
+    dateFrom,
+    dateTo,
+    onlyAvailable,
     sort,
     age: parseAgeFilter(ageInput),
   });
 
+  const applyFilters = (next: Filters) => {
+    router.push(buildHref(next, 1));
+  };
+
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    router.push(buildHref(currentFilters(), 1));
-  };
-
-  const onCategoryChange = (value: string) => {
-    setCategory(value);
-    router.push(buildHref({ ...currentFilters(), category: value }, 1));
-  };
-
-  const onSortChange = (value: string) => {
-    setSort(value);
-    router.push(buildHref({ ...currentFilters(), sort: value }, 1));
+    applyFilters(currentFilters());
   };
 
   const goToPage = (target: number) => {
     const params = new URLSearchParams(urlKey);
     router.push(buildHref(readFilters(params), target));
   };
+
+  const hasAnyFilter =
+    Boolean(filters.q) ||
+    Boolean(filters.city) ||
+    Boolean(filters.category) ||
+    Boolean(filters.deliveryMode) ||
+    Boolean(filters.minPrice) ||
+    Boolean(filters.maxPrice) ||
+    Boolean(filters.dayOfWeek) ||
+    Boolean(filters.dateFrom) ||
+    Boolean(filters.dateTo) ||
+    filters.onlyAvailable ||
+    filters.age !== null;
 
   return (
     <div className="min-h-screen flex flex-col bg-canvas">
@@ -209,9 +312,9 @@ function SearchContent() {
             <form
               onSubmit={onSubmit}
               role="search"
-              className="mt-6 rounded-[var(--radius-panel)] border border-line bg-surface p-3 shadow-card"
+              className="mt-6 space-y-3 rounded-[var(--radius-panel)] border border-line bg-surface p-3.5 shadow-card"
             >
-              <div className="grid gap-2 lg:grid-cols-[1.4fr_0.95fr_0.95fr_0.55fr_0.9fr_auto] lg:items-center">
+              <div className="grid gap-2 lg:grid-cols-[1.4fr_0.9fr_0.9fr_0.55fr_0.85fr_auto] lg:items-center">
                 <div className="relative flex items-center">
                   <span className="pointer-events-none absolute left-3 flex items-center text-ink-muted">
                     <IconSearch className="h-4 w-4" />
@@ -254,7 +357,11 @@ function SearchContent() {
                   <select
                     id="search-category"
                     value={category}
-                    onChange={(event) => onCategoryChange(event.target.value)}
+                    onChange={(event) => {
+                      const val = event.target.value;
+                      setCategory(val);
+                      applyFilters({ ...currentFilters(), category: val });
+                    }}
                     className="h-11 w-full cursor-pointer appearance-none rounded-[var(--radius-control)] border border-line-strong bg-surface px-3.5 pr-9 text-sm text-ink shadow-xs focus:border-brand-500 focus-ring"
                   >
                     <option value="">Wszystkie kategorie</option>
@@ -278,7 +385,7 @@ function SearchContent() {
                     type="number"
                     min={0}
                     max={120}
-                    placeholder="Wiek (lata)"
+                    placeholder="Wiek"
                     value={ageInput}
                     onChange={(event) => setAgeInput(event.target.value)}
                     className="h-11 w-full rounded-[var(--radius-control)] border border-line-strong bg-surface px-3 text-sm text-ink placeholder:text-ink-muted focus:border-brand-500 focus-ring"
@@ -292,7 +399,11 @@ function SearchContent() {
                   <select
                     id="search-sort"
                     value={sort}
-                    onChange={(event) => onSortChange(event.target.value)}
+                    onChange={(event) => {
+                      const val = event.target.value;
+                      setSort(val);
+                      applyFilters({ ...currentFilters(), sort: val });
+                    }}
                     className="h-11 w-full cursor-pointer appearance-none rounded-[var(--radius-control)] border border-line-strong bg-surface px-3.5 pr-9 text-sm text-ink shadow-xs focus:border-brand-500 focus-ring"
                   >
                     {SORT_OPTIONS.map(([slug, label]) => (
@@ -312,6 +423,119 @@ function SearchContent() {
                   </Button>
                 </div>
               </div>
+
+              {/* Extended filters row: delivery mode, price range, weekday, date range, availability */}
+              <div className="grid gap-2 border-t border-line pt-3 sm:grid-cols-2 lg:grid-cols-[0.9fr_0.65fr_0.65fr_0.85fr_0.85fr_0.85fr_auto] lg:items-center">
+                <div className="relative">
+                  <label htmlFor="search-delivery" className="sr-only">
+                    Forma zajęć
+                  </label>
+                  <select
+                    id="search-delivery"
+                    value={deliveryMode}
+                    onChange={(event) => {
+                      const val = event.target.value;
+                      setDeliveryMode(val);
+                      applyFilters({ ...currentFilters(), deliveryMode: val });
+                    }}
+                    className="h-9 w-full cursor-pointer appearance-none rounded-[var(--radius-control)] border border-line-strong bg-canvas px-3 pr-8 text-xs text-ink focus:border-brand-500 focus-ring"
+                  >
+                    {DELIVERY_OPTIONS.map(([value, label]) => (
+                      <option key={value || 'all'} value={value}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                  <IconChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted" />
+                </div>
+
+                <input
+                  id="search-min-price"
+                  type="number"
+                  min={0}
+                  step={1}
+                  placeholder="Cena od (zł)"
+                  aria-label="Cena minimalna w złotych"
+                  value={minPrice}
+                  onChange={(event) => setMinPrice(event.target.value)}
+                  className="h-9 w-full rounded-[var(--radius-control)] border border-line-strong bg-canvas px-3 text-xs text-ink placeholder:text-ink-muted focus:border-brand-500 focus-ring"
+                />
+
+                <input
+                  id="search-max-price"
+                  type="number"
+                  min={0}
+                  step={1}
+                  placeholder="Cena do (zł)"
+                  aria-label="Cena maksymalna w złotych"
+                  value={maxPrice}
+                  onChange={(event) => setMaxPrice(event.target.value)}
+                  className="h-9 w-full rounded-[var(--radius-control)] border border-line-strong bg-canvas px-3 text-xs text-ink placeholder:text-ink-muted focus:border-brand-500 focus-ring"
+                />
+
+                <div className="relative">
+                  <label htmlFor="search-weekday" className="sr-only">
+                    Dzień tygodnia
+                  </label>
+                  <select
+                    id="search-weekday"
+                    value={dayOfWeek}
+                    onChange={(event) => {
+                      const val = event.target.value;
+                      setDayOfWeek(val);
+                      applyFilters({ ...currentFilters(), dayOfWeek: val });
+                    }}
+                    className="h-9 w-full cursor-pointer appearance-none rounded-[var(--radius-control)] border border-line-strong bg-canvas px-3 pr-8 text-xs text-ink focus:border-brand-500 focus-ring"
+                  >
+                    {WEEKDAY_OPTIONS.map(([value, label]) => (
+                      <option key={value || 'any'} value={value}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                  <IconChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted" />
+                </div>
+
+                <input
+                  type="date"
+                  aria-label="Termin od"
+                  title="Termin od"
+                  value={dateFrom}
+                  onChange={(event) => {
+                    const val = event.target.value;
+                    setDateFrom(val);
+                    applyFilters({ ...currentFilters(), dateFrom: val });
+                  }}
+                  className="h-9 w-full rounded-[var(--radius-control)] border border-line-strong bg-canvas px-2.5 text-xs text-ink focus:border-brand-500 focus-ring"
+                />
+
+                <input
+                  type="date"
+                  aria-label="Termin do"
+                  title="Termin do"
+                  value={dateTo}
+                  onChange={(event) => {
+                    const val = event.target.value;
+                    setDateTo(val);
+                    applyFilters({ ...currentFilters(), dateTo: val });
+                  }}
+                  className="h-9 w-full rounded-[var(--radius-control)] border border-line-strong bg-canvas px-2.5 text-xs text-ink focus:border-brand-500 focus-ring"
+                />
+
+                <label className="inline-flex h-9 items-center gap-2 rounded-[var(--radius-control)] border border-line bg-canvas px-3 text-xs font-medium text-ink cursor-pointer whitespace-nowrap">
+                  <input
+                    type="checkbox"
+                    checked={onlyAvailable}
+                    onChange={(event) => {
+                      const checked = event.target.checked;
+                      setOnlyAvailable(checked);
+                      applyFilters({ ...currentFilters(), onlyAvailable: checked });
+                    }}
+                    className="h-3.5 w-3.5 accent-brand-500"
+                  />
+                  Wolne miejsca
+                </label>
+              </div>
             </form>
 
             <datalist id="search-cities">
@@ -320,9 +544,35 @@ function SearchContent() {
               ))}
             </datalist>
 
-            {filters.age !== null ? (
+            {hasAnyFilter ? (
               <div className="mt-3 flex flex-wrap items-center gap-2">
-                <Badge tone="outline">Filtr wieku: {filters.age} lat</Badge>
+                {filters.deliveryMode ? (
+                  <Badge tone="outline">
+                    Forma: {deliveryModeLabelPl(filters.deliveryMode as DeliveryModeDto)}
+                  </Badge>
+                ) : null}
+                {filters.minPrice || filters.maxPrice ? (
+                  <Badge tone="outline">
+                    Cena: {filters.minPrice || '0'}–{filters.maxPrice || '∞'} zł
+                  </Badge>
+                ) : null}
+                {filters.age !== null ? (
+                  <Badge tone="outline">Wiek: {filters.age} lat</Badge>
+                ) : null}
+                {filters.dayOfWeek ? (
+                  <Badge tone="outline">
+                    Dzień: {WEEKDAY_OPTIONS.find(([v]) => v === filters.dayOfWeek)?.[1]}
+                  </Badge>
+                ) : null}
+                {filters.onlyAvailable ? (
+                  <Badge tone="success">Tylko wolne miejsca</Badge>
+                ) : null}
+                <Link
+                  href="/szukaj"
+                  className="text-xs font-semibold text-brand-600 hover:underline"
+                >
+                  Wyczyść filtry
+                </Link>
               </div>
             ) : null}
           </Container>
@@ -365,7 +615,7 @@ function SearchContent() {
               <p className="font-display text-lg font-semibold text-ink">Brak wyników</p>
               <p className="mt-2 text-sm text-ink-secondary">
                 Nie znaleźliśmy zajęć dla podanych kryteriów. Spróbuj zmienić frazę,
-                miasto lub kategorię.
+                miasto, cenę lub kategorię.
               </p>
               <div className="mt-5 flex justify-center">
                 <Link

@@ -80,6 +80,14 @@ pub struct ChatMessageDto {
     pub body: String,
     pub is_system: bool,
     pub created_at: String,
+    #[serde(default)]
+    pub edited_at: Option<String>,
+    #[serde(default)]
+    pub deleted_at: Option<String>,
+    #[serde(default)]
+    pub attachment_url: Option<String>,
+    #[serde(default)]
+    pub attachment_name: Option<String>,
 }
 
 /// Thread card used in the chat inbox and header badge.
@@ -128,16 +136,49 @@ pub struct ChatThreadDetailResponse {
     pub members: Vec<ChatMemberDto>,
 }
 
-/// `GET /api/v1/chat/threads/{id}/messages` response (latest messages, oldest first).
+/// `GET /api/v1/chat/threads/{id}/messages` query parameters.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatMessagesQuery {
+    #[serde(default)]
+    pub before: Option<String>,
+    #[serde(default)]
+    pub limit: Option<u32>,
+}
+
+/// `GET /api/v1/chat/threads/{id}/messages` response (oldest first within the returned window).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChatMessageListResponse {
     pub items: Vec<ChatMessageDto>,
+    #[serde(default)]
+    pub has_more: bool,
+    #[serde(default)]
+    pub next_cursor: Option<String>,
 }
 
 /// `POST /api/v1/chat/threads/{id}/messages` request body.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SendChatMessageRequest {
+    #[serde(default)]
     pub body: String,
+    #[serde(default)]
+    pub attachment_url: Option<String>,
+    #[serde(default)]
+    pub attachment_name: Option<String>,
+}
+
+/// `PUT /api/v1/chat/messages/{id}` request body.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EditChatMessageRequest {
+    pub body: String,
+}
+
+/// Real-time SSE event payload broadcast on `GET /api/v1/chat/events`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatStreamEvent {
+    pub kind: String,
+    pub thread_id: String,
+    #[serde(default)]
+    pub message_id: Option<String>,
 }
 
 /// `GET /api/v1/chat/unread` response powering the header badge.

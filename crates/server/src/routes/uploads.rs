@@ -148,6 +148,47 @@ pub async fn upload_activity_image(
     ))
 }
 
+/// `POST /api/v1/chat/uploads` — saves an image attachment for an authenticated chat user.
+pub async fn upload_chat_image(
+    AuthenticatedUser(_user): AuthenticatedUser,
+    body: Bytes,
+) -> Result<(StatusCode, Json<UploadedImageResponse>), AppError> {
+    if body.is_empty() {
+        return Err(AppError::BadRequest(
+            "Wybierz plik graficzny do przesłania.".to_string(),
+        ));
+    }
+    if body.len() > MAX_UPLOAD_BYTES {
+        return Err(AppError::BadRequest(
+            "Zdjęcie jest za duże. Maksymalny rozmiar pliku to 5 MB.".to_string(),
+        ));
+    }
+
+    let format = detect_image_format(&body).ok_or_else(|| {
+        AppError::BadRequest(
+            "Obsługiwane są tylko pliki graficzne JPG, PNG, WebP lub GIF (maks. 5 MB).".to_string(),
+        )
+    })?;
+
+    let dir = uploads_dir();
+    tokio::fs::create_dir_all(&dir)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+    let filename = format!("chat-{}.{}", Uuid::new_v4(), format.extension);
+    let destination = dir.join(&filename);
+    tokio::fs::write(&destination, &body)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+    Ok((
+        StatusCode::CREATED,
+        Json(UploadedImageResponse {
+            url: format!("/uploads/{filename}"),
+        }),
+    ))
+}
+
 /// `GET /uploads/{filename}` — serves previously uploaded organizer cover images.
 pub async fn serve_uploaded_image(Path(filename): Path<String>) -> Result<Response, AppError> {
     let mime = validate_upload_filename(&filename).ok_or(AppError::NotFound)?;

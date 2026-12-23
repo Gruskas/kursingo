@@ -17,6 +17,7 @@ import {
   IconMessage,
   IconPlus,
   IconSearch,
+  IconTrash,
   IconUsers,
 } from '@/components/design-system/icons';
 import { RosterPanel } from '@/components/organizer/RosterPanel';
@@ -25,6 +26,7 @@ import {
   LABEL_CLASS,
   datetimeLocalToRfc3339,
   displayInitial,
+  isoToDatetimeLocal,
   parseOptionalPositiveInt,
   priceLabel,
   sessionStatusLabel,
@@ -33,7 +35,7 @@ import {
   trimmedOption,
   validateGroup,
 } from '@/components/organizer/shared';
-import { deleteJson, errorMessage, postJson, putJson } from '@/lib/api';
+import { deleteJson, deleteVoid, errorMessage, postJson, putJson } from '@/lib/api';
 import {
   activityStatusLabelPl,
   deliveryModeLabelPl,
@@ -50,6 +52,7 @@ import type {
   OrganizerGroupDto,
   OrganizerRosterResponse,
   OrganizerSessionDto,
+  RecurringSessionsRequest,
   SessionCreateRequest,
 } from '@/lib/types';
 
@@ -519,34 +522,61 @@ function GroupModal({
 }
 
 /* ============================================================================
- * Session Create Modal
+ * Session Create / Recurring / Edit Modal
  * ========================================================================== */
+
+const WEEKDAYS_PL: Array<[number, string]> = [
+  [1, 'Pn'],
+  [2, 'Wt'],
+  [3, 'Śr'],
+  [4, 'Cz'],
+  [5, 'Pt'],
+  [6, 'Sb'],
+  [7, 'Nd'],
+];
 
 function SessionModal({
   group,
+  editingSession,
   onSaved,
   onClose,
 }: {
   group: OrganizerGroupDto;
-  onSaved: (detail: OrganizerActivityDetail) => void;
+  editingSession?: OrganizerSessionDto | null;
+  onSaved: (detail: OrganizerActivityDetail, message: string) => void;
   onClose: () => void;
 }) {
-  const [startsAt, setStartsAt] = useState('');
-  const [endsAt, setEndsAt] = useState('');
-  const [capacityOverride, setCapacityOverride] = useState('');
+  const isEditing = Boolean(editingSession);
+  const [mode, setMode] = useState<'single' | 'recurring'>('single');
+  const [startsAt, setStartsAt] = useState(
+    editingSession ? isoToDatetimeLocal(editingSession.starts_at) : '',
+  );
+  const [endsAt, setEndsAt] = useState(
+    editingSession ? isoToDatetimeLocal(editingSession.ends_at) : '',
+  );
+  const [capacityOverride, setCapacityOverride] = useState(
+    editingSession?.capacity_override != null ? String(editingSession.capacity_override) : '',
+  );
+
+  // Recurring fields
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
+  const [weekdays, setWeekdays] = useState<number[]>([1, 3]);
+  const [startTime, setStartTime] = useState('17:00');
+  const [endTime, setEndTime] = useState('18:30');
+
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const toggleWeekday = (day: number) => {
+    setWeekdays((prev) =>
+      prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day].sort((a, b) => a - b),
+    );
+  };
 
   const onSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (saving) return;
-
-    const startRfc = datetimeLocalToRfc3339(startsAt);
-    const endRfc = datetimeLocalToRfc3339(endsAt);
-    if (!startRfc || !endRfc) {
-      setErrorMsg('Podaj datę i godzinę rozpoczęcia oraz zakończenia.');
-      return;
-    }
 
     let parsedOverride: number | null;
     try {
@@ -556,20 +586,70 @@ function SessionModal({
       return;
     }
 
-    const payload: SessionCreateRequest = {
-      starts_at: startRfc,
-      ends_at: endRfc,
-      capacity_override: parsedOverride,
-    };
-
     setErrorMsg(null);
     setSaving(true);
+
     try {
-      const detail = await postJson<SessionCreateRequest, OrganizerActivityDetail>(
-        `/api/v1/organizer/groups/${group.id}/sessions`,
-        payload,
-      );
-      onSaved(detail);
+      if (isEditing && editingSession) {
+        const startRfc = datetimeLocalToRfc3339(startsAt);
+        const endRfc = datetimeLocalToRfc3339(endsAt);
+        if (!startRfc || !endRfc) {
+          setErrorMsg('Podaj datę i godzinę rozpoczęcia oraz zakończenia.');
+          setSaving(false);
+          return;
+        }
+        const detail = await putJson<SessionCreateRequest, OrganizerActivityDetail>(
+          `/api/v1/organizer/sessions/${editingSession.id}`,
+          {
+            starts_at: startRfc,
+            ends_at: endRfc,
+            capacity_override: parsedOverride,
+          },
+        );
+        onSaved(detail, 'Zapisano zmiany w terminie.');
+      } else if (mode === 'recurring') {
+        if (!startDate || !endDate) {
+          setErrorMsg('Podaj zakres dat (od – do).');
+          setSaving(false);
+          return;
+        }
+        if (weekdays.length === 0) {
+          setErrorMsg('Wybierz co najmniej jeden dzień tygodnia.');
+          setSaving(false);
+          return;
+        }
+        const payload: RecurringSessionsRequest = {
+          start_date: startDate,
+          end_date: endDate,
+          weekdays,
+          start_time: startTime,
+          end_time: endTime,
+          timezone_offset_minutes: new Date().getTimezoneOffset(),
+          capacity_override: parsedOverride,
+        };
+        const detail = await postJson<RecurringSessionsRequest, OrganizerActivityDetail>(
+          `/api/v1/organizer/groups/${group.id}/sessions/recurring`,
+          payload,
+        );
+        onSaved(detail, 'Wygenerowano cykliczne terminy zajęć.');
+      } else {
+        const startRfc = datetimeLocalToRfc3339(startsAt);
+        const endRfc = datetimeLocalToRfc3339(endsAt);
+        if (!startRfc || !endRfc) {
+          setErrorMsg('Podaj datę i godzinę rozpoczęcia oraz zakończenia.');
+          setSaving(false);
+          return;
+        }
+        const detail = await postJson<SessionCreateRequest, OrganizerActivityDetail>(
+          `/api/v1/organizer/groups/${group.id}/sessions`,
+          {
+            starts_at: startRfc,
+            ends_at: endRfc,
+            capacity_override: parsedOverride,
+          },
+        );
+        onSaved(detail, 'Dodano nowy termin zajęć.');
+      }
     } catch (err) {
       setErrorMsg(errorMessage(err));
     } finally {
@@ -581,7 +661,7 @@ function SessionModal({
     <Modal
       open
       onClose={saving ? () => {} : onClose}
-      title={`Dodaj termin — ${group.name}`}
+      title={isEditing ? `Edytuj termin — ${group.name}` : `Dodaj termin — ${group.name}`}
       subtitle={`Domyślny limit miejsc tej grupy to ${group.capacity}.`}
       size="md"
       footer={
@@ -600,40 +680,157 @@ function SessionModal({
             disabled={saving}
             className={composeButtonClasses('primary', 'sm', false)}
           >
-            {saving ? 'Dodawanie...' : 'Dodaj termin'}
+            {saving
+              ? 'Zapisywanie...'
+              : isEditing
+                ? 'Zapisz zmiany'
+                : mode === 'recurring'
+                  ? 'Wygeneruj terminy'
+                  : 'Dodaj termin'}
           </button>
         </>
       }
     >
       <form id="session-modal-form" onSubmit={onSubmit} noValidate className="space-y-4">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor="session-starts-at" className={LABEL_CLASS}>
-              Początek *
-            </label>
-            <input
-              id="session-starts-at"
-              type="datetime-local"
-              required
-              value={startsAt}
-              onChange={(event) => setStartsAt(event.target.value)}
-              className={INPUT_CLASS}
-            />
+        {!isEditing ? (
+          <div className="grid grid-cols-2 gap-1 rounded-xl border border-line bg-surface-subtle p-1">
+            <button
+              type="button"
+              onClick={() => setMode('single')}
+              className={`rounded-lg py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                mode === 'single' ? 'bg-surface text-ink shadow-xs' : 'text-ink-secondary'
+              }`}
+            >
+              Pojedynczy termin
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode('recurring')}
+              className={`rounded-lg py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                mode === 'recurring' ? 'bg-surface text-ink shadow-xs' : 'text-ink-secondary'
+              }`}
+            >
+              Cykliczne terminy
+            </button>
           </div>
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor="session-ends-at" className={LABEL_CLASS}>
-              Koniec *
-            </label>
-            <input
-              id="session-ends-at"
-              type="datetime-local"
-              required
-              value={endsAt}
-              onChange={(event) => setEndsAt(event.target.value)}
-              className={INPUT_CLASS}
-            />
+        ) : null}
+
+        {isEditing || mode === 'single' ? (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="session-starts-at" className={LABEL_CLASS}>
+                Początek *
+              </label>
+              <input
+                id="session-starts-at"
+                type="datetime-local"
+                required
+                value={startsAt}
+                onChange={(event) => setStartsAt(event.target.value)}
+                className={INPUT_CLASS}
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="session-ends-at" className={LABEL_CLASS}>
+                Koniec *
+              </label>
+              <input
+                id="session-ends-at"
+                type="datetime-local"
+                required
+                value={endsAt}
+                onChange={(event) => setEndsAt(event.target.value)}
+                className={INPUT_CLASS}
+              />
+            </div>
           </div>
-        </div>
+        ) : (
+          <div className="space-y-4">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="rec-start-date" className={LABEL_CLASS}>
+                  Od daty *
+                </label>
+                <input
+                  id="rec-start-date"
+                  type="date"
+                  required
+                  value={startDate}
+                  onChange={(event) => setStartDate(event.target.value)}
+                  className={INPUT_CLASS}
+                />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="rec-end-date" className={LABEL_CLASS}>
+                  Do daty *
+                </label>
+                <input
+                  id="rec-end-date"
+                  type="date"
+                  required
+                  value={endDate}
+                  onChange={(event) => setEndDate(event.target.value)}
+                  className={INPUT_CLASS}
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <span className={LABEL_CLASS}>Dni tygodnia *</span>
+              <div className="flex flex-wrap gap-1.5">
+                {WEEKDAYS_PL.map(([day, label]) => {
+                  const selected = weekdays.includes(day);
+                  return (
+                    <button
+                      key={day}
+                      type="button"
+                      onClick={() => toggleWeekday(day)}
+                      className={`h-9 min-w-[2.5rem] rounded-lg px-2.5 text-xs font-semibold transition-colors cursor-pointer ${
+                        selected
+                          ? 'bg-brand-500 text-white shadow-xs'
+                          : 'border border-line bg-surface text-ink-secondary hover:border-brand-300'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="rec-start-time" className={LABEL_CLASS}>
+                  Godzina rozpoczęcia *
+                </label>
+                <input
+                  id="rec-start-time"
+                  type="time"
+                  required
+                  value={startTime}
+                  onChange={(event) => setStartTime(event.target.value)}
+                  className={INPUT_CLASS}
+                />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="rec-end-time" className={LABEL_CLASS}>
+                  Godzina zakończenia *
+                </label>
+                <input
+                  id="rec-end-time"
+                  type="time"
+                  required
+                  value={endTime}
+                  onChange={(event) => setEndTime(event.target.value)}
+                  className={INPUT_CLASS}
+                />
+              </div>
+            </div>
+            <p className="text-[11px] text-ink-muted">
+              Jednorazowo można wygenerować do 52 przyszłych terminów.
+            </p>
+          </div>
+        )}
 
         <div className="flex flex-col gap-1.5">
           <label htmlFor="session-capacity-override" className={LABEL_CLASS}>
@@ -680,6 +877,8 @@ export function ActivityWorkspaceView({
   onEdit,
   onStatus,
   onDetailUpdated,
+  onActivityDeleted,
+  onRosterUpdated,
   onLoadRoster,
   onNotify,
 }: {
@@ -692,6 +891,8 @@ export function ActivityWorkspaceView({
   onEdit: (activity: OrganizerActivitySummary) => void;
   onStatus: (activity: OrganizerActivitySummary, status: ActivityStatusDto) => void;
   onDetailUpdated: (detail: OrganizerActivityDetail) => void;
+  onActivityDeleted: () => void;
+  onRosterUpdated: (updated: OrganizerRosterResponse) => void;
   onLoadRoster: (activityId: string) => void;
   onNotify: (notice: { isError: boolean; message: string }) => void;
 }) {
@@ -703,7 +904,14 @@ export function ActivityWorkspaceView({
     open: false,
     group: null,
   });
-  const [sessionModalGroup, setSessionModalGroup] = useState<OrganizerGroupDto | null>(null);
+  const [sessionModalState, setSessionModalState] = useState<{
+    group: OrganizerGroupDto;
+    editingSession?: OrganizerSessionDto | null;
+  } | null>(null);
+  const [deleteGroupTarget, setDeleteGroupTarget] = useState<OrganizerGroupDto | null>(null);
+  const [deletingGroup, setDeletingGroup] = useState(false);
+  const [deleteActivityOpen, setDeleteActivityOpen] = useState(false);
+  const [deletingActivity, setDeletingActivity] = useState(false);
   const [cancelSessionTarget, setCancelSessionTarget] = useState<{
     session: OrganizerSessionDto;
     groupName: string;
@@ -714,6 +922,39 @@ export function ActivityWorkspaceView({
     setSubTab(next);
     if (next === 'roster' && (!roster || roster.activity_id !== activity.id)) {
       onLoadRoster(activity.id);
+    }
+  };
+
+  const confirmDeleteGroup = async () => {
+    if (!deleteGroupTarget || deletingGroup) return;
+    setDeletingGroup(true);
+    try {
+      const updated = await deleteJson<OrganizerActivityDetail>(
+        `/api/v1/organizer/groups/${deleteGroupTarget.id}`,
+      );
+      onDetailUpdated(updated);
+      setDeleteGroupTarget(null);
+      onNotify({ isError: false, message: 'Grupa została usunięta.' });
+    } catch (err) {
+      onNotify({ isError: true, message: errorMessage(err) });
+      setDeleteGroupTarget(null);
+    } finally {
+      setDeletingGroup(false);
+    }
+  };
+
+  const confirmDeleteActivity = async () => {
+    if (deletingActivity) return;
+    setDeletingActivity(true);
+    try {
+      await deleteVoid(`/api/v1/organizer/activities/${activity.id}`);
+      setDeleteActivityOpen(false);
+      onActivityDeleted();
+    } catch (err) {
+      onNotify({ isError: true, message: errorMessage(err) });
+      setDeleteActivityOpen(false);
+    } finally {
+      setDeletingActivity(false);
     }
   };
 
@@ -954,7 +1195,16 @@ export function ActivityWorkspaceView({
                       </button>
                       <button
                         type="button"
-                        onClick={() => setSessionModalGroup(group)}
+                        onClick={() => setDeleteGroupTarget(group)}
+                        title="Usuń pustą grupę"
+                        className="inline-flex h-8 items-center gap-1 rounded-[var(--radius-control)] px-2.5 text-xs font-medium text-danger-600 transition-colors hover:bg-danger-50 focus-ring cursor-pointer"
+                      >
+                        <IconTrash className="h-3.5 w-3.5" />
+                        Usuń
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSessionModalState({ group })}
                         className={composeButtonClasses('primary', 'sm', false, 'h-8 px-3 text-xs')}
                       >
                         <IconPlus className="h-3.5 w-3.5" />
@@ -1019,18 +1269,32 @@ export function ActivityWorkspaceView({
                                 </td>
                                 <td className="px-4 py-3 text-right">
                                   {!isCancelled ? (
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        setCancelSessionTarget({
-                                          session,
-                                          groupName: group.name,
-                                        })
-                                      }
-                                      className="rounded-lg px-2.5 py-1 text-xs font-medium text-danger-600 transition-colors hover:bg-danger-50 focus-ring cursor-pointer"
-                                    >
-                                      Odwołaj
-                                    </button>
+                                    <div className="inline-flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setSessionModalState({
+                                            group,
+                                            editingSession: session,
+                                          })
+                                        }
+                                        className="rounded-lg px-2 py-1 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-subtle hover:text-ink focus-ring cursor-pointer"
+                                      >
+                                        Edytuj
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setCancelSessionTarget({
+                                            session,
+                                            groupName: group.name,
+                                          })
+                                        }
+                                        className="rounded-lg px-2 py-1 text-xs font-medium text-danger-600 transition-colors hover:bg-danger-50 focus-ring cursor-pointer"
+                                      >
+                                        Odwołaj
+                                      </button>
+                                    </div>
                                   ) : (
                                     <span className="text-[11px] text-ink-muted">—</span>
                                   )}
@@ -1052,6 +1316,8 @@ export function ActivityWorkspaceView({
           roster={roster && roster.activity_id === activity.id ? roster : null}
           loading={rosterLoading}
           error={rosterError}
+          onRosterUpdated={onRosterUpdated}
+          onNotify={onNotify}
           embedded
         />
       ) : (
@@ -1061,7 +1327,17 @@ export function ActivityWorkspaceView({
             <h2 className="font-display text-lg font-bold text-ink">
               Szczegóły oferty
             </h2>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {activity.bookings_count === 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setDeleteActivityOpen(true)}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-[var(--radius-control)] border border-danger-600/30 px-3 text-xs font-medium text-danger-600 transition-colors hover:bg-danger-50 focus-ring cursor-pointer"
+                >
+                  <IconTrash className="h-3.5 w-3.5" />
+                  Usuń zajęcia
+                </button>
+              ) : null}
               {activity.status !== 'archived' ? (
                 <button
                   type="button"
@@ -1168,17 +1444,46 @@ export function ActivityWorkspaceView({
         />
       ) : null}
 
-      {sessionModalGroup ? (
+      {sessionModalState ? (
         <SessionModal
-          group={sessionModalGroup}
-          onSaved={(updated) => {
-            setSessionModalGroup(null);
+          group={sessionModalState.group}
+          editingSession={sessionModalState.editingSession}
+          onSaved={(updated, message) => {
+            setSessionModalState(null);
             onDetailUpdated(updated);
-            onNotify({ isError: false, message: 'Dodano nowy termin zajęć.' });
+            onNotify({ isError: false, message });
           }}
-          onClose={() => setSessionModalGroup(null)}
+          onClose={() => setSessionModalState(null)}
         />
       ) : null}
+
+      <ConfirmDialog
+        open={Boolean(deleteGroupTarget)}
+        onClose={() => setDeleteGroupTarget(null)}
+        onConfirm={() => void confirmDeleteGroup()}
+        title="Usunąć grupę?"
+        description={
+          deleteGroupTarget
+            ? `Grupa „${deleteGroupTarget.name}” zostanie trwale usunięta wraz z niezarezerwowanymi terminami. Usunięcie jest możliwe tylko, gdy grupa nie ma żadnych zapisów.`
+            : ''
+        }
+        confirmLabel={deletingGroup ? 'Usuwanie...' : 'Tak, usuń grupę'}
+        cancelLabel="Anuluj"
+        tone="danger"
+        busy={deletingGroup}
+      />
+
+      <ConfirmDialog
+        open={deleteActivityOpen}
+        onClose={() => setDeleteActivityOpen(false)}
+        onConfirm={() => void confirmDeleteActivity()}
+        title="Trwale usunąć zajęcia?"
+        description={`Zajęcia „${activity.title}” zostaną trwale usunięte wraz z grupami i terminami. Tej operacji nie można cofnąć.`}
+        confirmLabel={deletingActivity ? 'Usuwanie...' : 'Tak, usuń zajęcia'}
+        cancelLabel="Anuluj"
+        tone="danger"
+        busy={deletingActivity}
+      />
 
       <ConfirmDialog
         open={Boolean(cancelSessionTarget)}

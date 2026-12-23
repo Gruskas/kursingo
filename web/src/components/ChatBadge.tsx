@@ -26,15 +26,26 @@ export function ChatBadge({ className = '' }: { className?: string }) {
           if (active) setUnread(payload.unread_total);
         })
         .catch(() => {
-          // The badge is purely informational; failures are ignored.
+          // purely informational
         });
     };
 
     refresh();
-    const handle = window.setInterval(refresh, 15_000);
+
+    let source: EventSource | null = null;
+    try {
+      source = new EventSource('/api/v1/chat/events');
+      source.addEventListener('chat', () => refresh());
+    } catch {
+      source = null;
+    }
+
+    // Slow fallback poll in case SSE drops temporarily
+    const handle = window.setInterval(refresh, 45_000);
     return () => {
       active = false;
       window.clearInterval(handle);
+      source?.close();
     };
   }, [isLoggedIn]);
 

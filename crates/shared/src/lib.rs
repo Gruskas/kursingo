@@ -1,6 +1,7 @@
 //! Shared domain contracts, DTOs, and locale primitives used by both
 //! the Axum server and the Leptos WebAssembly frontend.
 
+pub mod admin;
 pub mod auth;
 pub mod booking;
 pub mod chat;

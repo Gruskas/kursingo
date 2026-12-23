@@ -780,6 +780,15 @@ export default function OrganizerPage() {
                       onEdit={startEditActivity}
                       onStatus={(act, status) => void changeStatus(act, status)}
                       onDetailUpdated={onDetailUpdated}
+                      onActivityDeleted={() => {
+                        setSelected(null);
+                        setReload((v) => v + 1);
+                        setNotice({ isError: false, message: 'Zajęcia zostały usunięte.' });
+                      }}
+                      onRosterUpdated={(updated) => {
+                        setRoster(updated);
+                        setReload((v) => v + 1);
+                      }}
                       onLoadRoster={loadRoster}
                       onNotify={setNotice}
                     />
@@ -802,6 +811,11 @@ export default function OrganizerPage() {
                     activities={activities}
                     selectedActivityId={rosterActivityId}
                     onSelectActivity={loadRoster}
+                    onRosterUpdated={(updated) => {
+                      setRoster(updated);
+                      setReload((v) => v + 1);
+                    }}
+                    onNotify={setNotice}
                   />
                 ) : (
                   <OrganizerProfileView

@@ -21,21 +21,6 @@ const MONTHS_PL = [
   'grudnia',
 ];
 
-const MONTHS_PL_NOMINATIVE = [
-  'styczeń',
-  'luty',
-  'marzec',
-  'kwiecień',
-  'maj',
-  'czerwiec',
-  'lipiec',
-  'sierpień',
-  'wrzesień',
-  'październik',
-  'listopad',
-  'grudzień',
-];
-
 function pad2(value: number): string {
   return String(value).padStart(2, '0');
 }
@@ -127,12 +112,6 @@ export function formatIsoDatePl(raw: string): string {
   return `${day} ${MONTHS_PL[month - 1]} ${year}`;
 }
 
-/** Formats `YYYY-MM` as `marzec 2026`. */
-export function formatMonthPl(year: number, month: number): string {
-  if (month < 1 || month > 12) return String(year);
-  return `${MONTHS_PL_NOMINATIVE[month - 1]} ${year}`;
-}
-
 export function formatAgeRangePl(
   minAge: number | null,
   maxAge: number | null,
@@ -188,46 +167,6 @@ export function ageLabelPl(birthYear: number, currentYear: number): string | nul
 export function initialOf(name: string): string {
   const first = Array.from(name.trim())[0];
   return first ? first.toUpperCase() : '?';
-}
-
-export function commissionLabel(commissionBps: number): string {
-  const whole = Math.trunc(commissionBps / 100);
-  const fraction = Math.abs(commissionBps % 100);
-  if (fraction === 0) return `${whole}%`;
-  if (fraction % 10 === 0) return `${whole},${fraction / 10}%`;
-  return `${whole},${pad2(fraction)}%`;
-}
-
-const POLISH_MAP: Record<string, string> = {
-  ą: 'a',
-  ć: 'c',
-  ę: 'e',
-  ł: 'l',
-  ń: 'n',
-  ó: 'o',
-  ś: 's',
-  ź: 'z',
-  ż: 'z',
-};
-
-export function slugify(input: string): string {
-  let out = '';
-  let pendingDash = false;
-
-  for (const original of input) {
-    const ch = original.toLowerCase();
-    const mapped = POLISH_MAP[ch] ?? ch;
-    if (/[a-z0-9]/.test(mapped)) {
-      if (pendingDash && out.length > 0) out += '-';
-      pendingDash = false;
-      out += mapped;
-    } else {
-      pendingDash = true;
-    }
-  }
-
-  const trimmed = out.replace(/^-+|-+$/g, '');
-  return trimmed || 'zajecia';
 }
 
 export function isValidSlug(slug: string): boolean {

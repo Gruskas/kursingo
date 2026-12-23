@@ -5,7 +5,6 @@ import {
   parsePriceMinorInput,
   priceInputValue,
   priceUnitSuffixPl,
-  safeWebsiteUrl,
 } from '@/lib/format';
 import type { BadgeTone } from '@/components/design-system/Badge';
 import type {
@@ -81,6 +80,7 @@ export interface ActivityForm {
   city: string;
   addressLine: string;
   coverImageUrl: string;
+  galleryImages: string[];
   status: string;
   initialGroups: InitialGroupDraft[];
 }
@@ -182,6 +182,7 @@ export function newActivityForm(categories: CategorySummary[]): ActivityForm {
     city: '',
     addressLine: '',
     coverImageUrl: '',
+    galleryImages: [],
     status: 'draft',
     initialGroups: [{ key: 1, name: 'Grupa 1', capacity: '12', scheduleLabel: '' }],
   };
@@ -207,6 +208,7 @@ export function activityFormFromSummary(
     city: activity.city ?? '',
     addressLine: activity.address_line ?? '',
     coverImageUrl: activity.cover_image_url ?? '',
+    galleryImages: activity.gallery_images ?? [],
     status: activity.status,
     initialGroups: [],
   };
@@ -215,17 +217,6 @@ export function activityFormFromSummary(
 export function trimmedOption(raw: string): string | null {
   const trimmed = raw.trim();
   return trimmed ? trimmed : null;
-}
-
-export function parseOptionalAge(raw: string): number | null {
-  const trimmed = raw.trim();
-  if (trimmed === '') return null;
-  const age = Number(trimmed);
-  if (!Number.isInteger(age)) throw new Error('Wiek musi być liczbą całkowitą.');
-  if (age < 0 || age > 120) {
-    throw new Error('Wiek uczestników musi mieścić się w przedziale 0–120 lat.');
-  }
-  return age;
 }
 
 export function parseOptionalPositiveInt(raw: string): number | null {
@@ -347,6 +338,7 @@ export function activityFormIntoRequest(form: ActivityForm): ActivityUpsertReque
     city: trimmedOption(form.city),
     address_line: trimmedOption(form.addressLine),
     cover_image_url: trimmedOption(form.coverImageUrl),
+    gallery_images: form.galleryImages,
     status: form.status as ActivityStatusDto,
     initial_groups: initialGroups,
   };
@@ -374,6 +366,7 @@ export function activityRequestFromSummary(
     city: activity.city,
     address_line: activity.address_line,
     cover_image_url: activity.cover_image_url,
+    gallery_images: activity.gallery_images ?? [],
     status,
     initial_groups: [],
   };
@@ -425,10 +418,6 @@ export function displayInitial(name: string): string {
   return first ? first.toUpperCase() : '?';
 }
 
-export function displayWebsite(raw: string | null): string | null {
-  return safeWebsiteUrl(raw);
-}
-
 export function priceLabel(activity: OrganizerActivitySummary): string {
   return `${formatPriceMinor(activity.price_minor, activity.currency)} ${priceUnitSuffixPl(activity.price_unit)}`;
 }
@@ -451,6 +440,9 @@ export function datetimeLocalToRfc3339(raw: string): string {
   return date.toISOString();
 }
 
-export function requestConfirmation(message: string): boolean {
-  return window.confirm(message);
+export function isoToDatetimeLocal(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }

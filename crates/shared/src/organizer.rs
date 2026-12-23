@@ -2,7 +2,10 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::marketplace::{DeliveryModeDto, PriceUnitDto};
+use crate::{
+    booking::BookingStatus,
+    marketplace::{DeliveryModeDto, PriceUnitDto},
+};
 
 /// Publication status exposed to organizers.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -73,7 +76,7 @@ pub struct OrganizerProfileUpdate {
 }
 
 /// Full-replacement payload for organizer activity create/update.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ActivityUpsertRequest {
     #[serde(default)]
     pub slug: Option<String>,
@@ -95,6 +98,8 @@ pub struct ActivityUpsertRequest {
     #[serde(default)]
     pub cover_image_url: Option<String>,
     #[serde(default)]
+    pub gallery_images: Vec<String>,
+    #[serde(default)]
     pub status: ActivityStatusDto,
     /// Optional groups created atomically alongside a new activity.
     #[serde(default)]
@@ -102,7 +107,7 @@ pub struct ActivityUpsertRequest {
 }
 
 /// Trimmed and validated activity authoring payload.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct NormalizedActivityUpsert {
     pub slug: Option<String>,
     pub title: String,
@@ -117,6 +122,7 @@ pub struct NormalizedActivityUpsert {
     pub city: Option<String>,
     pub address_line: Option<String>,
     pub cover_image_url: Option<String>,
+    pub gallery_images: Vec<String>,
     pub status: ActivityStatusDto,
     pub initial_groups: Vec<GroupUpsertRequest>,
 }
@@ -176,6 +182,16 @@ impl ActivityUpsertRequest {
             group.validate()?;
         }
 
+        let gallery_images: Vec<String> = self
+            .gallery_images
+            .into_iter()
+            .map(|url| url.trim().to_string())
+            .filter(|url| !url.is_empty())
+            .collect();
+        if gallery_images.len() > 10 {
+            return Err("Galeria może zawierać maksymalnie 10 zdjęć.");
+        }
+
         Ok(NormalizedActivityUpsert {
             slug,
             title,
@@ -190,6 +206,7 @@ impl ActivityUpsertRequest {
             city: trim_non_empty(self.city),
             address_line: trim_non_empty(self.address_line),
             cover_image_url: trim_non_empty(self.cover_image_url),
+            gallery_images,
             status: self.status,
             initial_groups: self.initial_groups,
         })
@@ -197,7 +214,7 @@ impl ActivityUpsertRequest {
 }
 
 /// Activity row shown in the organizer dashboard.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct OrganizerActivitySummary {
     pub id: String,
     pub slug: String,
@@ -216,6 +233,8 @@ pub struct OrganizerActivitySummary {
     pub city: Option<String>,
     pub address_line: Option<String>,
     pub cover_image_url: Option<String>,
+    #[serde(default)]
+    pub gallery_images: Vec<String>,
     pub is_featured: bool,
     pub groups_count: i64,
     pub upcoming_sessions_count: i64,
@@ -225,7 +244,7 @@ pub struct OrganizerActivitySummary {
 }
 
 /// `GET /api/v1/organizer/activities` response.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct OrganizerActivityListResponse {
     pub items: Vec<OrganizerActivitySummary>,
 }
@@ -257,7 +276,7 @@ pub struct OrganizerGroupDto {
 }
 
 /// `GET /api/v1/organizer/activities/{id}` response.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct OrganizerActivityDetail {
     pub activity: OrganizerActivitySummary,
     #[serde(default)]
@@ -303,7 +322,7 @@ impl GroupUpsertRequest {
     }
 }
 
-/// Request body for adding a session to a group.
+/// Request body for adding or updating a session in a group.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionCreateRequest {
     /// RFC 3339 timestamp, e.g. `2026-03-02T18:30:00Z`.
@@ -312,6 +331,32 @@ pub struct SessionCreateRequest {
     pub ends_at: String,
     #[serde(default)]
     pub capacity_override: Option<i32>,
+}
+
+/// Request body for generating recurring sessions (`POST /api/v1/organizer/groups/{group_id}/sessions/recurring`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecurringSessionsRequest {
+    /// First date to include (`YYYY-MM-DD`).
+    pub start_date: String,
+    /// Last date to include (`YYYY-MM-DD`).
+    pub end_date: String,
+    /// ISO weekdays (1 = Monday .. 7 = Sunday).
+    pub weekdays: Vec<u8>,
+    /// Start clock time (`HH:MM`).
+    pub start_time: String,
+    /// End clock time (`HH:MM`).
+    pub end_time: String,
+    /// Browser UTC offset in minutes (`Date.prototype.getTimezoneOffset()`: e.g. -60 for UTC+1).
+    #[serde(default)]
+    pub timezone_offset_minutes: i32,
+    #[serde(default)]
+    pub capacity_override: Option<i32>,
+}
+
+/// Request body for `PUT /api/v1/organizer/bookings/{booking_id}/status`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UpdateBookingStatusRequest {
+    pub status: BookingStatus,
 }
 
 /// Roster entry for an organizer activity.
@@ -400,6 +445,7 @@ mod tests {
             city: Some(" Kraków ".to_string()),
             address_line: None,
             cover_image_url: None,
+            gallery_images: Vec::new(),
             status: ActivityStatusDto::Draft,
             initial_groups: Vec::new(),
         }

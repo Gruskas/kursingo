@@ -198,14 +198,6 @@ export function IconX({ className }: IconProps) {
   );
 }
 
-export function IconCheck({ className }: IconProps) {
-  return (
-    <svg {...baseProps(className)} strokeWidth={2.1}>
-      <path d="m5 12.5 4.5 4.5L19 7.5" />
-    </svg>
-  );
-}
-
 export function IconDumbbell({ className }: IconProps) {
   return (
     <svg {...baseProps(className)}>
@@ -256,17 +248,6 @@ export function IconUtensils({ className }: IconProps) {
   return (
     <svg {...baseProps(className)}>
       <path d="M4 3v6a3 3 0 0 0 6 0V3M7 3v18M17 3v18M17 3c2.5 0 3 2.5 3 5.5S19 12 17 12" />
-    </svg>
-  );
-}
-
-export function IconSmile({ className }: IconProps) {
-  return (
-    <svg {...baseProps(className)}>
-      <circle cx="12" cy="12" r="9" />
-      <path d="M8.5 14.5a4.5 4.5 0 0 0 7 0" />
-      <circle cx="9" cy="9.75" r="0.85" fill="currentColor" stroke="none" />
-      <circle cx="15" cy="9.75" r="0.85" fill="currentColor" stroke="none" />
     </svg>
   );
 }

@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation';
 import { Footer } from '@/components/Footer';
 import { Navbar } from '@/components/Navbar';
 import { AccountBookingsTab } from '@/components/account/AccountBookingsTab';
+import { AccountFavoritesTab } from '@/components/account/AccountFavoritesTab';
 import { AccountParticipantsTab } from '@/components/account/AccountParticipantsTab';
 import { AccountProfileTab } from '@/components/account/AccountProfileTab';
 import { LinkButton, composeButtonClasses } from '@/components/design-system/Button';
@@ -16,9 +17,11 @@ import {
   IconBriefcase,
   IconCalendar,
   IconCheckCircle,
+  IconHeart,
   IconLogOut,
   IconMessage,
   IconSearch,
+  IconShieldCheck,
   IconSparkles,
   IconUser,
   IconUsers,
@@ -34,17 +37,19 @@ import type {
 } from '@/lib/types';
 import { useAuth } from '@/providers/AuthProvider';
 
-type AccountTab = 'bookings' | 'participants' | 'profile';
+type AccountTab = 'bookings' | 'favorites' | 'participants' | 'profile';
 
 function tabFromHash(): AccountTab {
   if (typeof window === 'undefined') return 'bookings';
   const hash = window.location.hash.replace(/^#/, '').toLowerCase();
+  if (hash === 'ulubione' || hash === 'favorites') return 'favorites';
   if (hash === 'uczestnicy' || hash === 'participants') return 'participants';
   if (hash === 'profil' || hash === 'profile') return 'profile';
   return 'bookings';
 }
 
 function hashForTab(tab: AccountTab): string {
+  if (tab === 'favorites') return '#ulubione';
   if (tab === 'participants') return '#uczestnicy';
   if (tab === 'profile') return '#profil';
   return '#rezerwacje';
@@ -182,6 +187,12 @@ export default function AccountPage() {
       badge: activeBookingsCount,
     },
     {
+      id: 'favorites',
+      label: 'Ulubione i kolejka',
+      shortLabel: 'Ulubione',
+      icon: <IconHeart className="h-4 w-4" />,
+    },
+    {
       id: 'participants',
       label: 'Uczestnicy',
       shortLabel: 'Uczestnicy',
@@ -304,6 +315,15 @@ export default function AccountPage() {
                   </nav>
 
                   <div className="mt-4 hidden space-y-1 border-t border-line pt-3 lg:block">
+                    {auth.user.roles.includes('admin') ? (
+                      <Link
+                        href="/admin"
+                        className="flex items-center gap-2.5 rounded-[var(--radius-control)] px-3 py-2 text-xs font-semibold text-brand-600 transition-colors hover:bg-brand-50"
+                      >
+                        <IconShieldCheck className="h-4 w-4" />
+                        Panel administratora
+                      </Link>
+                    ) : null}
                     <Link
                       href="/wiadomosci"
                       className="flex items-center gap-2.5 rounded-[var(--radius-control)] px-3 py-2 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-subtle hover:text-ink"
@@ -355,7 +375,7 @@ export default function AccountPage() {
               {/* Main Workspace */}
               <div className="min-w-0 space-y-5">
                 {/* Mobile horizontal tab bar */}
-                <div className="grid grid-cols-3 gap-1 rounded-[var(--radius-control)] border border-line bg-surface p-1 shadow-xs lg:hidden">
+                <div className="grid grid-cols-4 gap-1 rounded-[var(--radius-control)] border border-line bg-surface p-1 shadow-xs lg:hidden">
                   {navItems.map((item) => {
                     const active = activeTab === item.id;
                     return (
@@ -416,6 +436,8 @@ export default function AccountPage() {
                     }
                     onNotify={setNotice}
                   />
+                ) : activeTab === 'favorites' ? (
+                  <AccountFavoritesTab onNotify={setNotice} />
                 ) : activeTab === 'participants' ? (
                   <AccountParticipantsTab
                     participants={participants}

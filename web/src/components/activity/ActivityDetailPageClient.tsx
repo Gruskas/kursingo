@@ -6,14 +6,18 @@ import { useParams, useRouter } from 'next/navigation';
 
 import { Footer } from '@/components/Footer';
 import { Navbar } from '@/components/Navbar';
+import { ActivityReviewsSection } from '@/components/activity/ActivityReviewsSection';
 import { Badge } from '@/components/design-system/Badge';
 import { LinkButton, composeButtonClasses } from '@/components/design-system/Button';
 import { Card } from '@/components/design-system/Card';
-import { ConfirmDialog } from '@/components/design-system/Modal';
+import { ConfirmDialog, Modal } from '@/components/design-system/Modal';
 import {
   IconArrowRight,
   IconCalendar,
   IconCheckCircle,
+  IconDownload,
+  IconExternalLink,
+  IconHeart,
   IconMapPin,
   IconMessage,
   IconShieldCheck,
@@ -22,7 +26,8 @@ import {
   IconUsers,
 } from '@/components/design-system/icons';
 import { Container } from '@/components/design-system/Layout';
-import { errorMessage, getJson, postJson } from '@/lib/api';
+import { deleteVoid, errorMessage, getJson, postJson } from '@/lib/api';
+import { downloadIcsEvent, googleCalendarUrl } from '@/lib/calendar';
 import {
   formatAgeRangeOr,
   formatDatetimeLocalPl,
@@ -43,11 +48,16 @@ import type {
   BookingSummary,
   ChatThreadSummary,
   CreateBookingRequest,
+  CreateModerationReportRequest,
   DeliveryModeDto,
   ParticipantDto,
   ParticipantListResponse,
   StartDirectChatRequest,
+  WaitlistEntryDto,
+  WaitlistJoinRequest,
+  WaitlistListResponse,
 } from '@/lib/types';
+import { useFavorites } from '@/lib/useFavorites';
 import { useAuth } from '@/providers/AuthProvider';
 
 function locationText(city: string | null, mode: DeliveryModeDto): string {
@@ -176,11 +186,13 @@ function BookingSessionChoice({
   session,
   selected,
   isBooked,
+  isWaitlisted,
   onSelect,
 }: {
   session: ActivitySessionDto;
   selected: string;
   isBooked: boolean;
+  isWaitlisted: boolean;
   onSelect: (id: string) => void;
 }) {
   const full = session.seats_left <= 0 && !isBooked;
@@ -188,17 +200,17 @@ function BookingSessionChoice({
   const when = `${formatDatetimeLocalPl(session.starts_at)} – ${formatTimeLocalPl(session.ends_at)}`;
   const seats =
     session.seats_left <= 0
-      ? 'Brak wolnych miejsc'
+      ? 'Brak wolnych miejsc · dostępna lista rezerwowa'
       : `${session.seats_left} / ${session.capacity} miejsc wolnych`;
 
   return (
     <label
       htmlFor={inputId}
       className={
-        full
-          ? 'flex cursor-not-allowed items-start gap-2.5 rounded-[var(--radius-control)] border border-line bg-canvas px-3 py-2.5 opacity-60'
-          : isBooked
-            ? 'flex cursor-pointer items-start gap-2.5 rounded-[var(--radius-control)] border border-success-600/35 bg-success-50/40 px-3 py-2.5 transition-colors hover:border-success-600/60'
+        isBooked
+          ? 'flex cursor-pointer items-start gap-2.5 rounded-[var(--radius-control)] border border-success-600/35 bg-success-50/40 px-3 py-2.5 transition-colors hover:border-success-600/60'
+          : full
+            ? 'flex cursor-pointer items-start gap-2.5 rounded-[var(--radius-control)] border border-line bg-canvas px-3 py-2.5 transition-colors hover:border-brand-300'
             : 'flex cursor-pointer items-start gap-2.5 rounded-[var(--radius-control)] border border-line bg-canvas px-3 py-2.5 transition-colors hover:border-brand-300 hover:bg-brand-50'
       }
     >
@@ -207,7 +219,6 @@ function BookingSessionChoice({
         type="radio"
         name="booking-session"
         value={session.id}
-        disabled={full}
         checked={selected === session.id}
         onChange={() => onSelect(session.id)}
         className="mt-0.5 h-4 w-4 shrink-0"
@@ -219,6 +230,10 @@ function BookingSessionChoice({
             <span className="inline-flex items-center rounded-full bg-success-50 px-2 py-0.5 text-[10px] font-semibold text-success-600">
               Zapisano
             </span>
+          ) : isWaitlisted ? (
+            <span className="inline-flex items-center rounded-full bg-brand-100 px-2 py-0.5 text-[10px] font-semibold text-brand-700">
+              Lista rezerwowa
+            </span>
           ) : null}
         </span>
         <span className="mt-0.5 block text-[11px] text-ink-muted">{seats}</span>
@@ -228,21 +243,26 @@ function BookingSessionChoice({
 }
 
 interface BookingSectionProps {
+  activity: ActivityDetail;
   groups: ActivityGroupDto[];
   participants: ParticipantDto[] | null;
   participantsLoading: boolean;
   participantsError: string | null;
   activeBookings: BookingSummary[];
+  waitlistEntries: WaitlistEntryDto[];
   selectedParticipant: string;
   onSelectedParticipant: (id: string) => void;
   selectedSession: string;
   onSelectedSession: (id: string) => void;
   bookingBusy: boolean;
+  waitlistBusy: boolean;
   bookingError: string | null;
   bookingSuccess: BookingSummary | null;
   cancelNotice: string | null;
   cancelError: string | null;
   onBook: () => void;
+  onJoinWaitlist: () => void;
+  onLeaveWaitlist: (entryId: string) => void;
   onResetSuccess: () => void;
   onRequestCancel: (booking: BookingSummary) => void;
 }
@@ -250,29 +270,31 @@ interface BookingSectionProps {
 function BookingSection(props: BookingSectionProps) {
   const auth = useAuth();
   const {
+    activity,
     groups,
     participants,
     participantsLoading,
     participantsError,
     activeBookings,
+    waitlistEntries,
     selectedParticipant,
     onSelectedParticipant,
     selectedSession,
     onSelectedSession,
     bookingBusy,
+    waitlistBusy,
     bookingError,
     bookingSuccess,
     cancelNotice,
     cancelError,
     onBook,
+    onJoinWaitlist,
+    onLeaveWaitlist,
     onResetSuccess,
     onRequestCancel,
   } = props;
 
   const hasSessions = groups.some((group) => group.upcoming_sessions.length > 0);
-  const hasOpenSession = groups.some((group) =>
-    group.upcoming_sessions.some((session) => session.seats_left > 0),
-  );
 
   const selectedSessionObj = groups
     .flatMap((group) => group.upcoming_sessions)
@@ -286,6 +308,19 @@ function BookingSection(props: BookingSectionProps) {
             bookingMatchesSession(booking, selectedSessionObj),
         ) ?? null
       : null;
+
+  const selectedWaitlistEntry =
+    selectedSessionObj && selectedParticipant
+      ? waitlistEntries.find(
+          (entry) =>
+            entry.participant_id === selectedParticipant &&
+            entry.session_id === selectedSessionObj.id,
+        ) ?? null
+      : null;
+
+  const selectedIsFull = Boolean(selectedSessionObj && selectedSessionObj.seats_left <= 0);
+
+  const locationStr = [activity.address_line, activity.city].filter(Boolean).join(', ') || undefined;
 
   let body: React.ReactNode;
 
@@ -322,6 +357,41 @@ function BookingSection(props: BookingSectionProps) {
           <p className="mt-1 text-xs text-ink-secondary">
             Uczestnik: {bookingSuccess.participant_name}
           </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                downloadIcsEvent({
+                  id: bookingSuccess.id,
+                  title: bookingSuccess.activity_title,
+                  startsAt: bookingSuccess.session_starts_at,
+                  endsAt: bookingSuccess.session_ends_at,
+                  description: `Grupa: ${bookingSuccess.group_name}, Uczestnik: ${bookingSuccess.participant_name}`,
+                  location: locationStr,
+                })
+              }
+              className={composeButtonClasses('secondary', 'sm', false, 'h-8 px-2.5 text-xs')}
+            >
+              <IconDownload className="h-3.5 w-3.5" />
+              Pobierz .ics
+            </button>
+            <a
+              href={googleCalendarUrl({
+                id: bookingSuccess.id,
+                title: bookingSuccess.activity_title,
+                startsAt: bookingSuccess.session_starts_at,
+                endsAt: bookingSuccess.session_ends_at,
+                description: `Grupa: ${bookingSuccess.group_name}, Uczestnik: ${bookingSuccess.participant_name}`,
+                location: locationStr,
+              })}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={composeButtonClasses('ghost', 'sm', false, 'h-8 px-2.5 text-xs')}
+            >
+              <IconCalendar className="h-3.5 w-3.5" />
+              Google Calendar
+            </a>
+          </div>
         </div>
         {bookingSuccess.group_chat_thread_id || bookingSuccess.chat_thread_id ? (
           <div className="space-y-2 rounded-[var(--radius-control)] border border-brand-500/20 bg-brand-50 p-4">
@@ -443,12 +513,18 @@ function BookingSection(props: BookingSectionProps) {
                             booking.participant_id === selectedParticipant &&
                             bookingMatchesSession(booking, session),
                         );
+                        const isWaitlisted = waitlistEntries.some(
+                          (entry) =>
+                            entry.participant_id === selectedParticipant &&
+                            entry.session_id === session.id,
+                        );
                         return (
                           <BookingSessionChoice
                             key={session.id}
                             session={session}
                             selected={selectedSession}
                             isBooked={isBooked}
+                            isWaitlisted={isWaitlisted}
                             onSelect={onSelectedSession}
                           />
                         );
@@ -493,6 +569,41 @@ function BookingSection(props: BookingSectionProps) {
 
         {selectedExistingBooking ? (
           <div className="space-y-2.5 pt-1">
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  downloadIcsEvent({
+                    id: selectedExistingBooking.id,
+                    title: selectedExistingBooking.activity_title,
+                    startsAt: selectedExistingBooking.session_starts_at,
+                    endsAt: selectedExistingBooking.session_ends_at,
+                    description: `Grupa: ${selectedExistingBooking.group_name}, Uczestnik: ${selectedExistingBooking.participant_name}`,
+                    location: locationStr,
+                  })
+                }
+                className={composeButtonClasses('secondary', 'sm', true, 'text-xs')}
+              >
+                <IconDownload className="h-3.5 w-3.5" />
+                Kalendarz .ics
+              </button>
+              <a
+                href={googleCalendarUrl({
+                  id: selectedExistingBooking.id,
+                  title: selectedExistingBooking.activity_title,
+                  startsAt: selectedExistingBooking.session_starts_at,
+                  endsAt: selectedExistingBooking.session_ends_at,
+                  description: `Grupa: ${selectedExistingBooking.group_name}, Uczestnik: ${selectedExistingBooking.participant_name}`,
+                  location: locationStr,
+                })}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={composeButtonClasses('secondary', 'sm', true, 'text-xs')}
+              >
+                <IconCalendar className="h-3.5 w-3.5" />
+                Google
+              </a>
+            </div>
             {selectedExistingBooking.cancellable ? (
               <button
                 type="button"
@@ -518,12 +629,32 @@ function BookingSection(props: BookingSectionProps) {
               </LinkButton>
             ) : null}
           </div>
+        ) : selectedIsFull ? (
+          selectedWaitlistEntry ? (
+            <button
+              type="button"
+              disabled={waitlistBusy}
+              onClick={() => onLeaveWaitlist(selectedWaitlistEntry.id)}
+              className={composeButtonClasses('secondary', 'md', true)}
+            >
+              {waitlistBusy ? 'Aktualizowanie...' : 'Wypisz z listy rezerwowej'}
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={waitlistBusy || selectedSession === '' || selectedParticipant === ''}
+              onClick={onJoinWaitlist}
+              className={composeButtonClasses('soft', 'md', true)}
+            >
+              {waitlistBusy ? 'Zapisywanie...' : 'Dołącz do listy rezerwowej'}
+            </button>
+          )
         ) : (
           <button
             type="button"
             disabled={
               bookingBusy ||
-              !hasOpenSession ||
+              !hasSessions ||
               selectedSession === '' ||
               selectedParticipant === ''
             }
@@ -566,6 +697,8 @@ export default function ActivityDetailPage() {
   const [participantsLoading, setParticipantsLoading] = useState(false);
   const [participantsError, setParticipantsError] = useState<string | null>(null);
   const [allBookings, setAllBookings] = useState<BookingSummary[]>([]);
+  const [waitlistEntries, setWaitlistEntries] = useState<WaitlistEntryDto[]>([]);
+  const [waitlistBusy, setWaitlistBusy] = useState(false);
   const [selectedParticipant, setSelectedParticipant] = useState('');
   const [selectedSession, setSelectedSession] = useState('');
   const [bookingBusy, setBookingBusy] = useState(false);
@@ -645,6 +778,7 @@ export default function ActivityDetailPage() {
   useEffect(() => {
     if (!auth.user) {
       setAllBookings([]);
+      setWaitlistEntries([]);
       return;
     }
 
@@ -654,7 +788,15 @@ export default function ActivityDetailPage() {
         if (active) setAllBookings(payload.items);
       })
       .catch(() => {
-        // non-blocking; booking form still works
+        // non-blocking
+      });
+
+    getJson<WaitlistListResponse>('/api/v1/waitlist')
+      .then((payload) => {
+        if (active) setWaitlistEntries(payload.items);
+      })
+      .catch(() => {
+        // non-blocking
       });
 
     return () => {
@@ -672,16 +814,7 @@ export default function ActivityDetailPage() {
   useEffect(() => {
     if (!detail) return;
     const allSessions = detail.groups.flatMap((group) => group.upcoming_sessions);
-    const stillValid = allSessions.some(
-      (session) =>
-        session.id === selectedSession &&
-        (session.seats_left > 0 ||
-          activeBookings.some(
-            (b) =>
-              b.participant_id === selectedParticipant &&
-              bookingMatchesSession(b, session),
-          )),
-    );
+    const stillValid = allSessions.some((session) => session.id === selectedSession);
 
     if (!stillValid) {
       const next =
@@ -693,7 +826,7 @@ export default function ActivityDetailPage() {
                 b.participant_id === selectedParticipant &&
                 bookingMatchesSession(b, session),
             ),
-        ) ?? allSessions.find((session) => session.seats_left > 0);
+        ) ?? allSessions[0];
       setSelectedSession(next?.id ?? '');
     }
   }, [detail, selectedSession, activeBookings, selectedParticipant]);
@@ -755,6 +888,36 @@ export default function ActivityDetailPage() {
     }
   };
 
+  const onJoinWaitlist = () => {
+    if (!selectedSession || !selectedParticipant || waitlistBusy) return;
+    setBookingError(null);
+    setCancelNotice(null);
+    setWaitlistBusy(true);
+    postJson<WaitlistJoinRequest, WaitlistListResponse>('/api/v1/waitlist', {
+      session_id: selectedSession,
+      participant_id: selectedParticipant,
+    })
+      .then((res) => {
+        setWaitlistEntries(res.items);
+        setCancelNotice('Dodano uczestnika na listę rezerwową tego terminu.');
+      })
+      .catch((error: unknown) => setBookingError(errorMessage(error)))
+      .finally(() => setWaitlistBusy(false));
+  };
+
+  const onLeaveWaitlist = (entryId: string) => {
+    if (waitlistBusy) return;
+    setBookingError(null);
+    setWaitlistBusy(true);
+    deleteVoid(`/api/v1/waitlist/${entryId}`)
+      .then(() => {
+        setWaitlistEntries((current) => current.filter((item) => item.id !== entryId));
+        setCancelNotice('Usunięto wpis z listy rezerwowej.');
+      })
+      .catch((error: unknown) => setBookingError(errorMessage(error)))
+      .finally(() => setWaitlistBusy(false));
+  };
+
   const onMessageOrganizer = () => {
     if (dmBusy) return;
     setDmError(null);
@@ -811,6 +974,7 @@ export default function ActivityDetailPage() {
               participantsLoading={participantsLoading}
               participantsError={participantsError}
               activeBookings={activeBookings}
+              waitlistEntries={waitlistEntries}
               selectedParticipant={selectedParticipant}
               onSelectedParticipant={(id) => {
                 setSelectedParticipant(id);
@@ -822,16 +986,20 @@ export default function ActivityDetailPage() {
                 setBookingError(null);
               }}
               bookingBusy={bookingBusy}
+              waitlistBusy={waitlistBusy}
               bookingError={bookingError}
               bookingSuccess={bookingSuccess}
               cancelNotice={cancelNotice}
               cancelError={cancelError}
               onBook={onBook}
+              onJoinWaitlist={onJoinWaitlist}
+              onLeaveWaitlist={onLeaveWaitlist}
               onResetSuccess={() => setBookingSuccess(null)}
               onRequestCancel={(booking) => setCancelTarget(booking)}
               dmBusy={dmBusy}
               dmError={dmError}
               onMessageOrganizer={onMessageOrganizer}
+              onReviewsChanged={() => setReloadToken((t) => t + 1)}
             />
           ) : loadError ? (
             <Card padding="lg" className="mt-6 text-center">
@@ -886,21 +1054,26 @@ interface ActivityDetailContentProps {
   participantsLoading: boolean;
   participantsError: string | null;
   activeBookings: BookingSummary[];
+  waitlistEntries: WaitlistEntryDto[];
   selectedParticipant: string;
   onSelectedParticipant: (id: string) => void;
   selectedSession: string;
   onSelectedSession: (id: string) => void;
   bookingBusy: boolean;
+  waitlistBusy: boolean;
   bookingError: string | null;
   bookingSuccess: BookingSummary | null;
   cancelNotice: string | null;
   cancelError: string | null;
   onBook: () => void;
+  onJoinWaitlist: () => void;
+  onLeaveWaitlist: (entryId: string) => void;
   onResetSuccess: () => void;
   onRequestCancel: (booking: BookingSummary) => void;
   dmBusy: boolean;
   dmError: string | null;
   onMessageOrganizer: () => void;
+  onReviewsChanged: () => void;
 }
 
 function ActivityDetailContent({
@@ -910,23 +1083,53 @@ function ActivityDetailContent({
   participantsLoading,
   participantsError,
   activeBookings,
+  waitlistEntries,
   selectedParticipant,
   onSelectedParticipant,
   selectedSession,
   onSelectedSession,
   bookingBusy,
+  waitlistBusy,
   bookingError,
   bookingSuccess,
   cancelNotice,
   cancelError,
   onBook,
+  onJoinWaitlist,
+  onLeaveWaitlist,
   onResetSuccess,
   onRequestCancel,
   dmBusy,
   dmError,
   onMessageOrganizer,
+  onReviewsChanged,
 }: ActivityDetailContentProps) {
   const auth = useAuth();
+  const router = useRouter();
+  const { isFavorite, toggleFavorite } = useFavorites();
+  const fav = isFavorite(activity.id);
+
+  const allPhotos = useMemo(() => {
+    const list: string[] = [];
+    if (activity.cover_image_url) list.push(activity.cover_image_url);
+    for (const url of activity.gallery_images ?? []) {
+      if (url && !list.includes(url)) list.push(url);
+    }
+    return list;
+  }, [activity.cover_image_url, activity.gallery_images]);
+
+  const [activePhotoIndex, setActivePhotoIndex] = useState(0);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportReason, setReportReason] = useState('');
+  const [reportBusy, setReportBusy] = useState(false);
+  const [reportNotice, setReportNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    setActivePhotoIndex(0);
+  }, [activity.id]);
+
+  const activePhoto = allPhotos[activePhotoIndex] ?? allPhotos[0] ?? null;
+
   const deliveryLabel = deliveryModeLabelPl(activity.delivery_mode);
   const price = formatPriceMinor(activity.price_minor, activity.currency);
   const priceSuffix = priceUnitSuffixPl(activity.price_unit);
@@ -937,15 +1140,34 @@ function ActivityDetailContent({
   const isSelf =
     auth.user && organizer.user_id ? auth.user.id === organizer.user_id : false;
 
+  const submitReport = async () => {
+    if (reportBusy || reportReason.trim().length < 3) return;
+    setReportBusy(true);
+    try {
+      await postJson<CreateModerationReportRequest, void>('/api/v1/reports', {
+        target_type: 'activity',
+        target_id: activity.id,
+        reason: reportReason.trim(),
+      });
+      setReportOpen(false);
+      setReportReason('');
+      setReportNotice('Dziękujemy za zgłoszenie. Moderator zweryfikuje ofertę.');
+    } catch (err) {
+      setReportNotice(errorMessage(err));
+    } finally {
+      setReportBusy(false);
+    }
+  };
+
   return (
     <div className="mt-6 grid gap-8 lg:grid-cols-[minmax(0,1fr)_24rem] xl:grid-cols-[minmax(0,1fr)_27rem] lg:items-start">
       <div className="min-w-0 space-y-7">
         <div className="overflow-hidden rounded-[var(--radius-panel)] border border-line bg-surface shadow-card">
           <div className="relative aspect-[16/9] w-full overflow-hidden bg-gradient-to-br from-brand-100 via-surface-subtle to-brand-50">
-            {activity.cover_image_url ? (
+            {activePhoto ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
-                src={activity.cover_image_url}
+                src={activePhoto}
                 alt={activity.title}
                 className="h-full w-full object-cover"
               />
@@ -960,25 +1182,90 @@ function ActivityDetailContent({
               </div>
             )}
           </div>
+          {allPhotos.length > 1 ? (
+            <div className="flex gap-2 overflow-x-auto border-t border-line bg-surface p-3">
+              {allPhotos.map((url, idx) => (
+                <button
+                  key={`${url}-${idx}`}
+                  type="button"
+                  onClick={() => setActivePhotoIndex(idx)}
+                  className={`relative h-16 w-24 shrink-0 overflow-hidden rounded-lg border-2 transition-all cursor-pointer ${
+                    idx === activePhotoIndex
+                      ? 'border-brand-500 ring-2 ring-brand-500/20'
+                      : 'border-transparent opacity-75 hover:opacity-100'
+                  }`}
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={url} alt="" className="h-full w-full object-cover" />
+                </button>
+              ))}
+            </div>
+          ) : null}
         </div>
 
         <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge tone="brand">{activity.category_name}</Badge>
-            <Badge tone="neutral">{deliveryLabel}</Badge>
-            {activeBookings.length > 0 ? (
-              <Badge tone="success">
-                <IconCheckCircle className="h-3 w-3" />
-                Jesteś zapisany
-              </Badge>
-            ) : null}
-            {activity.is_featured ? (
-              <Badge tone="brand" className="border-brand-500 bg-brand-500 text-white">
-                <IconStar className="h-3 w-3" />
-                Wyróżnione
-              </Badge>
-            ) : null}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge tone="brand">{activity.category_name}</Badge>
+              <Badge tone="neutral">{deliveryLabel}</Badge>
+              {activeBookings.length > 0 ? (
+                <Badge tone="success">
+                  <IconCheckCircle className="h-3 w-3" />
+                  Jesteś zapisany
+                </Badge>
+              ) : null}
+              {activity.is_featured ? (
+                <Badge tone="brand" className="border-brand-500 bg-brand-500 text-white">
+                  <IconStar className="h-3 w-3" />
+                  Wyróżnione
+                </Badge>
+              ) : null}
+              {(activity.reviews_count ?? 0) > 0 && activity.average_rating != null ? (
+                <a
+                  href="#opinie"
+                  className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2.5 py-0.5 text-xs font-semibold text-ink hover:border-brand-300"
+                >
+                  <IconStar className="h-3.5 w-3.5 text-amber-500" />
+                  {activity.average_rating.toFixed(1)}
+                  <span className="font-normal text-ink-muted">
+                    ({activity.reviews_count})
+                  </span>
+                </a>
+              ) : null}
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  if (!auth.isLoggedIn) {
+                    router.push('/logowanie');
+                    return;
+                  }
+                  void toggleFavorite(activity.id);
+                }}
+                aria-pressed={fav}
+                className={composeButtonClasses('secondary', 'sm', false)}
+              >
+                <IconHeart
+                  className={`h-4 w-4 ${fav ? 'fill-danger-600 text-danger-600' : ''}`}
+                />
+                {fav ? 'W ulubionych' : 'Zapisz'}
+              </button>
+              {auth.isLoggedIn && !isSelf ? (
+                <button
+                  type="button"
+                  onClick={() => setReportOpen(true)}
+                  className="text-xs font-medium text-ink-muted hover:text-danger-600 cursor-pointer px-2 py-1"
+                >
+                  Zgłoś
+                </button>
+              ) : null}
+            </div>
           </div>
+          {reportNotice ? (
+            <p className="mt-2 text-xs font-medium text-brand-600">{reportNotice}</p>
+          ) : null}
           <h1 className="mt-3 font-display text-2xl font-bold leading-tight tracking-[-0.02em] text-ink sm:text-3xl lg:text-[2.25rem]">
             {activity.title}
           </h1>
@@ -992,11 +1279,14 @@ function ActivityDetailContent({
             <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-brand-100 font-display text-base font-bold text-brand-700">
               {organizer.display_name.trim().charAt(0).toUpperCase() || '?'}
             </span>
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
-                <p className="font-display text-base font-semibold text-ink">
+                <Link
+                  href={`/organizator/${organizer.slug}`}
+                  className="font-display text-base font-semibold text-ink transition-colors hover:text-brand-600"
+                >
                   {organizer.display_name}
-                </p>
+                </Link>
                 {organizer.verified ? (
                   <Badge tone="success">
                     <IconShieldCheck className="h-3 w-3" />
@@ -1025,17 +1315,26 @@ function ActivityDetailContent({
                     ))}
                 </div>
               ) : null}
-              {website ? (
-                <a
-                  href={website}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-brand-600 hover:text-brand-700"
+              <div className="mt-2.5 flex flex-wrap items-center gap-4">
+                <Link
+                  href={`/organizator/${organizer.slug}`}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand-600 hover:text-brand-700"
                 >
-                  Strona organizatora
+                  Zobacz profil i inne zajęcia
                   <IconArrowRight className="h-3.5 w-3.5" />
-                </a>
-              ) : null}
+                </Link>
+                {website ? (
+                  <a
+                    href={website}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-xs font-medium text-ink-secondary hover:text-brand-600"
+                  >
+                    Strona www
+                    <IconExternalLink className="h-3 w-3" />
+                  </a>
+                ) : null}
+              </div>
             </div>
           </div>
           <div className="mt-4 border-t border-line pt-3">
@@ -1111,6 +1410,32 @@ function ActivityDetailContent({
             </div>
           )}
         </section>
+        {activity.delivery_mode !== 'online' && (activity.city || activity.address_line) ? (
+          <section className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-lg font-semibold text-ink">Lokalizacja</h2>
+              <a
+                href={`https://www.openstreetmap.org/search?query=${encodeURIComponent(
+                  [activity.address_line, activity.city].filter(Boolean).join(', '),
+                )}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-brand-600 hover:underline"
+              >
+                Otwórz mapę
+                <IconExternalLink className="h-3.5 w-3.5" />
+              </a>
+            </div>
+            <Card padding="md">
+              <p className="inline-flex items-center gap-2 text-sm text-ink-secondary">
+                <IconMapPin className="h-4 w-4 text-brand-500" />
+                {[activity.address_line, activity.city].filter(Boolean).join(', ')}
+              </p>
+            </Card>
+          </section>
+        ) : null}
+
+        <ActivityReviewsSection slug={activity.slug} onReviewsChanged={onReviewsChanged} />
       </div>
 
       <aside className="space-y-5 lg:sticky lg:top-20">
@@ -1148,25 +1473,66 @@ function ActivityDetailContent({
         </Card>
 
         <BookingSection
+          activity={activity}
           groups={groups}
           participants={participants}
           participantsLoading={participantsLoading}
           participantsError={participantsError}
           activeBookings={activeBookings}
+          waitlistEntries={waitlistEntries}
           selectedParticipant={selectedParticipant}
           onSelectedParticipant={onSelectedParticipant}
           selectedSession={selectedSession}
           onSelectedSession={onSelectedSession}
           bookingBusy={bookingBusy}
+          waitlistBusy={waitlistBusy}
           bookingError={bookingError}
           bookingSuccess={bookingSuccess}
           cancelNotice={cancelNotice}
           cancelError={cancelError}
           onBook={onBook}
+          onJoinWaitlist={onJoinWaitlist}
+          onLeaveWaitlist={onLeaveWaitlist}
           onResetSuccess={onResetSuccess}
           onRequestCancel={onRequestCancel}
         />
       </aside>
+
+      <Modal
+        open={reportOpen}
+        onClose={() => setReportOpen(false)}
+        title="Zgłoś ofertę"
+        subtitle="Opisz krótko powód zgłoszenia tej oferty moderatorowi."
+        size="sm"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setReportOpen(false)}
+              className={composeButtonClasses('secondary', 'sm', false)}
+            >
+              Anuluj
+            </button>
+            <button
+              type="button"
+              disabled={reportBusy || reportReason.trim().length < 3}
+              onClick={() => void submitReport()}
+              className={composeButtonClasses('primary', 'sm', false)}
+            >
+              {reportBusy ? 'Wysyłanie...' : 'Wyślij zgłoszenie'}
+            </button>
+          </>
+        }
+      >
+        <textarea
+          rows={4}
+          maxLength={1000}
+          value={reportReason}
+          onChange={(event) => setReportReason(event.target.value)}
+          placeholder="Np. nieaktualne informacje, naruszenie regulaminu, spam..."
+          className="w-full rounded-[var(--radius-control)] border border-line-strong bg-surface px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted focus:border-brand-500 focus-ring"
+        />
+      </Modal>
     </div>
   );
 }

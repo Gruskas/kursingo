@@ -2,7 +2,6 @@
 
 #[cfg(feature = "embedded-db")]
 pub mod embedded;
-pub mod models;
 pub mod seed;
 
 use std::time::Duration;

@@ -10,11 +10,13 @@ import { ConfirmDialog } from '@/components/design-system/Modal';
 import {
   IconCalendar,
   IconClock,
+  IconDownload,
   IconMessage,
   IconSearch,
   IconUsers,
 } from '@/components/design-system/icons';
 import { errorMessage, postJson } from '@/lib/api';
+import { downloadIcsEvent, googleCalendarUrl } from '@/lib/calendar';
 import {
   bookingStatusLabelPl,
   formatDatetimeLocalPl,
@@ -355,6 +357,41 @@ export function AccountBookingsTab({
                           >
                             Czat ogólny
                           </Link>
+                        ) : null}
+                        {booking.status === 'confirmed' ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                downloadIcsEvent({
+                                  id: booking.id,
+                                  title: booking.activity_title,
+                                  startsAt: booking.session_starts_at,
+                                  endsAt: booking.session_ends_at,
+                                  description: `Organizator: ${booking.organizer_name}, Grupa: ${booking.group_name}, Uczestnik: ${booking.participant_name}`,
+                                })
+                              }
+                              className={composeButtonClasses('ghost', 'sm', false, 'h-8 px-2.5 text-xs')}
+                            >
+                              <IconDownload className="h-3.5 w-3.5" />
+                              .ics
+                            </button>
+                            <a
+                              href={googleCalendarUrl({
+                                id: booking.id,
+                                title: booking.activity_title,
+                                startsAt: booking.session_starts_at,
+                                endsAt: booking.session_ends_at,
+                                description: `Organizator: ${booking.organizer_name}, Grupa: ${booking.group_name}, Uczestnik: ${booking.participant_name}`,
+                              })}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className={composeButtonClasses('ghost', 'sm', false, 'h-8 px-2.5 text-xs')}
+                            >
+                              <IconCalendar className="h-3.5 w-3.5" />
+                              Google
+                            </a>
+                          </>
                         ) : null}
                       </div>
 

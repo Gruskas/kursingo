@@ -86,8 +86,6 @@ struct DevUser {
 
 struct DevSession {
     user_id: Uuid,
-    #[allow(dead_code)]
-    user_agent: Option<String>,
     expires_at: DateTime<Utc>,
     revoked_at: Option<DateTime<Utc>>,
 }
@@ -217,7 +215,7 @@ impl DevStore {
         &self,
         user_id: Uuid,
         token_hash: [u8; 32],
-        user_agent: Option<String>,
+        _user_agent: Option<String>,
         expires_at: DateTime<Utc>,
     ) -> Result<(), AppError> {
         let mut inner = self
@@ -229,7 +227,6 @@ impl DevStore {
             token_hash,
             DevSession {
                 user_id,
-                user_agent,
                 expires_at,
                 revoked_at: None,
             },
@@ -479,6 +476,8 @@ impl DevStore {
                     next_schedule_label: Some(rec.schedule_label.clone()),
                     active_group_count: d.groups.len() as i64,
                     total_capacity: rec.total_capacity,
+                    average_rating: d.average_rating,
+                    reviews_count: d.reviews_count,
                 }
             })
             .collect();
@@ -583,7 +582,10 @@ fn build_seed_catalog(now: DateTime<Utc>) -> Vec<DevCatalogRecord> {
                     address_line: act.address_line.map(str::to_string),
                     timezone: "Europe/Warsaw".to_string(),
                     cover_image_url: act.cover_image_url.map(str::to_string),
+                    gallery_images: Vec::new(),
                     is_featured: act.is_featured,
+                    average_rating: None,
+                    reviews_count: 0,
                     groups: vec![group],
                 },
                 schedule_label: act.schedule_label.to_string(),

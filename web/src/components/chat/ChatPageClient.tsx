@@ -8,15 +8,28 @@ import { Footer } from '@/components/Footer';
 import { Navbar } from '@/components/Navbar';
 import { LinkButton, composeButtonClasses } from '@/components/design-system/Button';
 import { Card } from '@/components/design-system/Card';
+import { Modal } from '@/components/design-system/Modal';
 import {
   IconArrowLeft,
   IconArrowRight,
+  IconCamera,
+  IconEdit,
   IconMessage,
   IconSend,
   IconSparkles,
+  IconTrash,
+  IconX,
 } from '@/components/design-system/icons';
 import { Container } from '@/components/design-system/Layout';
-import { ApiError, errorMessage, getJson, postJson } from '@/lib/api';
+import {
+  ApiError,
+  deleteJson,
+  errorMessage,
+  getJson,
+  postJson,
+  putJson,
+  uploadRawImage,
+} from '@/lib/api';
 import {
   chatThreadKindLabelPl,
   formatDatetimeLocalPl,
@@ -27,13 +40,17 @@ import {
 import type {
   ChatMessageDto,
   ChatMessageListResponse,
+  ChatStreamEvent,
   ChatThreadDetailResponse,
   ChatThreadKind,
   ChatThreadListResponse,
   ChatThreadSummary,
   ChatUnreadResponse,
+  CreateModerationReportRequest,
+  EditChatMessageRequest,
   SendChatMessageRequest,
   StartDirectChatRequest,
+  UploadedImageResponse,
 } from '@/lib/types';
 import { MAX_CHAT_MESSAGE_CHARS, normalizeChatMessage } from '@/lib/validation';
 import { useAuth } from '@/providers/AuthProvider';
@@ -116,11 +133,20 @@ function matchesFilter(filter: ThreadFilter, kind: ChatThreadKind): boolean {
 function MessageRow({
   message,
   ownId,
+  canModerate,
+  onStartEdit,
+  onDelete,
+  onReport,
 }: {
   message: ChatMessageDto;
   ownId: string | null;
+  canModerate: boolean;
+  onStartEdit: (message: ChatMessageDto) => void;
+  onDelete: (message: ChatMessageDto) => void;
+  onReport: (message: ChatMessageDto) => void;
 }) {
   const time = formatDatetimeLocalPl(message.created_at);
+  const isDeleted = Boolean(message.deleted_at);
 
   if (message.is_system || message.author_user_id === null) {
     return (
@@ -135,13 +161,78 @@ function MessageRow({
   const isOwn =
     Boolean(ownId) && message.author_user_id === ownId && !message.is_system;
 
+  const actions = !isDeleted ? (
+    <div className="mt-1 flex items-center gap-2 text-[10px] text-ink-muted">
+      <span>{time}</span>
+      {message.edited_at ? <span>(edytowano)</span> : null}
+      {isOwn ? (
+        <button
+          type="button"
+          onClick={() => onStartEdit(message)}
+          className="inline-flex items-center gap-0.5 hover:text-brand-600 cursor-pointer"
+          title="Edytuj wiadomość"
+        >
+          <IconEdit className="h-3 w-3" />
+          Edytuj
+        </button>
+      ) : null}
+      {isOwn || canModerate ? (
+        <button
+          type="button"
+          onClick={() => onDelete(message)}
+          className="inline-flex items-center gap-0.5 hover:text-danger-600 cursor-pointer"
+          title="Usuń wiadomość"
+        >
+          <IconTrash className="h-3 w-3" />
+          Usuń
+        </button>
+      ) : null}
+      {!isOwn ? (
+        <button
+          type="button"
+          onClick={() => onReport(message)}
+          className="hover:text-danger-600 cursor-pointer"
+        >
+          Zgłoś
+        </button>
+      ) : null}
+    </div>
+  ) : (
+    <span className="mt-1 text-[10px] text-ink-muted">{time}</span>
+  );
+
+  const attachmentEl =
+    !isDeleted && message.attachment_url ? (
+      <a
+        href={message.attachment_url}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="mb-1.5 block overflow-hidden rounded-lg border border-black/10"
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={message.attachment_url}
+          alt={message.attachment_name ?? 'Załącznik'}
+          loading="lazy"
+          className="max-h-60 w-auto max-w-full object-contain"
+        />
+      </a>
+    ) : null;
+
   if (isOwn) {
     return (
       <div className="flex flex-col items-end">
-        <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-[var(--radius-panel)] rounded-br-md bg-brand-500 px-3.5 py-2 text-sm leading-relaxed text-white">
-          {message.body}
+        <div
+          className={`max-w-[85%] whitespace-pre-wrap break-words rounded-[var(--radius-panel)] rounded-br-md px-3.5 py-2 text-sm leading-relaxed ${
+            isDeleted
+              ? 'border border-dashed border-line bg-surface-subtle italic text-ink-muted'
+              : 'bg-brand-500 text-white'
+          }`}
+        >
+          {attachmentEl}
+          {message.body ? <p>{message.body}</p> : null}
         </div>
-        <span className="mt-1 text-[10px] text-ink-muted">{time}</span>
+        {actions}
       </div>
     );
   }
@@ -161,14 +252,21 @@ function MessageRow({
           {initialOf(message.author_name)}
         </span>
       )}
-      <div className="min-w-0">
+      <div className="min-w-0 max-w-[85%]">
         <p className="mb-0.5 text-[11px] font-medium text-ink-secondary">
           {message.author_name}
         </p>
-        <div className="max-w-full whitespace-pre-wrap break-words rounded-[var(--radius-panel)] rounded-bl-md border border-line bg-surface px-3.5 py-2 text-sm leading-relaxed text-ink">
-          {message.body}
+        <div
+          className={`whitespace-pre-wrap break-words rounded-[var(--radius-panel)] rounded-bl-md border px-3.5 py-2 text-sm leading-relaxed ${
+            isDeleted
+              ? 'border-dashed border-line bg-surface-subtle italic text-ink-muted'
+              : 'border-line bg-surface text-ink'
+          }`}
+        >
+          {attachmentEl}
+          {message.body ? <p>{message.body}</p> : null}
         </div>
-        <span className="mt-1 block text-[10px] text-ink-muted">{time}</span>
+        {actions}
       </div>
     </div>
   );
@@ -177,50 +275,99 @@ function MessageRow({
 function Conversation({
   threadId,
   onRefreshThreads,
+  sseTick,
 }: {
   threadId: string;
   onRefreshThreads: () => void;
+  sseTick: number;
 }) {
   const auth = useAuth();
   const router = useRouter();
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [detail, setDetail] = useState<ChatThreadDetailResponse | null>(null);
   const [messages, setMessages] = useState<ChatMessageDto[] | null>(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [loadingOlder, setLoadingOlder] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
   const [dmBusy, setDmBusy] = useState(false);
 
   const [draft, setDraft] = useState('');
+  const [attachment, setAttachment] = useState<{ url: string; name: string } | null>(
+    null,
+  );
+  const [uploading, setUploading] = useState(false);
+  const [editingMsg, setEditingMsg] = useState<ChatMessageDto | null>(null);
+  const [reportTarget, setReportTarget] = useState<ChatMessageDto | null>(null);
+  const [reportReason, setReportReason] = useState('');
+  const [reportBusy, setReportBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
 
-  const lastSignature = useRef('');
+  const loadLatestMessages = useCallback(async () => {
+    try {
+      const payload = await getJson<ChatMessageListResponse>(
+        `/api/v1/chat/threads/${threadId}/messages?limit=50`,
+      );
+      setMessages((current) => {
+        if (!current) {
+          setHasMore(Boolean(payload.has_more));
+          setNextCursor(payload.next_cursor ?? null);
+          return payload.items;
+        }
+        // Merge updated/new messages while preserving loaded older history
+        const byId = new Map<string, ChatMessageDto>();
+        for (const msg of current) byId.set(msg.id, msg);
+        for (const msg of payload.items) byId.set(msg.id, msg);
+        return Array.from(byId.values()).sort((a, b) =>
+          a.created_at.localeCompare(b.created_at),
+        );
+      });
+      await postJson<undefined, ChatUnreadResponse>(
+        `/api/v1/chat/threads/${threadId}/read`,
+      ).catch(() => {});
+      onRefreshThreads();
+    } catch (error) {
+      if (error instanceof ApiError && (error.status === 403 || error.status === 404)) {
+        setMessages(null);
+        setDetail(null);
+        setLoadError('Nie masz już dostępu do tej rozmowy.');
+        onRefreshThreads();
+      }
+    }
+  }, [threadId, onRefreshThreads]);
 
   useEffect(() => {
     let active = true;
     setDetail(null);
     setMessages(null);
+    setHasMore(false);
+    setNextCursor(null);
     setLoadError(null);
     setSendError(null);
-    lastSignature.current = '';
+    setEditingMsg(null);
+    setAttachment(null);
 
     getJson<ChatThreadDetailResponse>(`/api/v1/chat/threads/${threadId}`)
       .then((payload) => {
         if (!active) return;
         setDetail(payload);
         return getJson<ChatMessageListResponse>(
-          `/api/v1/chat/threads/${threadId}/messages`,
+          `/api/v1/chat/threads/${threadId}/messages?limit=50`,
         );
       })
       .then((payload) => {
         if (!active || !payload) return;
         setMessages(payload.items);
-        lastSignature.current = payload.items.map((item) => item.id).join(',');
+        setHasMore(Boolean(payload.has_more));
+        setNextCursor(payload.next_cursor ?? null);
         postJson<undefined, ChatUnreadResponse>(
           `/api/v1/chat/threads/${threadId}/read`,
-        ).catch(() => {
-          // read receipts are best-effort
-        });
+        ).catch(() => {});
         onRefreshThreads();
       })
       .catch((error: unknown) => {
@@ -232,60 +379,158 @@ function Conversation({
     };
   }, [threadId, reload, onRefreshThreads]);
 
+  // Refresh immediately when SSE event arrives for this thread
+  useEffect(() => {
+    if (sseTick === 0) return;
+    void loadLatestMessages();
+  }, [sseTick, loadLatestMessages]);
+
+  // Lightweight fallback sync every 25s
   useEffect(() => {
     const handle = window.setInterval(() => {
-      getJson<ChatMessageListResponse>(
-        `/api/v1/chat/threads/${threadId}/messages`,
-      )
-        .then((payload) => {
-          const signature = payload.items.map((item) => item.id).join(',');
-          if (signature === lastSignature.current) return;
-          lastSignature.current = signature;
-          setMessages(payload.items);
-          return postJson<undefined, ChatUnreadResponse>(
-            `/api/v1/chat/threads/${threadId}/read`,
-          );
-        })
-        .then(() => onRefreshThreads())
-        .catch((error: unknown) => {
-          if (error instanceof ApiError && (error.status === 403 || error.status === 404)) {
-            setMessages(null);
-            setDetail(null);
-            setLoadError('Nie masz już dostępu do tej rozmowy.');
-            onRefreshThreads();
-          }
-        });
-    }, 4_000);
-
+      void loadLatestMessages();
+    }, 25_000);
     return () => window.clearInterval(handle);
-  }, [threadId, onRefreshThreads]);
+  }, [loadLatestMessages]);
+
+  const loadOlder = async () => {
+    if (!nextCursor || loadingOlder) return;
+    setLoadingOlder(true);
+    try {
+      const payload = await getJson<ChatMessageListResponse>(
+        `/api/v1/chat/threads/${threadId}/messages?before=${encodeURIComponent(nextCursor)}&limit=50`,
+      );
+      setHasMore(Boolean(payload.has_more));
+      setNextCursor(payload.next_cursor ?? null);
+      setMessages((current) => {
+        const existing = current ?? [];
+        const existingIds = new Set(existing.map((m) => m.id));
+        const older = payload.items.filter((m) => !existingIds.has(m.id));
+        return [...older, ...existing];
+      });
+    } catch (err) {
+      setSendError(errorMessage(err));
+    } finally {
+      setLoadingOlder(false);
+    }
+  };
+
+  const uploadAttachment = async (file: File | undefined | null) => {
+    if (!file || uploading) return;
+    setSendError(null);
+    setUploading(true);
+    try {
+      const uploaded = await uploadRawImage<UploadedImageResponse>(
+        '/api/v1/chat/uploads',
+        file,
+        'Nie udało się przesłać obrazu.',
+      );
+      setAttachment({ url: uploaded.url, name: file.name });
+    } catch (err) {
+      setSendError(errorMessage(err));
+    } finally {
+      setUploading(false);
+    }
+  };
 
   const send = async () => {
-    if (sending) return;
-    const validation = normalizeChatMessage(draft);
-    if (!validation.ok) return;
+    if (sending || uploading) return;
+    setSendError(null);
+
+    if (editingMsg) {
+      const validation = normalizeChatMessage(draft);
+      if (!validation.ok) return;
+      setSending(true);
+      try {
+        const updated = await putJson<EditChatMessageRequest, ChatMessageDto>(
+          `/api/v1/chat/messages/${editingMsg.id}`,
+          { body: validation.value },
+        );
+        setMessages((current) =>
+          current
+            ? current.map((m) => (m.id === updated.id ? updated : m))
+            : current,
+        );
+        setEditingMsg(null);
+        setDraft('');
+        onRefreshThreads();
+      } catch (error) {
+        setSendError(errorMessage(error));
+      } finally {
+        setSending(false);
+      }
+      return;
+    }
+
+    const trimmed = draft.trim();
+    if (!trimmed && !attachment) return;
+    if (trimmed) {
+      const validation = normalizeChatMessage(draft);
+      if (!validation.ok) return;
+    }
 
     setSending(true);
-    setSendError(null);
     try {
-      const payload: SendChatMessageRequest = { body: validation.value };
+      const payload: SendChatMessageRequest = {
+        body: trimmed,
+        attachment_url: attachment?.url ?? null,
+        attachment_name: attachment?.name ?? null,
+      };
       const message = await postJson<SendChatMessageRequest, ChatMessageDto>(
         `/api/v1/chat/threads/${threadId}/messages`,
         payload,
       );
       setDraft('');
+      setAttachment(null);
       setMessages((current) => {
-        if (!current) return current;
+        if (!current) return [message];
         if (current.some((existing) => existing.id === message.id)) return current;
-        const next = [...current, message];
-        lastSignature.current = next.map((item) => item.id).join(',');
-        return next;
+        return [...current, message];
       });
       onRefreshThreads();
     } catch (error) {
       setSendError(errorMessage(error));
     } finally {
       setSending(false);
+    }
+  };
+
+  const handleDeleteMessage = async (msg: ChatMessageDto) => {
+    try {
+      const updated = await deleteJson<ChatMessageDto>(
+        `/api/v1/chat/messages/${msg.id}`,
+      );
+      setMessages((current) =>
+        current
+          ? current.map((m) => (m.id === updated.id ? updated : m))
+          : current,
+      );
+      if (editingMsg?.id === msg.id) {
+        setEditingMsg(null);
+        setDraft('');
+      }
+      onRefreshThreads();
+    } catch (err) {
+      setSendError(errorMessage(err));
+    }
+  };
+
+  const submitReport = async () => {
+    if (!reportTarget || reportBusy || reportReason.trim().length < 3) return;
+    setReportBusy(true);
+    try {
+      await postJson<CreateModerationReportRequest, void>('/api/v1/reports', {
+        target_type: 'chat_message',
+        target_id: reportTarget.id,
+        reason: reportReason.trim(),
+      });
+      setReportTarget(null);
+      setReportReason('');
+      setNotice('Wiadomość została zgłoszona do moderacji.');
+    } catch (err) {
+      setSendError(errorMessage(err));
+    } finally {
+      setReportBusy(false);
     }
   };
 
@@ -304,10 +549,25 @@ function Conversation({
     }
   };
 
+  const currentUserId = auth.user?.id ?? null;
+  const isOrganizerHere = Boolean(
+    detail?.members.some(
+      (member) =>
+        member.is_organizer &&
+        currentUserId !== null &&
+        member.user_id === currentUserId,
+    ),
+  );
+  const canModerate =
+    isOrganizerHere || Boolean(auth.user?.roles.includes('admin'));
+
   const canSend =
     !sending &&
-    draft.trim() !== '' &&
-    Array.from(draft).length <= MAX_CHAT_MESSAGE_CHARS;
+    !uploading &&
+    (editingMsg
+      ? draft.trim() !== '' && Array.from(draft).length <= MAX_CHAT_MESSAGE_CHARS
+      : (draft.trim() !== '' || attachment !== null) &&
+        Array.from(draft).length <= MAX_CHAT_MESSAGE_CHARS);
 
   return (
     <Card
@@ -341,13 +601,6 @@ function Conversation({
             (() => {
               const thread = detail.thread;
               const isDirect = thread.kind === 'direct';
-              const currentUserId = auth.user?.id ?? null;
-              const isOrganizerHere = detail.members.some(
-                (member) =>
-                  member.is_organizer &&
-                  currentUserId !== null &&
-                  member.user_id === currentUserId,
-              );
               const showDmButton = !isDirect && !isOrganizerHere;
 
               return (
@@ -407,6 +660,32 @@ function Conversation({
           )}
 
           <div className="flex-1 overflow-y-auto bg-canvas px-4 py-4">
+            {notice ? (
+              <div className="mb-3 flex items-center justify-between rounded-lg border border-brand-200 bg-brand-50 px-3 py-2 text-xs text-brand-700">
+                <span>{notice}</span>
+                <button
+                  type="button"
+                  onClick={() => setNotice(null)}
+                  className="ml-2 cursor-pointer"
+                >
+                  <IconX className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ) : null}
+
+            {hasMore ? (
+              <div className="mb-4 flex justify-center">
+                <button
+                  type="button"
+                  disabled={loadingOlder}
+                  onClick={() => void loadOlder()}
+                  className={composeButtonClasses('secondary', 'sm', false, 'h-8 px-3 text-xs')}
+                >
+                  {loadingOlder ? 'Ładowanie...' : 'Załaduj starsze wiadomości'}
+                </button>
+              </div>
+            ) : null}
+
             {messages === null ? (
               <div className="space-y-2">
                 <div className="h-3 w-1/2 animate-pulse rounded bg-surface-subtle" />
@@ -429,7 +708,15 @@ function Conversation({
                   <MessageRow
                     key={message.id}
                     message={message}
-                    ownId={auth.user?.id ?? null}
+                    ownId={currentUserId}
+                    canModerate={canModerate}
+                    onStartEdit={(msg) => {
+                      setEditingMsg(msg);
+                      setAttachment(null);
+                      setDraft(msg.body);
+                    }}
+                    onDelete={(msg) => void handleDeleteMessage(msg)}
+                    onReport={(msg) => setReportTarget(msg)}
                   />
                 ))}
               </div>
@@ -437,6 +724,44 @@ function Conversation({
           </div>
 
           <div className="border-t border-line bg-surface px-4 py-3">
+            {editingMsg ? (
+              <div className="mb-2 flex items-center justify-between rounded-lg bg-brand-50 px-3 py-1.5 text-xs text-brand-700">
+                <span>Edytujesz swoją wiadomość</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingMsg(null);
+                    setDraft('');
+                  }}
+                  className="font-semibold hover:underline cursor-pointer"
+                >
+                  Anuluj
+                </button>
+              </div>
+            ) : null}
+
+            {attachment ? (
+              <div className="mb-2 flex items-center gap-2.5 rounded-lg border border-line bg-canvas p-2">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={attachment.url}
+                  alt={attachment.name}
+                  className="h-12 w-12 rounded-md object-cover"
+                />
+                <span className="min-w-0 flex-1 truncate text-xs text-ink-secondary">
+                  {attachment.name}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setAttachment(null)}
+                  className="rounded p-1 text-ink-muted hover:text-danger-600 cursor-pointer"
+                  aria-label="Usuń załącznik"
+                >
+                  <IconX className="h-4 w-4" />
+                </button>
+              </div>
+            ) : null}
+
             {sendError ? (
               <p
                 role="alert"
@@ -445,7 +770,34 @@ function Conversation({
                 {sendError}
               </p>
             ) : null}
+
             <div className="flex items-end gap-2">
+              {!editingMsg ? (
+                <>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,image/gif"
+                    className="sr-only"
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      event.target.value = '';
+                      void uploadAttachment(file);
+                    }}
+                  />
+                  <button
+                    type="button"
+                    disabled={uploading}
+                    onClick={() => fileInputRef.current?.click()}
+                    aria-label="Dodaj zdjęcie"
+                    title="Dodaj zdjęcie"
+                    className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--radius-control)] border border-line bg-canvas text-ink-secondary transition-colors hover:border-brand-300 hover:text-brand-600 focus-ring disabled:opacity-50 cursor-pointer"
+                  >
+                    <IconCamera className="h-4 w-4" />
+                  </button>
+                </>
+              ) : null}
+
               <textarea
                 value={draft}
                 onChange={(event) => setDraft(event.target.value)}
@@ -461,24 +813,28 @@ function Conversation({
                 }}
                 maxLength={MAX_CHAT_MESSAGE_CHARS}
                 rows={2}
-                placeholder="Napisz wiadomość..."
+                placeholder={
+                  editingMsg
+                    ? 'Zmień treść wiadomości...'
+                    : 'Napisz wiadomość...'
+                }
                 aria-label="Treść wiadomości"
                 className="min-h-[2.75rem] flex-1 resize-none rounded-[var(--radius-control)] border border-line bg-surface px-3 py-2 text-sm leading-relaxed text-ink placeholder:text-ink-muted focus-ring"
               />
               <button
                 type="button"
-                aria-label="Wyślij wiadomość"
-                title="Wyślij wiadomość"
+                aria-label={editingMsg ? 'Zapisz zmianę' : 'Wyślij wiadomość'}
+                title={editingMsg ? 'Zapisz zmianę' : 'Wyślij wiadomość'}
                 disabled={!canSend}
                 onClick={() => void send()}
-                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--radius-control)] bg-brand-500 text-white shadow-xs transition-colors hover:bg-brand-600 focus-ring disabled:pointer-events-none disabled:opacity-40"
+                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--radius-control)] bg-brand-500 text-white shadow-xs transition-colors hover:bg-brand-600 focus-ring disabled:pointer-events-none disabled:opacity-40 cursor-pointer"
               >
                 <IconSend className="h-4 w-4" />
               </button>
             </div>
             <div className="mt-1 flex items-center justify-between gap-2">
               <p className="text-[10px] text-ink-muted">
-                Enter wysyła · Shift+Enter nowa linia
+                Enter wysyła · Shift+Enter nowa linia · Live SSE
               </p>
               {Array.from(draft).length > 1800 ? (
                 <span
@@ -495,6 +851,42 @@ function Conversation({
           </div>
         </div>
       )}
+
+      <Modal
+        open={Boolean(reportTarget)}
+        onClose={() => setReportTarget(null)}
+        title="Zgłoś wiadomość"
+        subtitle="Opisz krótko powód zgłoszenia tej wiadomości moderatorowi."
+        size="sm"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setReportTarget(null)}
+              className={composeButtonClasses('secondary', 'sm', false)}
+            >
+              Anuluj
+            </button>
+            <button
+              type="button"
+              disabled={reportBusy || reportReason.trim().length < 3}
+              onClick={() => void submitReport()}
+              className={composeButtonClasses('primary', 'sm', false)}
+            >
+              {reportBusy ? 'Wysyłanie...' : 'Wyślij zgłoszenie'}
+            </button>
+          </>
+        }
+      >
+        <textarea
+          rows={4}
+          maxLength={1000}
+          value={reportReason}
+          onChange={(event) => setReportReason(event.target.value)}
+          placeholder="Np. spam, obraźliwa treść, próba oszustwa..."
+          className="w-full rounded-[var(--radius-control)] border border-line-strong bg-surface px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted focus:border-brand-500 focus-ring"
+        />
+      </Modal>
     </Card>
   );
 }
@@ -504,6 +896,21 @@ function ChatWorkspace({ selected }: { selected: string | null }) {
   const [threadsError, setThreadsError] = useState<string | null>(null);
   const [threadsToken, setThreadsToken] = useState(0);
   const [filter, setFilter] = useState<ThreadFilter>('all');
+  const [sseTick, setSseTick] = useState(0);
+
+  const refreshThreads = useCallback(() => {
+    getJson<ChatThreadListResponse>('/api/v1/chat/threads')
+      .then((payload) => {
+        setThreads((current) =>
+          JSON.stringify(current) === JSON.stringify(payload.items)
+            ? current
+            : payload.items,
+        );
+      })
+      .catch(() => {
+        // ignore transient errors
+      });
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -523,37 +930,34 @@ function ChatWorkspace({ selected }: { selected: string | null }) {
     };
   }, [threadsToken]);
 
+  // Real-time SSE listener for instant thread & message updates
   useEffect(() => {
-    const handle = window.setInterval(() => {
-      getJson<ChatThreadListResponse>('/api/v1/chat/threads')
-        .then((payload) => {
-          setThreads((current) =>
-            JSON.stringify(current) === JSON.stringify(payload.items)
-              ? current
-              : payload.items,
-          );
-        })
-        .catch(() => {
-          // transient polling failures are ignored
-        });
-    }, 4_000);
-
-    return () => window.clearInterval(handle);
-  }, []);
-
-  const refreshThreads = useCallback(() => {
-    getJson<ChatThreadListResponse>('/api/v1/chat/threads')
-      .then((payload) => {
-        setThreads((current) =>
-          JSON.stringify(current) === JSON.stringify(payload.items)
-            ? current
-            : payload.items,
-        );
-      })
-      .catch(() => {
-        // ignore
+    let source: EventSource | null = null;
+    try {
+      source = new EventSource('/api/v1/chat/events');
+      source.addEventListener('chat', (rawEvent) => {
+        refreshThreads();
+        try {
+          const parsed = JSON.parse(
+            (rawEvent as MessageEvent<string>).data,
+          ) as ChatStreamEvent;
+          if (selected && parsed.thread_id === selected) {
+            setSseTick((t) => t + 1);
+          }
+        } catch {
+          if (selected) setSseTick((t) => t + 1);
+        }
       });
-  }, []);
+    } catch {
+      source = null;
+    }
+
+    const fallback = window.setInterval(refreshThreads, 30_000);
+    return () => {
+      window.clearInterval(fallback);
+      source?.close();
+    };
+  }, [selected, refreshThreads]);
 
   const filtered = (threads ?? []).filter((thread) => matchesFilter(filter, thread.kind));
 
@@ -683,7 +1087,11 @@ function ChatWorkspace({ selected }: { selected: string | null }) {
 
       <div className={selected ? 'min-w-0' : 'hidden min-w-0 md:block'}>
         {selected ? (
-          <Conversation threadId={selected} onRefreshThreads={refreshThreads} />
+          <Conversation
+            threadId={selected}
+            onRefreshThreads={refreshThreads}
+            sseTick={sseTick}
+          />
         ) : (
           <Card padding="lg" className="flex min-h-[30rem] flex-col items-center justify-center text-center">
             <div className="flex h-12 w-12 items-center justify-center rounded-full bg-brand-100 text-brand-600">

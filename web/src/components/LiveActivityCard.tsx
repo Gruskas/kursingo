@@ -1,9 +1,13 @@
+'use client';
+
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 
 import { Badge } from '@/components/design-system/Badge';
 import { Card } from '@/components/design-system/Card';
 import {
   IconCalendar,
+  IconHeart,
   IconMapPin,
   IconSparkles,
   IconStar,
@@ -15,6 +19,8 @@ import {
   priceUnitSuffixPl,
 } from '@/lib/format';
 import type { ActivitySummary } from '@/lib/types';
+import { useFavorites } from '@/lib/useFavorites';
+import { useAuth } from '@/providers/AuthProvider';
 
 function locationLabel(activity: ActivitySummary): string {
   if (activity.city) return activity.city;
@@ -22,11 +28,28 @@ function locationLabel(activity: ActivitySummary): string {
 }
 
 export function LiveActivityCard({ activity }: { activity: ActivitySummary }) {
+  const router = useRouter();
+  const { isLoggedIn } = useAuth();
+  const { isFavorite, toggleFavorite } = useFavorites();
+
+  const fav = isFavorite(activity.id);
   const location = locationLabel(activity);
   const schedule = activity.next_schedule_label ?? 'Elastyczny grafik';
   const price = formatPriceMinor(activity.price_minor, activity.currency);
   const priceSuffix = priceUnitSuffixPl(activity.price_unit);
   const age = formatAgeRangeOr(activity.min_age_years, activity.max_age_years);
+  const reviewsCount = activity.reviews_count ?? 0;
+  const averageRating = activity.average_rating ?? null;
+
+  const onFavoriteClick = (event: React.MouseEvent<HTMLButtonElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!isLoggedIn) {
+      router.push('/logowanie');
+      return;
+    }
+    void toggleFavorite(activity.id);
+  };
 
   return (
     <Link
@@ -57,15 +80,30 @@ export function LiveActivityCard({ activity }: { activity: ActivitySummary }) {
             >
               {activity.category_name}
             </Badge>
-          </div>
-          {activity.is_featured ? (
-            <div className="absolute right-3 top-3">
+            {activity.is_featured ? (
               <Badge tone="brand" className="bg-brand-500 text-white border-brand-500">
                 <IconStar className="h-3 w-3" />
                 Wyróżnione
               </Badge>
-            </div>
-          ) : null}
+            ) : null}
+          </div>
+
+          <button
+            type="button"
+            onClick={onFavoriteClick}
+            aria-label={fav ? 'Usuń z ulubionych' : 'Dodaj do ulubionych'}
+            aria-pressed={fav}
+            title={fav ? 'Usuń z ulubionych' : 'Dodaj do ulubionych'}
+            className={`absolute right-3 top-3 inline-flex h-8 w-8 items-center justify-center rounded-full border backdrop-blur-sm transition-all cursor-pointer focus-ring ${
+              fav
+                ? 'border-danger-600/30 bg-surface text-danger-600 shadow-xs'
+                : 'border-white/60 bg-surface/85 text-ink-secondary hover:text-danger-600 dark:border-white/15'
+            }`}
+          >
+            <IconHeart
+              className={`h-4 w-4 transition-transform ${fav ? 'fill-danger-600 scale-105' : ''}`}
+            />
+          </button>
         </div>
 
         <div className="flex flex-1 flex-col p-5">
@@ -99,6 +137,13 @@ export function LiveActivityCard({ activity }: { activity: ActivitySummary }) {
               <IconCalendar className="h-3.5 w-3.5 text-ink-muted" />
               <span className="truncate">{schedule}</span>
             </span>
+            {reviewsCount > 0 && averageRating !== null ? (
+              <span className="inline-flex items-center gap-1 font-semibold text-ink">
+                <IconStar className="h-3.5 w-3.5 text-amber-500" />
+                {averageRating.toFixed(1)}
+                <span className="font-normal text-ink-muted">({reviewsCount})</span>
+              </span>
+            ) : null}
           </div>
 
           <div className="mt-auto pt-5">

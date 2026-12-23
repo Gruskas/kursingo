@@ -3,18 +3,6 @@ export interface ApiErrorBody {
   message: string;
 }
 
-export interface HealthResponse {
-  status: string;
-  service: string;
-  version: string;
-  environment: string;
-}
-
-export interface ReadinessResponse {
-  status: string;
-  database: string;
-}
-
 export type AccountRole = 'customer' | 'organizer' | 'admin';
 export type AccountMode = 'customer' | 'organizer';
 
@@ -90,6 +78,8 @@ export interface ActivitySummary {
   next_schedule_label: string | null;
   active_group_count: number;
   total_capacity: number;
+  average_rating?: number | null;
+  reviews_count?: number;
 }
 
 export interface ActivitySessionDto {
@@ -133,8 +123,82 @@ export interface ActivityDetail {
   address_line: string | null;
   timezone: string;
   cover_image_url: string | null;
+  gallery_images?: string[];
   is_featured: boolean;
+  average_rating?: number | null;
+  reviews_count?: number;
   groups: ActivityGroupDto[];
+}
+
+export interface PublicOrganizerProfile {
+  slug: string;
+  display_name: string;
+  bio: string | null;
+  website_url: string | null;
+  city: string | null;
+  verified: boolean;
+  avatar_url: string | null;
+  average_rating: number | null;
+  reviews_count: number;
+  activities: ActivitySummary[];
+}
+
+export interface ActivityReviewDto {
+  id: string;
+  activity_id: string;
+  user_id: string;
+  author_name: string;
+  author_avatar_url: string | null;
+  rating: number;
+  comment: string | null;
+  created_at: string;
+  updated_at: string;
+  is_own: boolean;
+}
+
+export interface ActivityReviewsResponse {
+  average_rating: number | null;
+  reviews_count: number;
+  can_review: boolean;
+  items: ActivityReviewDto[];
+}
+
+export interface UpsertReviewRequest {
+  rating: number;
+  comment?: string | null;
+}
+
+export interface FavoriteListResponse {
+  items: ActivitySummary[];
+}
+
+export interface FavoriteIdsResponse {
+  activity_ids: string[];
+}
+
+export interface WaitlistJoinRequest {
+  session_id: string;
+  participant_id: string;
+}
+
+export interface WaitlistEntryDto {
+  id: string;
+  activity_id: string;
+  activity_slug: string;
+  activity_title: string;
+  organizer_name: string;
+  group_name: string;
+  session_id: string;
+  session_starts_at: string;
+  session_ends_at: string;
+  participant_id: string;
+  participant_name: string;
+  seats_left: number;
+  created_at: string;
+}
+
+export interface WaitlistListResponse {
+  items: WaitlistEntryDto[];
 }
 
 export interface ActivityListResponse {
@@ -217,6 +281,10 @@ export interface ChatMessageDto {
   body: string;
   is_system: boolean;
   created_at: string;
+  edited_at?: string | null;
+  deleted_at?: string | null;
+  attachment_url?: string | null;
+  attachment_name?: string | null;
 }
 
 export interface ChatThreadSummary {
@@ -253,10 +321,24 @@ export interface ChatThreadDetailResponse {
 
 export interface ChatMessageListResponse {
   items: ChatMessageDto[];
+  has_more?: boolean;
+  next_cursor?: string | null;
 }
 
 export interface SendChatMessageRequest {
   body: string;
+  attachment_url?: string | null;
+  attachment_name?: string | null;
+}
+
+export interface EditChatMessageRequest {
+  body: string;
+}
+
+export interface ChatStreamEvent {
+  kind: string;
+  thread_id: string;
+  message_id?: string | null;
 }
 
 export interface ChatUnreadResponse {
@@ -310,6 +392,7 @@ export interface ActivityUpsertRequest {
   city?: string | null;
   address_line?: string | null;
   cover_image_url?: string | null;
+  gallery_images?: string[];
   status: ActivityStatusDto;
   initial_groups: GroupUpsertRequest[];
 }
@@ -332,6 +415,7 @@ export interface OrganizerActivitySummary {
   city: string | null;
   address_line: string | null;
   cover_image_url: string | null;
+  gallery_images?: string[];
   is_featured: boolean;
   groups_count: number;
   upcoming_sessions_count: number;
@@ -375,6 +459,106 @@ export interface SessionCreateRequest {
   starts_at: string;
   ends_at: string;
   capacity_override?: number | null;
+}
+
+export interface RecurringSessionsRequest {
+  start_date: string;
+  end_date: string;
+  weekdays: number[];
+  start_time: string;
+  end_time: string;
+  timezone_offset_minutes: number;
+  capacity_override?: number | null;
+}
+
+export interface UpdateBookingStatusRequest {
+  status: BookingStatus;
+}
+
+export interface CreateModerationReportRequest {
+  target_type: 'chat_message' | 'activity' | 'user';
+  target_id: string;
+  reason: string;
+}
+
+export interface ModerationReportDto {
+  id: string;
+  reporter_name: string;
+  reporter_email: string;
+  target_type: string;
+  target_id: string;
+  target_preview: string | null;
+  reason: string;
+  status: string;
+  resolution_note: string | null;
+  created_at: string;
+  resolved_at: string | null;
+}
+
+export interface AdminOverviewResponse {
+  users_count: number;
+  active_users_count: number;
+  organizers_count: number;
+  verified_organizers_count: number;
+  published_activities_count: number;
+  draft_activities_count: number;
+  bookings_count: number;
+  reviews_count: number;
+  open_reports_count: number;
+}
+
+export interface AdminUserRow {
+  id: string;
+  email: string;
+  display_name: string;
+  is_active: boolean;
+  roles: AccountRole[];
+  created_at: string;
+}
+
+export interface AdminOrganizerRow {
+  id: string;
+  user_id: string;
+  slug: string;
+  display_name: string;
+  email: string;
+  city: string | null;
+  verified: boolean;
+  activities_count: number;
+  created_at: string;
+}
+
+export interface AdminActivityRow {
+  id: string;
+  slug: string;
+  title: string;
+  organizer_name: string;
+  category_name: string;
+  status: ActivityStatusDto;
+  is_featured: boolean;
+  bookings_count: number;
+  reviews_count: number;
+  created_at: string;
+}
+
+export interface AdminCategoryRow {
+  id: string;
+  slug: string;
+  icon_key: string;
+  sort_order: number;
+  is_active: boolean;
+  name: string;
+  description: string | null;
+  activity_count: number;
+}
+
+export interface AdminCategoryUpsertRequest {
+  slug: string;
+  icon_key: string;
+  sort_order: number;
+  is_active: boolean;
+  name: string;
+  description?: string | null;
 }
 
 export interface OrganizerRosterEntry {

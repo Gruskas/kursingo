@@ -9,15 +9,17 @@ use axum::{
     extract::{Path, State},
     http::StatusCode,
 };
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveTime, Utc};
 use kurs_shared::{
     auth::{AccountRole, AuthUserResponse},
+    booking::BookingStatus,
     marketplace::{DeliveryModeDto, PriceUnitDto},
     organizer::{
         ActivityStatusDto, ActivityUpsertRequest, GroupUpsertRequest, NormalizedActivityUpsert,
         OrganizerActivityDetail, OrganizerActivityListResponse, OrganizerActivitySummary,
         OrganizerGroupDto, OrganizerProfileDto, OrganizerProfileUpdate, OrganizerRosterEntry,
-        OrganizerRosterResponse, OrganizerSessionDto, SessionCreateRequest, slugify,
+        OrganizerRosterResponse, OrganizerSessionDto, RecurringSessionsRequest,
+        SessionCreateRequest, UpdateBookingStatusRequest, slugify,
     },
 };
 use sqlx::PgPool;
@@ -368,7 +370,10 @@ struct OrganizerActivityRow {
     updated_at: DateTime<Utc>,
 }
 
-fn map_activity_row(row: OrganizerActivityRow) -> Result<OrganizerActivitySummary, AppError> {
+fn map_activity_row(
+    row: OrganizerActivityRow,
+    gallery_images: Vec<String>,
+) -> Result<OrganizerActivitySummary, AppError> {
     let status = ActivityStatusDto::parse(&row.status)
         .ok_or_else(|| AppError::Internal(anyhow!("invalid activity status in DB")))?;
     let delivery_mode = DeliveryModeDto::parse(&row.delivery_mode)
@@ -394,6 +399,7 @@ fn map_activity_row(row: OrganizerActivityRow) -> Result<OrganizerActivitySummar
         city: row.city,
         address_line: row.address_line,
         cover_image_url: row.cover_image_url,
+        gallery_images,
         is_featured: row.is_featured,
         groups_count: row.groups_count,
         upcoming_sessions_count: row.upcoming_sessions_count,
@@ -401,6 +407,46 @@ fn map_activity_row(row: OrganizerActivityRow) -> Result<OrganizerActivitySummar
         published_at: row.published_at.map(|value| value.to_rfc3339()),
         updated_at: row.updated_at.to_rfc3339(),
     })
+}
+
+async fn load_activity_gallery(pool: &PgPool, activity_id: Uuid) -> Result<Vec<String>, AppError> {
+    sqlx::query_scalar(
+        "SELECT image_url
+         FROM activity_images
+         WHERE activity_id = $1
+         ORDER BY sort_order ASC, created_at ASC",
+    )
+    .bind(activity_id)
+    .fetch_all(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))
+}
+
+async fn replace_activity_gallery(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    activity_id: Uuid,
+    gallery_images: &[String],
+) -> Result<(), AppError> {
+    sqlx::query("DELETE FROM activity_images WHERE activity_id = $1")
+        .bind(activity_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+    for (idx, image_url) in gallery_images.iter().enumerate() {
+        sqlx::query(
+            "INSERT INTO activity_images (activity_id, image_url, sort_order)
+             VALUES ($1, $2, $3)",
+        )
+        .bind(activity_id)
+        .bind(image_url)
+        .bind(i16::try_from(idx).unwrap_or(i16::MAX))
+        .execute(&mut **tx)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+    }
+
+    Ok(())
 }
 
 async fn resolve_category_id(pool: &PgPool, slug: &str) -> Result<Uuid, AppError> {
@@ -498,7 +544,8 @@ async fn load_activity_detail(
         .await
         .map_err(|err| AppError::Internal(err.into()))?
         .ok_or(AppError::NotFound)?;
-    let activity = map_activity_row(row)?;
+    let gallery_images = load_activity_gallery(pool, activity_id).await?;
+    let activity = map_activity_row(row, gallery_images)?;
 
     let general_chat_thread_id = sqlx::query_scalar::<_, Uuid>(
         "SELECT id FROM chat_threads
@@ -607,7 +654,8 @@ pub async fn list_activities(
 
     let mut items = Vec::with_capacity(rows.len());
     for row in rows {
-        items.push(map_activity_row(row)?);
+        let gallery = load_activity_gallery(pool, row.id).await?;
+        items.push(map_activity_row(row, gallery)?);
     }
 
     Ok(Json(OrganizerActivityListResponse { items }))
@@ -678,6 +726,8 @@ pub async fn create_activity(
     .await
     .map_err(|err| AppError::Internal(err.into()))?;
 
+    replace_activity_gallery(&mut tx, activity_id, &activity.gallery_images).await?;
+
     chat_routes::ensure_general_thread(&mut tx, activity_id, user_id).await?;
 
     for group in normalized_groups {
@@ -742,6 +792,11 @@ pub async fn update_activity(
     let slug =
         resolve_activity_slug(pool, activity.slug, &activity.title, Some(activity_id)).await?;
 
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
     let updated_id = sqlx::query_scalar::<_, Uuid>(
         "UPDATE activities
          SET category_id = $3,
@@ -781,14 +836,60 @@ pub async fn update_activity(
     .bind(&activity.city)
     .bind(&activity.address_line)
     .bind(&activity.cover_image_url)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *tx)
     .await
     .map_err(|err| AppError::Internal(err.into()))?
     .ok_or(AppError::NotFound)?;
 
+    replace_activity_gallery(&mut tx, updated_id, &activity.gallery_images).await?;
+
+    tx.commit()
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
     Ok(Json(
         load_activity_detail(pool, profile.id, updated_id).await?,
     ))
+}
+
+/// `DELETE /api/v1/organizer/activities/{id}` — deletes an activity if it has no bookings.
+pub async fn delete_activity(
+    AuthenticatedUser(user): AuthenticatedUser,
+    State(state): State<AppState>,
+    Path(activity_id): Path<String>,
+) -> Result<StatusCode, AppError> {
+    require_organizer(&user)?;
+    let pool = require_db(&state)?;
+    let profile = load_or_create_profile(pool, &user).await?;
+    let activity_id = parse_path_id(&activity_id)?;
+
+    if !activity_belongs_to(pool, activity_id, profile.id).await? {
+        return Err(AppError::NotFound);
+    }
+
+    let has_bookings = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM bookings WHERE activity_id = $1)",
+    )
+    .bind(activity_id)
+    .fetch_one(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    if has_bookings {
+        return Err(AppError::Conflict(
+            "Nie można usunąć zajęć, na które istnieją rezerwacje. Zamiast tego zarchiwizuj ofertę."
+                .to_string(),
+        ));
+    }
+
+    sqlx::query("DELETE FROM activities WHERE id = $1 AND organizer_id = $2")
+        .bind(activity_id)
+        .bind(profile.id)
+        .execute(pool)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+    Ok(StatusCode::NO_CONTENT)
 }
 
 struct NormalizedGroup {
@@ -971,6 +1072,320 @@ pub async fn update_group(
     Ok(Json(
         load_activity_detail(pool, profile.id, activity_id).await?,
     ))
+}
+
+/// `DELETE /api/v1/organizer/groups/{group_id}` — deletes an empty group with no bookings.
+pub async fn delete_group(
+    AuthenticatedUser(user): AuthenticatedUser,
+    State(state): State<AppState>,
+    Path(group_id): Path<String>,
+) -> Result<Json<OrganizerActivityDetail>, AppError> {
+    require_organizer(&user)?;
+    let pool = require_db(&state)?;
+    let profile = load_or_create_profile(pool, &user).await?;
+    let group_id = parse_path_id(&group_id)?;
+    let activity_id = find_group_activity(pool, group_id, profile.id).await?;
+
+    let has_bookings = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM bookings WHERE group_id = $1)",
+    )
+    .bind(group_id)
+    .fetch_one(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    if has_bookings {
+        return Err(AppError::Conflict(
+            "Nie można usunąć grupy, która ma zapisanych uczestników. Możesz zamknąć na nią zapisy."
+                .to_string(),
+        ));
+    }
+
+    sqlx::query("DELETE FROM activity_groups WHERE id = $1")
+        .bind(group_id)
+        .execute(pool)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+    Ok(Json(
+        load_activity_detail(pool, profile.id, activity_id).await?,
+    ))
+}
+
+fn parse_clock_time(raw: &str, label: &str) -> Result<NaiveTime, AppError> {
+    NaiveTime::parse_from_str(raw.trim(), "%H:%M")
+        .map_err(|_| AppError::BadRequest(format!("Nieprawidłowy format godziny {label} (GG:MM).")))
+}
+
+/// `POST /api/v1/organizer/groups/{group_id}/sessions/recurring`
+pub async fn create_recurring_sessions(
+    AuthenticatedUser(user): AuthenticatedUser,
+    State(state): State<AppState>,
+    Path(group_id): Path<String>,
+    Json(payload): Json<RecurringSessionsRequest>,
+) -> Result<(StatusCode, Json<OrganizerActivityDetail>), AppError> {
+    require_organizer(&user)?;
+    let pool = require_db(&state)?;
+    let profile = load_or_create_profile(pool, &user).await?;
+    let group_id = parse_path_id(&group_id)?;
+    let activity_id = find_group_activity(pool, group_id, profile.id).await?;
+
+    let start_date = NaiveDate::parse_from_str(payload.start_date.trim(), "%Y-%m-%d")
+        .map_err(|_| AppError::BadRequest("Nieprawidłowa data początkowa (RRRR-MM-DD).".to_string()))?;
+    let end_date = NaiveDate::parse_from_str(payload.end_date.trim(), "%Y-%m-%d")
+        .map_err(|_| AppError::BadRequest("Nieprawidłowa data końcowa (RRRR-MM-DD).".to_string()))?;
+    if end_date < start_date {
+        return Err(AppError::BadRequest(
+            "Data końcowa nie może być wcześniejsza niż początkowa.".to_string(),
+        ));
+    }
+    if (end_date - start_date).num_days() > 366 {
+        return Err(AppError::BadRequest(
+            "Jednorazowo można wygenerować terminy na maksymalnie 12 miesięcy.".to_string(),
+        ));
+    }
+    if payload.weekdays.is_empty() || payload.weekdays.iter().any(|d| !(1..=7).contains(d)) {
+        return Err(AppError::BadRequest(
+            "Wybierz co najmniej jeden dzień tygodnia.".to_string(),
+        ));
+    }
+    let start_time = parse_clock_time(&payload.start_time, "rozpoczęcia")?;
+    let end_time = parse_clock_time(&payload.end_time, "zakończenia")?;
+    if end_time <= start_time {
+        return Err(AppError::BadRequest(
+            "Godzina zakończenia musi być późniejsza niż rozpoczęcia.".to_string(),
+        ));
+    }
+    if let Some(capacity) = payload.capacity_override
+        && !(1..=10_000).contains(&capacity)
+    {
+        return Err(AppError::BadRequest(
+            "Liczba miejsc musi mieścić się w przedziale 1–10000.".to_string(),
+        ));
+    }
+    if payload.timezone_offset_minutes.abs() > 14 * 60 {
+        return Err(AppError::BadRequest("Nieprawidłowe przesunięcie strefy czasowej.".to_string()));
+    }
+
+    let now = Utc::now();
+    let tz_offset = Duration::minutes(i64::from(payload.timezone_offset_minutes));
+    let mut slots: Vec<(DateTime<Utc>, DateTime<Utc>)> = Vec::new();
+    let mut day = start_date;
+    while day <= end_date {
+        let iso_dow = day.weekday().number_from_monday() as u8;
+        if payload.weekdays.contains(&iso_dow) {
+            let starts_at = day.and_time(start_time).and_utc() + tz_offset;
+            let ends_at = day.and_time(end_time).and_utc() + tz_offset;
+            if starts_at > now {
+                slots.push((starts_at, ends_at));
+                if slots.len() > 52 {
+                    return Err(AppError::BadRequest(
+                        "Jednorazowo możesz wygenerować maksymalnie 52 terminy. Skróć zakres dat."
+                            .to_string(),
+                    ));
+                }
+            }
+        }
+        day += Duration::days(1);
+    }
+
+    if slots.is_empty() {
+        return Err(AppError::BadRequest(
+            "W podanym zakresie dat nie znaleziono żadnych przyszłych terminów dla wybranych dni."
+                .to_string(),
+        ));
+    }
+
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+    for (starts_at, ends_at) in slots {
+        sqlx::query(
+            "INSERT INTO activity_sessions (group_id, starts_at, ends_at, capacity_override)
+             VALUES ($1, $2, $3, $4)",
+        )
+        .bind(group_id)
+        .bind(starts_at)
+        .bind(ends_at)
+        .bind(payload.capacity_override)
+        .execute(&mut *tx)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+    }
+
+    tx.commit()
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+    let detail = load_activity_detail(pool, profile.id, activity_id).await?;
+    Ok((StatusCode::CREATED, Json(detail)))
+}
+
+/// `PUT /api/v1/organizer/sessions/{session_id}` — edits session time and/or capacity override.
+pub async fn update_session(
+    AuthenticatedUser(user): AuthenticatedUser,
+    State(state): State<AppState>,
+    Path(session_id): Path<String>,
+    Json(payload): Json<SessionCreateRequest>,
+) -> Result<Json<OrganizerActivityDetail>, AppError> {
+    require_organizer(&user)?;
+    let pool = require_db(&state)?;
+    let profile = load_or_create_profile(pool, &user).await?;
+    let session_id = parse_path_id(&session_id)?;
+
+    let starts_at = parse_session_time(&payload.starts_at, "rozpoczęcia zajęć")?;
+    let ends_at = parse_session_time(&payload.ends_at, "zakończenia zajęć")?;
+    if ends_at <= starts_at {
+        return Err(AppError::BadRequest(
+            "Zakończenie zajęć musi być późniejsze niż rozpoczęcie.".to_string(),
+        ));
+    }
+    if let Some(capacity) = payload.capacity_override
+        && !(1..=10_000).contains(&capacity)
+    {
+        return Err(AppError::BadRequest(
+            "Liczba miejsc musi mieścić się w przedziale 1–10000.".to_string(),
+        ));
+    }
+
+    #[derive(sqlx::FromRow)]
+    struct SessionMetaRow {
+        activity_id: Uuid,
+        group_capacity: i32,
+        status: String,
+    }
+
+    let meta = sqlx::query_as::<_, SessionMetaRow>(
+        "SELECT g.activity_id, g.capacity AS group_capacity, s.status
+         FROM activity_sessions s
+         INNER JOIN activity_groups g ON g.id = s.group_id
+         INNER JOIN activities a ON a.id = g.activity_id
+         WHERE s.id = $1 AND a.organizer_id = $2",
+    )
+    .bind(session_id)
+    .bind(profile.id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?
+    .ok_or(AppError::NotFound)?;
+
+    if meta.status == "cancelled" {
+        return Err(AppError::Conflict(
+            "Nie można edytować odwołanego terminu.".to_string(),
+        ));
+    }
+
+    let confirmed_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*)::BIGINT FROM bookings WHERE session_id = $1 AND status = 'confirmed'",
+    )
+    .bind(session_id)
+    .fetch_one(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    let effective_capacity = payload.capacity_override.unwrap_or(meta.group_capacity);
+    if i64::from(effective_capacity) < confirmed_count {
+        return Err(AppError::Conflict(format!(
+            "Limit miejsc ({effective_capacity}) nie może być mniejszy niż liczba zapisanych uczestników ({confirmed_count})."
+        )));
+    }
+
+    sqlx::query(
+        "UPDATE activity_sessions
+         SET starts_at = $2, ends_at = $3, capacity_override = $4
+         WHERE id = $1",
+    )
+    .bind(session_id)
+    .bind(starts_at)
+    .bind(ends_at)
+    .bind(payload.capacity_override)
+    .execute(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    Ok(Json(
+        load_activity_detail(pool, profile.id, meta.activity_id).await?,
+    ))
+}
+
+/// `PUT /api/v1/organizer/bookings/{booking_id}/status` — mark attendance or cancel booking.
+pub async fn update_booking_status(
+    AuthenticatedUser(user): AuthenticatedUser,
+    State(state): State<AppState>,
+    Path(booking_id): Path<String>,
+    Json(payload): Json<UpdateBookingStatusRequest>,
+) -> Result<Json<OrganizerRosterResponse>, AppError> {
+    require_organizer(&user)?;
+    let pool = require_db(&state)?;
+    let profile = load_or_create_profile(pool, &user).await?;
+    let booking_id = parse_path_id(&booking_id)?;
+
+    #[derive(sqlx::FromRow)]
+    struct BookingMetaRow {
+        activity_id: Uuid,
+        group_id: Uuid,
+        user_id: Uuid,
+    }
+
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+    let meta = sqlx::query_as::<_, BookingMetaRow>(
+        "SELECT b.activity_id, b.group_id, b.user_id
+         FROM bookings b
+         INNER JOIN activities a ON a.id = b.activity_id
+         WHERE b.id = $1 AND a.organizer_id = $2
+         FOR UPDATE OF b",
+    )
+    .bind(booking_id)
+    .bind(profile.id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?
+    .ok_or(AppError::NotFound)?;
+
+    let new_status = payload.status;
+    let cancelled_at: Option<DateTime<Utc>> =
+        (new_status == BookingStatus::Cancelled).then(Utc::now);
+
+    sqlx::query(
+        "UPDATE bookings
+         SET status = $2,
+             cancelled_at = CASE WHEN $2 = 'cancelled' THEN COALESCE(cancelled_at, $3) ELSE NULL END,
+             updated_at = NOW()
+         WHERE id = $1",
+    )
+    .bind(booking_id)
+    .bind(new_status.as_str())
+    .bind(cancelled_at)
+    .execute(&mut *tx)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    if new_status == BookingStatus::Cancelled {
+        chat_routes::revoke_chat_access_if_no_active_booking(
+            &mut tx,
+            meta.activity_id,
+            meta.group_id,
+            meta.user_id,
+        )
+        .await?;
+    }
+
+    tx.commit()
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+    list_activity_bookings(
+        AuthenticatedUser(user),
+        State(state),
+        Path(meta.activity_id.to_string()),
+    )
+    .await
 }
 
 fn parse_session_time(raw: &str, label: &str) -> Result<DateTime<Utc>, AppError> {
