@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Footer } from '@/components/Footer';
 import { HeroSection } from '@/components/HeroSection';
 import {
+  BecomeOrganizerSection,
   BenefitsSection,
   CategoriesSection,
   CtaSection,
@@ -19,11 +20,13 @@ import {
   HomeParallaxMedallions,
   ScrollProgressBar,
 } from '@/components/ParallaxBackdrop';
+import { OrganizerHomeView } from '@/components/organizer/OrganizerHomeView';
 import { getJson } from '@/lib/api';
 import type { ActivityListResponse, ActivitySummary, CategorySummary } from '@/lib/types';
 import { useHomeParallax } from '@/lib/useHomeParallax';
+import { useAuth } from '@/providers/AuthProvider';
 
-export default function HomePage() {
+function ClientHomeView() {
   const stageRef = useRef<HTMLDivElement>(null);
 
   const [categories, setCategories] = useState<CategorySummary[]>([]);
@@ -86,10 +89,21 @@ export default function HomePage() {
         <HowItWorksSection />
         <BenefitsSection activities={activities} />
         <CtaSection />
+        <BecomeOrganizerSection />
       </main>
       <div className="relative z-10">
         <Footer />
       </div>
     </div>
   );
+}
+
+export default function HomePage() {
+  const auth = useAuth();
+
+  if (auth.loaded && auth.isLoggedIn && auth.isOrganizerMode && auth.hasOrganizerAccess) {
+    return <OrganizerHomeView />;
+  }
+
+  return <ClientHomeView />;
 }

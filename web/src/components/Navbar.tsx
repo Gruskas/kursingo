@@ -11,10 +11,17 @@ import { BrandMark, IconMenu, IconX } from '@/components/design-system/icons';
 import { initialOf } from '@/lib/format';
 import { useAuth } from '@/providers/AuthProvider';
 
-const NAV_LINKS = [
+const CLIENT_NAV_LINKS = [
   { href: '/#kategorie', label: 'Kategorie' },
   { href: '/#jak-to-dziala', label: 'Jak to działa' },
-  { href: '/#dla-organizatorow', label: 'Dla organizatorów' },
+  { href: '/dla-organizatorow', label: 'Dla organizatorów' },
+];
+
+const ORGANIZER_NAV_LINKS = [
+  { href: '/', label: 'Start' },
+  { href: '/organizer', label: 'Studio' },
+  { href: '/organizer?tab=roster', label: 'Zapisy' },
+  { href: '/szukaj', label: 'Katalog' },
 ];
 
 function NavAvatar() {
@@ -42,6 +49,11 @@ export function Navbar() {
   const router = useRouter();
   const [menuOpen, setMenuOpen] = useState(false);
 
+  const isOrganizerActive =
+    auth.isLoggedIn && auth.isOrganizerMode && auth.hasOrganizerAccess;
+  const navLinks = isOrganizerActive ? ORGANIZER_NAV_LINKS : CLIENT_NAV_LINKS;
+  const accountHref = isOrganizerActive ? '/organizer' : '/konto';
+
   const handleLogout = async () => {
     await auth.logout();
     setMenuOpen(false);
@@ -64,7 +76,7 @@ export function Navbar() {
           aria-label="Nawigacja główna"
           className="hidden md:flex items-center justify-self-center gap-7 text-sm font-medium text-ink-secondary whitespace-nowrap"
         >
-          {NAV_LINKS.map((link) => (
+          {navLinks.map((link) => (
             <Link
               key={link.href}
               href={link.href}
@@ -89,7 +101,7 @@ export function Navbar() {
                 </Link>
               ) : null}
               <Link
-                href="/konto"
+                href={accountHref}
                 className="flex items-center gap-2 rounded-lg px-2 py-1 text-sm font-medium text-ink transition-colors hover:bg-surface-subtle hover:text-brand-600 focus-ring"
               >
                 <NavAvatar />
@@ -145,7 +157,7 @@ export function Navbar() {
       {menuOpen ? (
         <div className="border-t border-line bg-surface md:hidden">
           <div className="flex flex-col gap-1 px-4 py-4 sm:px-6">
-            {NAV_LINKS.map((link) => (
+            {navLinks.map((link) => (
               <Link
                 key={link.href}
                 href={link.href}
@@ -159,7 +171,7 @@ export function Navbar() {
               {auth.isLoggedIn ? (
                 <>
                   <Link
-                    href="/konto"
+                    href={accountHref}
                     onClick={() => setMenuOpen(false)}
                     className="flex items-center gap-2 rounded-[var(--radius-control)] px-2 py-1.5 text-sm font-medium text-ink hover:bg-surface-subtle hover:text-brand-600"
                   >

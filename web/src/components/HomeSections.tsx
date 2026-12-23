@@ -10,13 +10,13 @@ import { Card } from '@/components/design-system/Card';
 import {
   IconActivity,
   IconArrowRight,
+  IconBriefcase,
   IconCalendar,
   IconCheckCircle,
   IconCode,
   IconDumbbell,
   IconGlobe,
   IconGrid,
-  IconLayers,
   IconMusic,
   IconPalette,
   IconSearch,
@@ -208,8 +208,8 @@ export function FeaturedSection({
             Gdy organizatorzy opublikują pierwsze oferty, pojawią się tutaj automatycznie.
           </p>
           <div className="mt-5 flex justify-center">
-            <LinkButton href="/organizer" variant="primary" size="sm">
-              Dodaj pierwsze zajęcia
+            <LinkButton href="/dla-organizatorow" variant="primary" size="sm">
+              Zostań organizatorem
             </LinkButton>
           </div>
         </Card>
@@ -441,15 +441,7 @@ const PARTICIPANT_POINTS = [
   'Czytelne zasady rezygnacji i bezpośredni kontakt z organizatorem',
 ];
 
-const ORGANIZER_POINTS = [
-  'Tworzenie zajęć, cyklicznych grup i limitów miejsc w kilku kliknięciach',
-  'Przejrzyste listy uczestników oraz wygodne zarządzanie terminami',
-  'Dotarcie do lokalnych rodziców, uczniów i dorosłych szukających zajęć',
-  'Dedykowane czaty grupowe i szybki kontakt z zapisanymi uczestnikami',
-];
-
 export function BenefitsSection({ activities }: { activities: ActivitySummary[] }) {
-  const { isLoggedIn } = useAuth();
   const sampleFirst = activities[0] ?? null;
   const sampleSecond = activities[1] ?? null;
 
@@ -552,83 +544,13 @@ export function BenefitsSection({ activities }: { activities: ActivitySummary[] 
           </Card>
         </div>
       </div>
-
-      <div
-        id="dla-organizatorow"
-        className="mt-20 grid gap-12 border-t border-line pt-20 lg:grid-cols-2 lg:items-center lg:gap-16"
-      >
-        <div data-scroll-reveal="" className="scroll-reveal order-2 lg:order-1">
-          <Card
-            padding="lg"
-            className="bg-[#191827] text-white border-[#191827] dark:bg-[#19172c] dark:border-brand-400/25"
-          >
-            <div className="flex items-center justify-between gap-4 border-b border-white/10 pb-5">
-              <div>
-                <p className="text-xs font-medium text-white/60">Panel organizatora</p>
-                <p className="mt-1 font-display text-2xl font-bold tracking-tight">
-                  Wszystko pod kontrolą
-                </p>
-              </div>
-              <span className="inline-flex h-11 w-11 items-center justify-center rounded-[var(--radius-control)] bg-brand-500/25 text-brand-300 dark:text-brand-400">
-                <IconLayers className="h-5 w-5" />
-              </span>
-            </div>
-            <p className="mt-4 text-sm leading-relaxed text-white/75">
-              Publikuj oferty, zarządzaj harmonogramem grup i komunikuj się z
-              uczestnikami z jednego, przejrzystego panelu — bez zbędnych formalności.
-            </p>
-            <div className="mt-6 grid grid-cols-2 gap-3 text-xs">
-              <div className="rounded-[var(--radius-control)] border border-white/10 bg-white/5 p-3.5">
-                <p className="font-semibold text-white">Grupy i limity</p>
-                <p className="mt-1 text-white/60">Cykliczne harmonogramy</p>
-              </div>
-              <div className="rounded-[var(--radius-control)] border border-white/10 bg-white/5 p-3.5">
-                <p className="font-semibold text-white">Lista zapisów</p>
-                <p className="mt-1 text-white/60">Eksport i czaty grup</p>
-              </div>
-            </div>
-          </Card>
-        </div>
-
-        <div data-scroll-reveal="" style={revealStyle(100)} className="scroll-reveal order-1 lg:order-2">
-          <p className="text-xs font-semibold uppercase tracking-[0.08em] text-brand-600">
-            Dla organizatorów i instruktorów
-          </p>
-          <h2 className="mt-2.5 font-display text-2xl font-semibold tracking-[-0.02em] text-ink sm:text-3xl">
-            Jedno narzędzie do promocji i prowadzenia grup
-          </h2>
-          <p className="mt-3 text-base leading-relaxed text-ink-secondary">
-            Niezależnie od tego, czy prowadzisz szkołę tańca, klub sportowy, pracownię
-            czy lekcje indywidualne — Kursingo porządkuje zapisy i obecność.
-          </p>
-
-          <ul className="mt-6 space-y-3.5">
-            {ORGANIZER_POINTS.map((point) => (
-              <li key={point} className="flex items-start gap-3 text-sm text-ink-secondary">
-                <span className="mt-0.5 text-brand-500">
-                  <IconCheckCircle className="h-5 w-5" />
-                </span>
-                <span>{point}</span>
-              </li>
-            ))}
-          </ul>
-
-          <div className="mt-8 flex flex-wrap gap-3">
-            <Link
-              href={isLoggedIn ? '/konto#profil' : '/rejestracja'}
-              className={composeButtonClasses('primary', 'lg', false)}
-            >
-              Dołącz jako organizator
-              <IconArrowRight className="h-4 w-4" />
-            </Link>
-          </div>
-        </div>
-      </div>
     </Section>
   );
 }
 
 export function CtaSection() {
+  const { isLoggedIn } = useAuth();
+
   return (
     <Section surface="canvas" className="home-section-canvas">
       <div
@@ -652,11 +574,11 @@ export function CtaSection() {
 
         <div className="relative mx-auto max-w-3xl">
           <h2 className="font-display text-2xl font-bold tracking-[-0.02em] text-ink sm:text-3xl lg:text-4xl">
-            Gotowy na nowe zajęcia lub nowych uczestników?
+            Gotowy odkryć nowe zajęcia dla siebie lub dziecka?
           </h2>
           <p className="mt-3.5 text-base leading-relaxed text-ink-secondary">
-            Przeglądaj dostępne zajęcia w Twoim mieście i online albo załóż konto
-            organizatora i zacznij przyjmować zapisy.
+            Przeglądaj dostępne kursy, sport, muzykę i warsztaty w Twoim mieście albo online
+            i zapisz się w kilka chwil.
           </p>
           <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
             <Link
@@ -666,10 +588,66 @@ export function CtaSection() {
               Przeglądaj zajęcia
               <IconArrowRight className="h-4 w-4" />
             </Link>
-            <a href="#dla-organizatorow" className={composeButtonClasses('secondary', 'lg', false)}>
-              Poznaj ofertę dla organizatorów
-            </a>
+            <Link
+              href={isLoggedIn ? '/konto' : '/rejestracja'}
+              className={composeButtonClasses('secondary', 'lg', false)}
+            >
+              {isLoggedIn ? 'Moje rezerwacje' : 'Załóż darmowe konto'}
+            </Link>
           </div>
+        </div>
+      </div>
+    </Section>
+  );
+}
+
+export function BecomeOrganizerSection() {
+  const { hasOrganizerAccess } = useAuth();
+
+  return (
+    <Section
+      id="zostan-organizatorem"
+      surface="white"
+      className="home-section-surface border-t border-line py-12 sm:py-14 lg:py-16"
+    >
+      <div
+        data-scroll-reveal=""
+        className="scroll-reveal flex flex-col gap-6 rounded-[var(--radius-panel)] border border-line bg-[#191827] px-6 py-8 text-white dark:bg-[#19172c] dark:border-brand-400/25 sm:px-8 lg:flex-row lg:items-center lg:justify-between"
+      >
+        <div className="flex items-start gap-4 max-w-2xl">
+          <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-500/25 text-brand-300">
+            <IconBriefcase className="h-5 w-5" />
+          </span>
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.08em] text-brand-300">
+              Dla instruktorów, szkół i klubów
+            </p>
+            <h2 className="mt-1 font-display text-xl font-bold tracking-[-0.02em] text-white sm:text-2xl">
+              Prowadzisz zajęcia? Zostań organizatorem na Kursingo
+            </h2>
+            <p className="mt-1.5 text-sm leading-relaxed text-white/75">
+              Publikuj oferty, układaj grupy i cykliczne terminy oraz zbieraj zapisy w jednym
+              miejscu. Zobacz dokładnie, jak to działa krok po kroku.
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <Link
+            href="/dla-organizatorow"
+            className={composeButtonClasses('primary', 'md', false)}
+          >
+            Zobacz, jak to działa
+            <IconArrowRight className="h-4 w-4" />
+          </Link>
+          {hasOrganizerAccess ? (
+            <Link
+              href="/organizer"
+              className="inline-flex h-10 items-center justify-center rounded-[var(--radius-control)] border border-white/20 bg-white/10 px-4 text-sm font-semibold text-white transition-colors hover:bg-white/15 focus-ring"
+            >
+              Otwórz studio
+            </Link>
+          ) : null}
         </div>
       </div>
     </Section>

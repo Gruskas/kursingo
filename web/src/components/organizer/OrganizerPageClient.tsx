@@ -189,6 +189,7 @@ export default function OrganizerPage() {
   const [notice, setNotice] = useState<{ isError: boolean; message: string } | null>(
     null,
   );
+  const [initialIntentApplied, setInitialIntentApplied] = useState(false);
 
   const allowed =
     auth.loaded && Boolean(auth.user) && hasOrganizerAccess(auth.user?.roles);
@@ -270,6 +271,39 @@ export default function OrganizerPage() {
     const targetId = activityId ?? rosterActivityId ?? activities[0]?.id ?? null;
     if (targetId) loadRoster(targetId);
   };
+
+  useEffect(() => {
+    if (!allowed || loading || initialIntentApplied || !profile) return;
+    setInitialIntentApplied(true);
+
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const tabParam = params.get('tab');
+    const activityParam = params.get('activity');
+    const createNew = params.get('new') === '1';
+
+    if (createNew) {
+      setEditor(newActivityForm(categories));
+      setNav('activities');
+      window.history.replaceState(null, '', '/organizer');
+      return;
+    }
+
+    if (activityParam && activities.some((a) => a.id === activityParam)) {
+      openActivityWorkspace(activityParam);
+      window.history.replaceState(null, '', '/organizer');
+      return;
+    }
+
+    if (tabParam === 'activities' || tabParam === 'profile' || tabParam === 'overview') {
+      setNav(tabParam);
+      window.history.replaceState(null, '', '/organizer');
+    } else if (tabParam === 'roster') {
+      openGlobalRoster();
+      window.history.replaceState(null, '', '/organizer');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [allowed, loading, initialIntentApplied, profile]);
 
   const startNewActivity = () => {
     setEditor(newActivityForm(categories));

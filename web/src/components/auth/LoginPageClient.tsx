@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 
@@ -28,6 +28,13 @@ export default function LoginPage() {
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successName, setSuccessName] = useState<string | null>(null);
+  const [nextOrganizer, setNextOrganizer] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    setNextOrganizer(params.get('next') === 'organizer');
+  }, []);
 
   const onSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -62,7 +69,7 @@ export default function LoginPage() {
       );
       setSuccessName(user.display_name);
       auth.setAuthenticatedUser(user);
-      router.push('/');
+      router.push(nextOrganizer ? '/organizer' : '/');
     } catch (error) {
       setErrorMsg(errorMessage(error));
     } finally {
@@ -179,7 +186,10 @@ export default function LoginPage() {
 
           <p className="mt-6 border-t border-line pt-5 text-center text-sm text-ink-secondary">
             Nie masz jeszcze konta?{' '}
-            <Link href="/rejestracja" className="font-semibold text-brand-600 hover:text-brand-700">
+            <Link
+              href={nextOrganizer ? '/rejestracja?next=organizer' : '/rejestracja'}
+              className="font-semibold text-brand-600 hover:text-brand-700"
+            >
               Załóż konto
             </Link>
           </p>

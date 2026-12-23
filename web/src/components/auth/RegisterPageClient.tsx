@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 
@@ -12,7 +12,7 @@ import {
 import { composeButtonClasses } from '@/components/design-system/Button';
 import { IconCheckCircle } from '@/components/design-system/icons';
 import { errorMessage, postJson } from '@/lib/api';
-import type { AuthUserResponse, RegisterRequest } from '@/lib/types';
+import type { AuthUserResponse, RegisterRequest, SwitchModeRequest } from '@/lib/types';
 import {
   normalizeAndValidateDisplayName,
   normalizeAndValidateEmail,
@@ -34,6 +34,13 @@ export default function RegisterPage() {
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successName, setSuccessName] = useState<string | null>(null);
+  const [wantsOrganizer, setWantsOrganizer] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    setWantsOrganizer(params.get('next') === 'organizer');
+  }, []);
 
   const onSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -74,6 +81,22 @@ export default function RegisterPage() {
           display_name: nameResult.value,
         },
       );
+      let finalUser = user;
+      if (wantsOrganizer) {
+        try {
+          finalUser = await postJson<SwitchModeRequest, AuthUserResponse>(
+            '/api/v1/auth/mode',
+            { mode: 'organizer' },
+          );
+          auth.setAuthenticatedUser(finalUser);
+          auth.setMode('organizer');
+        } catch {
+          auth.setAuthenticatedUser(user);
+        }
+        setSuccessName(finalUser.display_name);
+        router.push('/organizer');
+        return;
+      }
       setSuccessName(user.display_name);
       auth.setAuthenticatedUser(user);
       router.push('/');
@@ -86,8 +109,12 @@ export default function RegisterPage() {
 
   return (
     <AuthShell
-      heading="Utwórz darmowe konto"
-      subtitle="Zakładasz konto klienta do zapisów na zajęcia. Konto organizatora możesz utworzyć później w swoim profilu."
+      heading={wantsOrganizer ? 'Załóż konto organizatora' : 'Utwórz darmowe konto'}
+      subtitle={
+        wantsOrganizer
+          ? 'Tworzysz darmowe konto z dostępem do studia organizatora. W dowolnym momencie możesz też korzystać z trybu klienta.'
+          : 'Zakładasz konto klienta do zapisów na zajęcia. Konto organizatora możesz utworzyć później w swoim profilu.'
+      }
     >
       {auth.isLoggedIn && successName === null ? (
         <AlreadyLoggedInPanel />
@@ -223,7 +250,10 @@ export default function RegisterPage() {
 
           <p className="mt-6 border-t border-line pt-5 text-center text-sm text-ink-secondary">
             Masz już konto?{' '}
-            <Link href="/logowanie" className="font-semibold text-brand-600 hover:text-brand-700">
+            <Link
+              href={wantsOrganizer ? '/logowanie?next=organizer' : '/logowanie'}
+              className="font-semibold text-brand-600 hover:text-brand-700"
+            >
               Zaloguj się
             </Link>
           </p>

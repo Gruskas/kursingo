@@ -11,10 +11,10 @@ const DISCOVER_LINKS: Array<{ label: string; href: string }> = [
 ];
 
 const ORGANIZER_LINKS: Array<{ label: string; href: string }> = [
-  { label: 'Dodaj swoje zajęcia', href: '/organizer' },
-  { label: 'Zarządzanie grupami', href: '/#dla-organizatorow' },
-  { label: 'Obecność i zapisy', href: '/#dla-organizatorow' },
-  { label: 'Czaty grupowe', href: '/#dla-organizatorow' },
+  { label: 'Jak zostać organizatorem', href: '/dla-organizatorow' },
+  { label: 'Jak to działa krok po kroku', href: '/dla-organizatorow#jak-to-dziala' },
+  { label: 'Narzędzia i grupy', href: '/dla-organizatorow#narzedzia' },
+  { label: 'Panel organizatora', href: '/organizer' },
 ];
 
 const PLATFORM_LINKS: Array<{ label: string; href: string }> = [
