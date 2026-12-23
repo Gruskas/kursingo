@@ -132,7 +132,7 @@ export function ActivityEditor({
 
   const tabs = useMemo(() => {
     const base: Array<{ id: EditorTab; label: string; badge?: string }> = [
-      { id: 'basic', label: 'Podstawowe i wiek' },
+      { id: 'basic', label: 'Podstawowe' },
       { id: 'content', label: 'Opis i zdjęcie' },
       { id: 'pricing', label: 'Cena', badge: pricePreview ?? undefined },
     ];
