@@ -11,7 +11,7 @@ import {
   IconShieldCheck,
 } from '@/components/design-system/icons';
 import { errorMessage, putJson } from '@/lib/api';
-import { commissionLabel, safeWebsiteUrl } from '@/lib/format';
+import { safeWebsiteUrl } from '@/lib/format';
 import type { OrganizerProfileDto, OrganizerProfileUpdate } from '@/lib/types';
 import { normalizeAndValidateDisplayName } from '@/lib/validation';
 import {
@@ -231,11 +231,7 @@ export function OrganizerProfileView({
           </Card>
 
           <Card padding="md" className="border-brand-200/70 bg-brand-50/50">
-            <p className="text-xs font-semibold text-ink">Warunki współpracy</p>
-            <div className="mt-2 flex items-center justify-between text-sm">
-              <span className="text-ink-secondary">Prowizja platformy</span>
-              <Badge tone="brand">{commissionLabel(profile.commission_bps)}</Badge>
-            </div>
+            <p className="text-xs font-semibold text-ink">Ustawienia konta</p>
             <div className="mt-2 flex items-center justify-between text-sm">
               <span className="text-ink-secondary">Domyślna waluta</span>
               <span className="font-semibold text-ink">{profile.default_currency}</span>

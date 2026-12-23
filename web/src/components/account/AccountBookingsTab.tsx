@@ -263,8 +263,13 @@ export function AccountBookingsTab({
       ) : (
         <div className="space-y-3">
           {visible.map((booking) => {
-            const primaryChatId = booking.group_chat_thread_id || booking.chat_thread_id;
+            const canAccessChat =
+              booking.status === 'confirmed' || booking.status === 'attended';
+            const primaryChatId = canAccessChat
+              ? booking.group_chat_thread_id || booking.chat_thread_id
+              : null;
             const hasBothChats =
+              canAccessChat &&
               Boolean(booking.group_chat_thread_id) &&
               Boolean(booking.chat_thread_id) &&
               booking.group_chat_thread_id !== booking.chat_thread_id;

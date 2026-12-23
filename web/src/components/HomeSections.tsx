@@ -18,8 +18,8 @@ import {
   IconLayers,
   IconMusic,
   IconPalette,
+  IconSearch,
   IconShieldCheck,
-  IconSmile,
   IconUsers,
   IconUtensils,
 } from '@/components/design-system/icons';
@@ -50,8 +50,6 @@ function renderCategoryIcon(icon: CategoryIcon) {
       return <IconCode className="h-5 w-5" />;
     case 'cooking':
       return <IconUtensils className="h-5 w-5" />;
-    case 'kids':
-      return <IconSmile className="h-5 w-5" />;
   }
 }
 
@@ -71,20 +69,20 @@ export function CategoriesSection() {
           title="Popularne kategorie zajęć"
           subtitle="Wybierz obszar, który najbardziej pasuje do Twoich celów lub zainteresowań dziecka."
         />
-        <a
-          href="#wyroznione"
+        <Link
+          href="/szukaj"
           className="inline-flex items-center gap-1.5 text-sm font-medium text-brand-600 hover:text-brand-700 transition-colors shrink-0"
         >
-          Zobacz przykładowe zajęcia
+          Przeglądaj wszystkie zajęcia
           <IconArrowRight className="h-4 w-4" />
-        </a>
+        </Link>
       </div>
 
       <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {DEMO_CATEGORIES.map((cat, idx) => (
-          <a
+          <Link
             key={cat.slug}
-            href="#w-okolicy"
+            href={`/szukaj?category=${cat.slug}`}
             data-scroll-reveal=""
             style={revealStyle((idx % 4) * 55)}
             className="scroll-reveal group focus-ring rounded-[var(--radius-card)]"
@@ -105,8 +103,34 @@ export function CategoriesSection() {
                 {cat.subtitle}
               </p>
             </Card>
-          </a>
+          </Link>
         ))}
+
+        <Link
+          href="/szukaj"
+          data-scroll-reveal=""
+          style={revealStyle(3 * 55)}
+          className="scroll-reveal group focus-ring rounded-[var(--radius-card)]"
+        >
+          <Card
+            padding="md"
+            interactive
+            className="h-full border-brand-200/80 bg-brand-50/50 dark:border-brand-500/30 dark:bg-brand-500/10"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <span className="inline-flex h-11 w-11 items-center justify-center rounded-[var(--radius-control)] bg-brand-500 text-white transition-transform duration-150 group-hover:scale-105">
+                <IconSearch className="h-5 w-5" />
+              </span>
+              <IconArrowRight className="h-4 w-4 text-brand-600 transition-transform duration-150 group-hover:translate-x-0.5" />
+            </div>
+            <h3 className="mt-4 font-display text-base font-semibold text-brand-700 dark:text-brand-800">
+              Wszystkie zajęcia
+            </h3>
+            <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
+              Przeglądaj pełny katalog — filtruj po mieście, wieku i cenie
+            </p>
+          </Card>
+        </Link>
       </div>
     </Section>
   );
@@ -291,7 +315,7 @@ const ORGANIZER_POINTS = [
   'Tworzenie zajęć, cyklicznych grup i limitów miejsc w kilku kliknięciach',
   'Przejrzyste listy uczestników oraz wygodne sprawdzanie obecności',
   'Dotarcie do lokalnych rodziców, uczniów i dorosłych szukających zajęć',
-  'Prosty, uczciwy model biznesowy: 2% prowizji od kwalifikowanych transakcji',
+  'Dedykowane czaty grupowe i szybki kontakt z zapisanymi uczestnikami',
 ];
 
 export function BenefitsSection() {
@@ -343,7 +367,7 @@ export function BenefitsSection() {
                   </span>
                   <div>
                     <p className="text-sm font-semibold text-ink">Tenis ziemny · grupa A</p>
-                    <p className="text-xs text-ink-muted">Wtorek, 18:30 · Mokotów</p>
+                    <p className="text-xs text-ink-muted">Wtorek, 18:30</p>
                   </div>
                 </div>
                 <Badge tone="success">Zapisano</Badge>
@@ -355,7 +379,7 @@ export function BenefitsSection() {
                   </span>
                   <div>
                     <p className="text-sm font-semibold text-ink">Robotyka i Python</p>
-                    <p className="text-xs text-ink-muted">Piątek, 16:30 · Śródmieście</p>
+                    <p className="text-xs text-ink-muted">Piątek, 16:30</p>
                   </div>
                 </div>
                 <Badge tone="neutral">10–14 lat</Badge>
@@ -388,9 +412,9 @@ export function BenefitsSection() {
           >
             <div className="flex items-center justify-between gap-4 border-b border-white/10 pb-5">
               <div>
-                <p className="text-xs font-medium text-white/60">Model prowizyjny</p>
-                <p className="mt-1 font-display text-3xl font-bold tracking-tight tabular-nums">
-                  2%
+                <p className="text-xs font-medium text-white/60">Panel organizatora</p>
+                <p className="mt-1 font-display text-2xl font-bold tracking-tight">
+                  Wszystko pod kontrolą
                 </p>
               </div>
               <span className="inline-flex h-11 w-11 items-center justify-center rounded-[var(--radius-control)] bg-brand-500/25 text-brand-300 dark:text-brand-400">
@@ -398,9 +422,8 @@ export function BenefitsSection() {
               </span>
             </div>
             <p className="mt-4 text-sm leading-relaxed text-white/75">
-              Bez ukrytych abonamentów na start. Płatności online (w tym karty i BLIK)
-              zintegrujemy poprzez licencjonowanego operatora marketplace — bez własnego
-              portfela środków.
+              Publikuj oferty, zarządzaj harmonogramem grup i komunikuj się z
+              uczestnikami z jednego, przejrzystego panelu — bez zbędnych formalności.
             </p>
             <div className="mt-6 grid grid-cols-2 gap-3 text-xs">
               <div className="rounded-[var(--radius-control)] border border-white/10 bg-white/5 p-3.5">
@@ -484,13 +507,13 @@ export function CtaSection() {
             wyszukiwarki, aby przetestować interfejs.
           </p>
           <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
-            <a
-              href="#wyszukiwarka"
+            <Link
+              href="/szukaj"
               className={composeButtonClasses('primary', 'lg', false)}
             >
-              Znajdź zajęcia
+              Przeglądaj zajęcia
               <IconArrowRight className="h-4 w-4" />
-            </a>
+            </Link>
             <a href="#dla-organizatorow" className={composeButtonClasses('secondary', 'lg', false)}>
               Poznaj ofertę dla organizatorów
             </a>

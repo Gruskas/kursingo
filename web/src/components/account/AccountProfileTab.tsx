@@ -245,7 +245,7 @@ export function AccountProfileTab({
               <p className="mt-1 max-w-xl text-sm leading-relaxed text-ink-secondary">
                 {auth.hasOrganizerAccess
                   ? 'Twoje konto ma pełny dostęp do studia organizatora — publikuj zajęcia, zarządzaj grupami i odpowiadaj uczestnikom.'
-                  : 'Aktywuj darmowe konto organizatora w jednym kliknięciu i zacznij przyjmować zapisy z prowizją zaledwie 2%.'}
+                  : 'Aktywuj darmowe konto organizatora w jednym kliknięciu i zacznij publikować zajęcia oraz przyjmować zapisy.'}
               </p>
             </div>
           </div>

@@ -7,8 +7,7 @@ export type CategoryIcon =
   | 'dance'
   | 'art'
   | 'coding'
-  | 'cooking'
-  | 'kids';
+  | 'cooking';
 
 export interface CategoryItem {
   slug: string;
@@ -27,7 +26,6 @@ export interface ActivityCardData {
   categorySlug: string;
   categoryLabel: string;
   city: string;
-  districtOrMode: string;
   ageRange: string;
   schedule: string;
   priceGrosze: number;
@@ -107,13 +105,6 @@ export const DEMO_CATEGORIES: CategoryItem[] = [
     listingCount: '95+',
     icon: 'cooking',
   },
-  {
-    slug: 'kids',
-    label: 'Dla dzieci i młodzieży',
-    subtitle: 'Kreatywne grupy, ruch, rozwój',
-    listingCount: '380+',
-    icon: 'kids',
-  },
 ];
 
 export const FEATURED_ACTIVITIES: ActivityCardData[] = [
@@ -124,7 +115,6 @@ export const FEATURED_ACTIVITIES: ActivityCardData[] = [
     categorySlug: 'sport',
     categoryLabel: 'Sport i ruch',
     city: 'Warszawa',
-    districtOrMode: 'Mokotów',
     ageRange: 'Dorośli 18+',
     schedule: 'Wt, Czw · 18:30',
     priceGrosze: 9500,
@@ -142,7 +132,6 @@ export const FEATURED_ACTIVITIES: ActivityCardData[] = [
     categorySlug: 'art',
     categoryLabel: 'Sztuka i rękodzieło',
     city: 'Kraków',
-    districtOrMode: 'Kazimierz',
     ageRange: '16+',
     schedule: 'Sob · 11:00',
     priceGrosze: 18000,
@@ -160,7 +149,6 @@ export const FEATURED_ACTIVITIES: ActivityCardData[] = [
     categorySlug: 'music',
     categoryLabel: 'Muzyka',
     city: 'Wrocław',
-    districtOrMode: 'Krzyki',
     ageRange: '6–15 lat',
     schedule: 'Elastyczny grafik',
     priceGrosze: 12000,
@@ -181,7 +169,6 @@ export const RECOMMENDED_ACTIVITIES: ActivityCardData[] = [
     categorySlug: 'languages',
     categoryLabel: 'Języki obce',
     city: 'Online',
-    districtOrMode: 'Na żywo · max 6 osób',
     ageRange: 'Dorośli',
     schedule: 'Pon, Śr · 19:00',
     priceGrosze: 7500,
@@ -199,7 +186,6 @@ export const RECOMMENDED_ACTIVITIES: ActivityCardData[] = [
     categorySlug: 'dance',
     categoryLabel: 'Taniec',
     city: 'Gdańsk',
-    districtOrMode: 'Wrzeszcz',
     ageRange: '16+',
     schedule: 'Śr · 18:00',
     priceGrosze: 6500,
@@ -217,7 +203,6 @@ export const RECOMMENDED_ACTIVITIES: ActivityCardData[] = [
     categorySlug: 'coding',
     categoryLabel: 'Technologia i nauka',
     city: 'Warszawa',
-    districtOrMode: 'Śródmieście',
     ageRange: '10–14 lat',
     schedule: 'Pt · 16:30',
     priceGrosze: 11000,

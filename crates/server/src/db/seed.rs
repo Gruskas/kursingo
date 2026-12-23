@@ -38,7 +38,6 @@ pub(crate) struct SeedActivity {
     pub(crate) min_age: Option<i16>,
     pub(crate) max_age: Option<i16>,
     pub(crate) city: Option<&'static str>,
-    pub(crate) district: Option<&'static str>,
     pub(crate) address_line: Option<&'static str>,
     pub(crate) cover_image_url: Option<&'static str>,
     pub(crate) is_featured: bool,
@@ -131,7 +130,6 @@ pub(crate) const DEMO_ACTIVITIES: [SeedActivity; 8] = [
         min_age: Some(18),
         max_age: None,
         city: Some("Warszawa"),
-        district: Some("Mokotów"),
         address_line: Some("ul. Piaseczyńska 71"),
         cover_image_url: Some("/images/activity-tennis.jpg"),
         is_featured: true,
@@ -155,7 +153,6 @@ pub(crate) const DEMO_ACTIVITIES: [SeedActivity; 8] = [
         min_age: Some(16),
         max_age: None,
         city: Some("Kraków"),
-        district: Some("Kazimierz"),
         address_line: Some("ul. Józefa 24"),
         cover_image_url: Some("/images/activity-ceramics.jpg"),
         is_featured: true,
@@ -179,7 +176,6 @@ pub(crate) const DEMO_ACTIVITIES: [SeedActivity; 8] = [
         min_age: Some(6),
         max_age: Some(15),
         city: Some("Wrocław"),
-        district: Some("Krzyki"),
         address_line: Some("ul. Powstańców Śląskich 118"),
         cover_image_url: Some("/images/activity-piano.jpg"),
         is_featured: true,
@@ -203,7 +199,6 @@ pub(crate) const DEMO_ACTIVITIES: [SeedActivity; 8] = [
         min_age: Some(18),
         max_age: None,
         city: None,
-        district: None,
         address_line: None,
         cover_image_url: Some("/images/activity-english.jpg"),
         is_featured: false,
@@ -227,7 +222,6 @@ pub(crate) const DEMO_ACTIVITIES: [SeedActivity; 8] = [
         min_age: Some(16),
         max_age: None,
         city: Some("Gdańsk"),
-        district: Some("Wrzeszcz"),
         address_line: Some("ul. Wajdeloty 12"),
         cover_image_url: Some("/images/activity-dance.jpg"),
         is_featured: false,
@@ -251,7 +245,6 @@ pub(crate) const DEMO_ACTIVITIES: [SeedActivity; 8] = [
         min_age: Some(10),
         max_age: Some(14),
         city: Some("Warszawa"),
-        district: Some("Śródmieście"),
         address_line: Some("ul. Mokotowska 49"),
         cover_image_url: Some("/images/activity-coding.jpg"),
         is_featured: false,
@@ -275,7 +268,6 @@ pub(crate) const DEMO_ACTIVITIES: [SeedActivity; 8] = [
         min_age: Some(16),
         max_age: None,
         city: Some("Poznań"),
-        district: Some("Jeżyce"),
         address_line: Some("ul. Jackowskiego 32"),
         cover_image_url: None,
         is_featured: false,
@@ -288,7 +280,7 @@ pub(crate) const DEMO_ACTIVITIES: [SeedActivity; 8] = [
     },
     SeedActivity {
         organizer_slug: "akademia-malych-odkrywcow",
-        category_slug: "kids",
+        category_slug: "art",
         slug: "kreatywna-pracownia-sensoplastyki",
         title: "Kreatywna pracownia plastyczno-ruchowa",
         summary: "Bezpieczne zajęcia rozwijające motorykę małą, wyobraźnię i współpracę w grupie rówieśniczej.",
@@ -299,7 +291,6 @@ pub(crate) const DEMO_ACTIVITIES: [SeedActivity; 8] = [
         min_age: Some(4),
         max_age: Some(7),
         city: Some("Kraków"),
-        district: Some("Podgórze"),
         address_line: Some("ul. Kalwaryjska 18"),
         cover_image_url: None,
         is_featured: false,
@@ -394,13 +385,13 @@ pub async fn seed_dev_catalog(pool: &PgPool, env: AppEnv) -> anyhow::Result<()> 
             "INSERT INTO activities (
                 organizer_id, category_id, slug, title, summary, description,
                 status, delivery_mode, locale, currency, price_minor, price_unit,
-                min_age_years, max_age_years, country_code, city, district, address_line,
+                min_age_years, max_age_years, country_code, city, address_line,
                 timezone, cover_image_url, is_featured, published_at
-             ) VALUES (
+            ) VALUES (
                 $1, $2, $3, $4, $5, $6,
                 'published', $7, 'pl', 'PLN', $8, $9,
-                $10, $11, 'PL', $12, $13, $14,
-                'Europe/Warsaw', $15, $16, NOW()
+                $10, $11, 'PL', $12, $13,
+                'Europe/Warsaw', $14, $15, NOW()
              )
              ON CONFLICT (slug) DO UPDATE SET
                 title = EXCLUDED.title,
@@ -412,7 +403,6 @@ pub async fn seed_dev_catalog(pool: &PgPool, env: AppEnv) -> anyhow::Result<()> 
                 min_age_years = EXCLUDED.min_age_years,
                 max_age_years = EXCLUDED.max_age_years,
                 city = EXCLUDED.city,
-                district = EXCLUDED.district,
                 address_line = EXCLUDED.address_line,
                 cover_image_url = EXCLUDED.cover_image_url,
                 is_featured = EXCLUDED.is_featured
@@ -430,7 +420,6 @@ pub async fn seed_dev_catalog(pool: &PgPool, env: AppEnv) -> anyhow::Result<()> 
         .bind(item.min_age)
         .bind(item.max_age)
         .bind(item.city)
-        .bind(item.district)
         .bind(item.address_line)
         .bind(item.cover_image_url)
         .bind(item.is_featured)

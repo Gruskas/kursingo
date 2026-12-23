@@ -336,7 +336,7 @@ export default function AccountPage() {
                       Prowadzisz zajęcia?
                     </p>
                     <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
-                      Dodawaj oferty, grupy i przyjmuj zapisy online. Tylko 2% prowizji.
+                      Dodawaj oferty, grupy i przyjmuj zapisy online w jednym miejscu.
                     </p>
                     <button
                       type="button"

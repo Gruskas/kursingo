@@ -91,8 +91,6 @@ pub struct ActivityUpsertRequest {
     #[serde(default)]
     pub city: Option<String>,
     #[serde(default)]
-    pub district: Option<String>,
-    #[serde(default)]
     pub address_line: Option<String>,
     #[serde(default)]
     pub cover_image_url: Option<String>,
@@ -117,7 +115,6 @@ pub struct NormalizedActivityUpsert {
     pub min_age_years: Option<i16>,
     pub max_age_years: Option<i16>,
     pub city: Option<String>,
-    pub district: Option<String>,
     pub address_line: Option<String>,
     pub cover_image_url: Option<String>,
     pub status: ActivityStatusDto,
@@ -191,7 +188,6 @@ impl ActivityUpsertRequest {
             min_age_years: self.min_age_years,
             max_age_years: self.max_age_years,
             city: trim_non_empty(self.city),
-            district: trim_non_empty(self.district),
             address_line: trim_non_empty(self.address_line),
             cover_image_url: trim_non_empty(self.cover_image_url),
             status: self.status,
@@ -218,7 +214,6 @@ pub struct OrganizerActivitySummary {
     pub min_age_years: Option<i16>,
     pub max_age_years: Option<i16>,
     pub city: Option<String>,
-    pub district: Option<String>,
     pub address_line: Option<String>,
     pub cover_image_url: Option<String>,
     pub is_featured: bool,
@@ -403,7 +398,6 @@ mod tests {
             min_age_years: Some(6),
             max_age_years: Some(12),
             city: Some(" Kraków ".to_string()),
-            district: None,
             address_line: None,
             cover_image_url: None,
             status: ActivityStatusDto::Draft,

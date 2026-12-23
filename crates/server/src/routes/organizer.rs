@@ -54,7 +54,6 @@ macro_rules! activity_summary_select {
     a.min_age_years,
     a.max_age_years,
     a.city,
-    a.district,
     a.address_line,
     a.cover_image_url,
     a.is_featured,
@@ -359,7 +358,6 @@ struct OrganizerActivityRow {
     min_age_years: Option<i16>,
     max_age_years: Option<i16>,
     city: Option<String>,
-    district: Option<String>,
     address_line: Option<String>,
     cover_image_url: Option<String>,
     is_featured: bool,
@@ -394,7 +392,6 @@ fn map_activity_row(row: OrganizerActivityRow) -> Result<OrganizerActivitySummar
         min_age_years: row.min_age_years,
         max_age_years: row.max_age_years,
         city: row.city,
-        district: row.district,
         address_line: row.address_line,
         cover_image_url: row.cover_image_url,
         is_featured: row.is_featured,
@@ -652,13 +649,13 @@ pub async fn create_activity(
         "INSERT INTO activities
             (organizer_id, category_id, slug, title, summary, description, status,
              delivery_mode, locale, currency, price_minor, price_unit, min_age_years,
-             max_age_years, country_code, city, district, address_line, timezone,
+             max_age_years, country_code, city, address_line, timezone,
              cover_image_url, published_at)
          VALUES
-            ($1, $2, $3, $4, $5, $6, $7,
-             $8, 'pl', 'PLN', $9, $10, $11,
-             $12, 'PL', $13, $14, $15, 'Europe/Warsaw',
-             $16, $17)
+             ($1, $2, $3, $4, $5, $6, $7,
+              $8, 'pl', 'PLN', $9, $10, $11,
+              $12, 'PL', $13, $14, 'Europe/Warsaw',
+              $15, $16)
          RETURNING id",
     )
     .bind(profile.id)
@@ -674,7 +671,6 @@ pub async fn create_activity(
     .bind(activity.min_age_years)
     .bind(activity.max_age_years)
     .bind(&activity.city)
-    .bind(&activity.district)
     .bind(&activity.address_line)
     .bind(&activity.cover_image_url)
     .bind(published_at)
@@ -760,9 +756,8 @@ pub async fn update_activity(
              min_age_years = $12,
              max_age_years = $13,
              city = $14,
-             district = $15,
-             address_line = $16,
-             cover_image_url = $17,
+             address_line = $15,
+             cover_image_url = $16,
              published_at = CASE
                  WHEN $8 = 'published' AND published_at IS NULL THEN NOW()
                  ELSE published_at
@@ -784,7 +779,6 @@ pub async fn update_activity(
     .bind(activity.min_age_years)
     .bind(activity.max_age_years)
     .bind(&activity.city)
-    .bind(&activity.district)
     .bind(&activity.address_line)
     .bind(&activity.cover_image_url)
     .fetch_optional(pool)
@@ -1098,15 +1092,29 @@ pub async fn delete_session(
             .await
             .map_err(|err| AppError::Internal(err.into()))?;
 
-        sqlx::query(
+        let cancelled_rows: Vec<(Uuid, Uuid)> = sqlx::query_as(
             "UPDATE bookings
              SET status = 'cancelled', cancelled_at = NOW()
-             WHERE session_id = $1 AND status = 'confirmed'",
+             WHERE session_id = $1 AND status = 'confirmed'
+             RETURNING user_id, group_id",
         )
         .bind(session_id)
-        .execute(&mut *tx)
+        .fetch_all(&mut *tx)
         .await
         .map_err(|err| AppError::Internal(err.into()))?;
+
+        let mut seen_users = std::collections::HashSet::new();
+        for (affected_user_id, group_id) in cancelled_rows {
+            if seen_users.insert((affected_user_id, group_id)) {
+                chat_routes::revoke_chat_access_if_no_active_booking(
+                    &mut tx,
+                    activity_id,
+                    group_id,
+                    affected_user_id,
+                )
+                .await?;
+            }
+        }
     } else {
         sqlx::query("DELETE FROM activity_sessions WHERE id = $1")
             .bind(session_id)

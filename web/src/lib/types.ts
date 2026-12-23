@@ -47,7 +47,7 @@ export interface SessionStatusResponse {
 }
 
 export type DeliveryModeDto = 'in_person' | 'online' | 'hybrid';
-export type PriceUnitDto = 'session' | 'course' | 'month' | 'workshop';
+export type PriceUnitDto = 'session' | 'week' | 'month' | 'year' | 'course' | 'workshop';
 export type ActivitySort = 'featured' | 'newest' | 'price_asc' | 'price_desc';
 
 export interface CategorySummary {
@@ -85,7 +85,6 @@ export interface ActivitySummary {
   min_age_years: number | null;
   max_age_years: number | null;
   city: string | null;
-  district: string | null;
   cover_image_url: string | null;
   is_featured: boolean;
   next_schedule_label: string | null;
@@ -131,7 +130,6 @@ export interface ActivityDetail {
   max_age_years: number | null;
   country_code: string;
   city: string | null;
-  district: string | null;
   address_line: string | null;
   timezone: string;
   cover_image_url: string | null;
@@ -180,7 +178,9 @@ export interface BookingSummary {
   activity_slug: string;
   activity_title: string;
   organizer_name: string;
+  group_id?: string;
   group_name: string;
+  session_id?: string;
   participant_id: string;
   participant_name: string;
   chat_thread_id: string | null;
@@ -308,7 +308,6 @@ export interface ActivityUpsertRequest {
   min_age_years?: number | null;
   max_age_years?: number | null;
   city?: string | null;
-  district?: string | null;
   address_line?: string | null;
   cover_image_url?: string | null;
   status: ActivityStatusDto;
@@ -331,7 +330,6 @@ export interface OrganizerActivitySummary {
   min_age_years: number | null;
   max_age_years: number | null;
   city: string | null;
-  district: string | null;
   address_line: string | null;
   cover_image_url: string | null;
   is_featured: boolean;

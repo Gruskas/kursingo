@@ -265,10 +265,14 @@ export function priceUnitSuffixPl(unit: PriceUnitDto): string {
   switch (unit) {
     case 'session':
       return '/ zajęcia';
+    case 'week':
+      return '/ tydzień';
+    case 'month':
+      return '/ miesiąc';
+    case 'year':
+      return '/ rok';
     case 'course':
       return '/ kurs';
-    case 'month':
-      return '/ mies.';
     case 'workshop':
       return '/ warsztat';
   }
@@ -290,9 +294,9 @@ export function bookingStatusLabelPl(status: BookingStatus): string {
 export function activityStatusLabelPl(status: ActivityStatusDto): string {
   switch (status) {
     case 'draft':
-      return 'Szkic';
+      return 'Prywatne';
     case 'published':
-      return 'Opublikowane';
+      return 'Publiczne';
     case 'archived':
       return 'Zarchiwizowane';
   }

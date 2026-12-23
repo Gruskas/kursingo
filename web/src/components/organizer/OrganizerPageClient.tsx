@@ -44,7 +44,7 @@ import {
   type ActivityForm,
 } from '@/components/organizer/shared';
 import { ApiError, errorMessage, getJson, putJson } from '@/lib/api';
-import { activityStatusLabelPl, commissionLabel } from '@/lib/format';
+import { activityStatusLabelPl } from '@/lib/format';
 import type {
   ActivityStatusDto,
   CategorySummary,
@@ -125,7 +125,7 @@ function ActivateOrganizerPanel() {
 
         <div className="mt-6 grid w-full gap-3 text-left sm:grid-cols-3">
           {[
-            ['Tylko 2% prowizji', 'Brak stałego abonamentu — płacisz tylko od zrealizowanych zapisów.'],
+            ['Pełna kontrola', 'Twórz oferty, ustalaj limity miejsc i zarządzaj harmonogramem z jednego panelu.'],
             ['Grupy i czaty', 'Każda grupa zajęć automatycznie otrzymuje dedykowany czat z uczestnikami.'],
             ['Jedno konto', 'Przełączasz się między trybem klienta i organizatora w dowolnym momencie.'],
           ].map(([title, desc]) => (
@@ -453,9 +453,6 @@ export default function OrganizerPage() {
                           <IconShieldCheck className="h-3.5 w-3.5 shrink-0 text-success-600" />
                         ) : null}
                       </div>
-                      <p className="truncate text-xs text-ink-muted">
-                        Prowizja {commissionLabel(profile.commission_bps)}
-                      </p>
                     </div>
                   </div>
 
@@ -621,9 +618,9 @@ export default function OrganizerPage() {
                     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                       {[
                         {
-                          label: 'Opublikowane',
+                          label: 'Publiczne',
                           value: stats.published,
-                          sub: `${stats.drafts} w szkicach`,
+                          sub: `Prywatne: ${stats.drafts}`,
                           icon: <IconLayers className="h-4 w-4 text-brand-500" />,
                         },
                         {

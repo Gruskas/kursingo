@@ -16,7 +16,7 @@ import {
   IconSparkles,
 } from '@/components/design-system/icons';
 import { Container } from '@/components/design-system/Layout';
-import { errorMessage, getJson, postJson } from '@/lib/api';
+import { ApiError, errorMessage, getJson, postJson } from '@/lib/api';
 import {
   chatThreadKindLabelPl,
   formatDatetimeLocalPl,
@@ -89,7 +89,7 @@ function threadDisplaySubtitle(thread: ChatThreadSummary): string {
 
 function threadKindBadgeClass(kind: ChatThreadKind): string {
   if (kind === 'group') {
-    return 'inline-flex shrink-0 items-center rounded-full bg-brand-100 px-2 py-0.5 text-[10px] font-semibold text-brand-700 dark:bg-brand-500/20 dark:text-brand-300';
+    return 'inline-flex shrink-0 items-center rounded-full border border-brand-200 bg-brand-100 px-2 py-0.5 text-[10px] font-semibold text-brand-700 dark:border-brand-400/35 dark:bg-brand-500/25 dark:text-brand-800';
   }
   if (kind === 'direct') {
     return 'inline-flex shrink-0 items-center rounded-full bg-success-50 px-2 py-0.5 text-[10px] font-semibold text-success-600';
@@ -247,8 +247,13 @@ function Conversation({
           );
         })
         .then(() => onRefreshThreads())
-        .catch(() => {
-          // transient polling failures are ignored
+        .catch((error: unknown) => {
+          if (error instanceof ApiError && (error.status === 403 || error.status === 404)) {
+            setMessages(null);
+            setDetail(null);
+            setLoadError('Nie masz już dostępu do tej rozmowy.');
+            onRefreshThreads();
+          }
         });
     }, 4_000);
 

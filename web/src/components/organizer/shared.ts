@@ -37,16 +37,27 @@ export const DELIVERY_OPTIONS: Array<[DeliveryModeDto, string]> = [
 ];
 
 export const PRICE_UNIT_OPTIONS: Array<[PriceUnitDto, string]> = [
-  ['session', 'Zajęcia'],
-  ['course', 'Kurs'],
-  ['month', 'Miesiąc'],
-  ['workshop', 'Warsztat'],
+  ['session', 'za zajęcia'],
+  ['week', 'za tydzień'],
+  ['month', 'za miesiąc'],
+  ['year', 'za rok'],
+  ['course', 'za kurs'],
+  ['workshop', 'za warsztat'],
 ];
 
-export const ACTIVITY_STATUS_OPTIONS: Array<[ActivityStatusDto, string]> = [
-  ['draft', 'Szkic'],
-  ['published', 'Opublikowane'],
-  ['archived', 'Zarchiwizowane'],
+export const AGE_CATEGORY_PRESETS: Array<[string, string]> = [
+  ['', 'Bez ograniczeń'],
+  ['4-7 lat', '4–7 lat'],
+  ['8-12 lat', '8–12 lat'],
+  ['8-17 lat', '8–17 lat'],
+  ['13-17 lat', '13–17 lat'],
+  ['18+', 'Dorośli 18+'],
+];
+
+/** Publication choice exposed to organizers: public listing or private (unpublished). */
+export const PUBLICATION_OPTIONS: Array<[ActivityStatusDto, string]> = [
+  ['published', 'Publiczne'],
+  ['draft', 'Prywatne'],
 ];
 
 export interface InitialGroupDraft {
@@ -66,14 +77,94 @@ export interface ActivityForm {
   deliveryMode: string;
   priceZloty: string;
   priceUnit: string;
-  minAge: string;
-  maxAge: string;
+  ageCategory: string;
   city: string;
-  district: string;
   addressLine: string;
   coverImageUrl: string;
   status: string;
   initialGroups: InitialGroupDraft[];
+}
+
+export function formatAgeCategoryInput(
+  minAge: number | null,
+  maxAge: number | null,
+): string {
+  if (minAge !== null && maxAge !== null) {
+    return minAge === maxAge ? `${minAge} lat` : `${minAge}-${maxAge} lat`;
+  }
+  if (minAge !== null) return `${minAge}+`;
+  if (maxAge !== null) return `do ${maxAge} lat`;
+  return '';
+}
+
+export function parseAgeCategoryInput(raw: string): {
+  minAge: number | null;
+  maxAge: number | null;
+} {
+  const cleaned = raw
+    .trim()
+    .toLowerCase()
+    .replace(/\u2013|\u2014/g, '-')
+    .replace(/\s+/g, ' ');
+
+  if (
+    cleaned === '' ||
+    cleaned === 'bez ograniczeń' ||
+    cleaned === 'bez ograniczen' ||
+    cleaned === 'wszystkie' ||
+    cleaned === 'każdy' ||
+    cleaned === 'kazdy'
+  ) {
+    return { minAge: null, maxAge: null };
+  }
+
+  const stripUnits = cleaned
+    .replace(/\b(lat|lata|rok|roku|r\.?\s*ż\.?|r\.?\s*z\.?)\b/g, '')
+    .trim();
+
+  const validateBound = (value: number): number => {
+    if (!Number.isInteger(value) || value < 0 || value > 120) {
+      throw new Error('Wiek uczestników musi mieścić się w przedziale 0–120 lat.');
+    }
+    return value;
+  };
+
+  // Range: "8-17", "8 - 17", "od 8 do 17"
+  const rangeMatch =
+    stripUnits.match(/^(?:od\s+)?(\d{1,3})\s*(?:-|do)\s*(\d{1,3})$/) ?? null;
+  if (rangeMatch) {
+    const minAge = validateBound(Number(rangeMatch[1]));
+    const maxAge = validateBound(Number(rangeMatch[2]));
+    if (minAge > maxAge) {
+      throw new Error('Wiek minimalny nie może być większy niż maksymalny.');
+    }
+    return { minAge, maxAge };
+  }
+
+  // Minimum only: "18+", "od 12", "dorośli 18+"
+  const minMatch =
+    stripUnits.match(/^(?:dorośli\s+|dorosli\s+)?(\d{1,3})\s*\+$/) ??
+    stripUnits.match(/^od\s+(\d{1,3})$/);
+  if (minMatch) {
+    return { minAge: validateBound(Number(minMatch[1])), maxAge: null };
+  }
+
+  // Maximum only: "do 12"
+  const maxMatch = stripUnits.match(/^do\s+(\d{1,3})$/);
+  if (maxMatch) {
+    return { minAge: null, maxAge: validateBound(Number(maxMatch[1])) };
+  }
+
+  // Single age: "10"
+  const singleMatch = stripUnits.match(/^(\d{1,3})$/);
+  if (singleMatch) {
+    const age = validateBound(Number(singleMatch[1]));
+    return { minAge: age, maxAge: age };
+  }
+
+  throw new Error(
+    'Podaj kategorię wiekową np. 8-17 lat, 18+ lub do 12 lat (albo zostaw puste dla każdego wieku).',
+  );
 }
 
 export function newActivityForm(categories: CategorySummary[]): ActivityForm {
@@ -87,10 +178,8 @@ export function newActivityForm(categories: CategorySummary[]): ActivityForm {
     deliveryMode: 'in_person',
     priceZloty: '',
     priceUnit: 'session',
-    minAge: '',
-    maxAge: '',
+    ageCategory: '',
     city: '',
-    district: '',
     addressLine: '',
     coverImageUrl: '',
     status: 'draft',
@@ -111,10 +200,11 @@ export function activityFormFromSummary(
     deliveryMode: activity.delivery_mode,
     priceZloty: priceInputValue(activity.price_minor),
     priceUnit: activity.price_unit,
-    minAge: activity.min_age_years === null ? '' : String(activity.min_age_years),
-    maxAge: activity.max_age_years === null ? '' : String(activity.max_age_years),
+    ageCategory: formatAgeCategoryInput(
+      activity.min_age_years,
+      activity.max_age_years,
+    ),
     city: activity.city ?? '',
-    district: activity.district ?? '',
     addressLine: activity.address_line ?? '',
     coverImageUrl: activity.cover_image_url ?? '',
     status: activity.status,
@@ -218,8 +308,7 @@ export function validateActivityRequest(request: ActivityUpsertRequest): string 
 
 export function activityFormIntoRequest(form: ActivityForm): ActivityUpsertRequest {
   const priceMinor = parsePriceMinorInput(form.priceZloty);
-  const minAge = parseOptionalAge(form.minAge);
-  const maxAge = parseOptionalAge(form.maxAge);
+  const { minAge, maxAge } = parseAgeCategoryInput(form.ageCategory);
 
   const initialGroups: GroupUpsertRequest[] = [];
   if (form.id === null) {
@@ -256,7 +345,6 @@ export function activityFormIntoRequest(form: ActivityForm): ActivityUpsertReque
     min_age_years: minAge,
     max_age_years: maxAge,
     city: trimmedOption(form.city),
-    district: trimmedOption(form.district),
     address_line: trimmedOption(form.addressLine),
     cover_image_url: trimmedOption(form.coverImageUrl),
     status: form.status as ActivityStatusDto,
@@ -284,7 +372,6 @@ export function activityRequestFromSummary(
     min_age_years: activity.min_age_years,
     max_age_years: activity.max_age_years,
     city: activity.city,
-    district: activity.district,
     address_line: activity.address_line,
     cover_image_url: activity.cover_image_url,
     status,

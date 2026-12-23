@@ -3,25 +3,25 @@ import Link from 'next/link';
 import { BrandMark, IconGlobe } from '@/components/design-system/icons';
 import { Container } from '@/components/design-system/Layout';
 
-const DISCOVER_LINKS = [
-  'Sport i ruch',
-  'Języki obce',
-  'Muzyka i taniec',
-  'Zajęcia dla dzieci',
+const DISCOVER_LINKS: Array<{ label: string; href: string }> = [
+  { label: 'Wszystkie zajęcia', href: '/szukaj' },
+  { label: 'Sport i ruch', href: '/szukaj?category=sport' },
+  { label: 'Języki obce', href: '/szukaj?category=languages' },
+  { label: 'Muzyka i taniec', href: '/szukaj?category=music' },
 ];
 
-const ORGANIZER_LINKS = [
-  'Dodaj swoje zajęcia',
-  'Zarządzanie grupami',
-  'Obecność i zapisy',
-  'Model 2% prowizji',
+const ORGANIZER_LINKS: Array<{ label: string; href: string }> = [
+  { label: 'Dodaj swoje zajęcia', href: '/organizer' },
+  { label: 'Zarządzanie grupami', href: '/#dla-organizatorow' },
+  { label: 'Obecność i zapisy', href: '/#dla-organizatorow' },
+  { label: 'Czaty grupowe', href: '/#dla-organizatorow' },
 ];
 
-const PLATFORM_LINKS = [
-  'Jak to działa',
-  'Dla rodziców',
-  'Bezpieczeństwo i prywatność',
-  'Kontakt',
+const PLATFORM_LINKS: Array<{ label: string; href: string }> = [
+  { label: 'Jak to działa', href: '/#jak-to-dziala' },
+  { label: 'Kategorie zajęć', href: '/#kategorie' },
+  { label: 'Dla rodziców', href: '/#korzysci' },
+  { label: 'Bezpieczeństwo i prywatność', href: '/#korzysci' },
 ];
 
 export function Footer() {
@@ -51,10 +51,10 @@ export function Footer() {
               Odkrywaj
             </h3>
             <ul className="mt-4 space-y-2.5 text-sm text-ink-secondary">
-              {DISCOVER_LINKS.map((label) => (
-                <li key={label}>
-                  <Link href="#kategorie" className="transition-colors hover:text-brand-600">
-                    {label}
+              {DISCOVER_LINKS.map((item) => (
+                <li key={item.label}>
+                  <Link href={item.href} className="transition-colors hover:text-brand-600">
+                    {item.label}
                   </Link>
                 </li>
               ))}
@@ -66,13 +66,13 @@ export function Footer() {
               Dla organizatorów
             </h3>
             <ul className="mt-4 space-y-2.5 text-sm text-ink-secondary">
-              {ORGANIZER_LINKS.map((label) => (
-                <li key={label}>
+              {ORGANIZER_LINKS.map((item) => (
+                <li key={item.label}>
                   <Link
-                    href="#dla-organizatorow"
+                    href={item.href}
                     className="transition-colors hover:text-brand-600"
                   >
-                    {label}
+                    {item.label}
                   </Link>
                 </li>
               ))}
@@ -84,10 +84,10 @@ export function Footer() {
               Platforma
             </h3>
             <ul className="mt-4 space-y-2.5 text-sm text-ink-secondary">
-              {PLATFORM_LINKS.map((label) => (
-                <li key={label}>
-                  <Link href="#jak-to-dziala" className="transition-colors hover:text-brand-600">
-                    {label}
+              {PLATFORM_LINKS.map((item) => (
+                <li key={item.label}>
+                  <Link href={item.href} className="transition-colors hover:text-brand-600">
+                    {item.label}
                   </Link>
                 </li>
               ))}

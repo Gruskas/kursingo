@@ -537,6 +537,72 @@ pub(crate) async fn enroll_member_in_thread(
     Ok(())
 }
 
+/// Revokes a non-organizer member's access to group and/or general chat threads
+/// once they no longer have any active (`confirmed` or `attended`) booking for
+/// that group or activity.
+pub(crate) async fn revoke_chat_access_if_no_active_booking(
+    tx: &mut sqlx::Transaction<'_, Postgres>,
+    activity_id: Uuid,
+    group_id: Uuid,
+    user_id: Uuid,
+) -> Result<(), AppError> {
+    let remaining_in_group = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM bookings
+         WHERE group_id = $1 AND user_id = $2 AND status IN ('confirmed', 'attended')",
+    )
+    .bind(group_id)
+    .bind(user_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    if remaining_in_group == 0 {
+        sqlx::query(
+            "DELETE FROM chat_thread_members m
+             USING chat_threads t
+             WHERE m.thread_id = t.id
+               AND t.thread_type = 'group'
+               AND t.group_id = $1
+               AND m.user_id = $2
+               AND m.role = 'member'",
+        )
+        .bind(group_id)
+        .bind(user_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+    }
+
+    let remaining_in_activity = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM bookings
+         WHERE activity_id = $1 AND user_id = $2 AND status IN ('confirmed', 'attended')",
+    )
+    .bind(activity_id)
+    .bind(user_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    if remaining_in_activity == 0 {
+        sqlx::query(
+            "DELETE FROM chat_thread_members m
+             USING chat_threads t
+             WHERE m.thread_id = t.id
+               AND t.thread_type = 'activity_general'
+               AND t.activity_id = $1
+               AND m.user_id = $2
+               AND m.role = 'member'",
+        )
+        .bind(activity_id)
+        .bind(user_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+    }
+
+    Ok(())
+}
+
 /// `GET /api/v1/chat/threads` — caller's chat inbox, newest activity first.
 pub async fn list_threads(
     AuthenticatedUser(user): AuthenticatedUser,

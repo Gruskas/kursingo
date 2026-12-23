@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 
@@ -9,6 +9,7 @@ import { Navbar } from '@/components/Navbar';
 import { Badge } from '@/components/design-system/Badge';
 import { LinkButton, composeButtonClasses } from '@/components/design-system/Button';
 import { Card } from '@/components/design-system/Card';
+import { ConfirmDialog } from '@/components/design-system/Modal';
 import {
   IconArrowRight,
   IconCalendar,
@@ -38,6 +39,7 @@ import type {
   ActivityDetail,
   ActivityGroupDto,
   ActivitySessionDto,
+  BookingListResponse,
   BookingSummary,
   ChatThreadSummary,
   CreateBookingRequest,
@@ -48,15 +50,9 @@ import type {
 } from '@/lib/types';
 import { useAuth } from '@/providers/AuthProvider';
 
-function locationText(
-  city: string | null,
-  district: string | null,
-  mode: DeliveryModeDto,
-): string {
+function locationText(city: string | null, mode: DeliveryModeDto): string {
   if (mode === 'online') return 'Online';
-  if (city && district) return `${city} · ${district}`;
   if (city) return city;
-  if (district) return district;
   return 'Do ustalenia z organizatorem';
 }
 
@@ -69,23 +65,59 @@ function groupDates(group: ActivityGroupDto): string {
   return 'Termin ustalany z organizatorem';
 }
 
-function GroupCardView({ group }: { group: ActivityGroupDto }) {
+function bookingMatchesSession(
+  booking: BookingSummary,
+  session: ActivitySessionDto,
+): boolean {
+  if (booking.session_id) return booking.session_id === session.id;
+  return booking.session_starts_at === session.starts_at;
+}
+
+function bookingMatchesGroup(
+  booking: BookingSummary,
+  group: ActivityGroupDto,
+): boolean {
+  if (booking.group_id) return booking.group_id === group.id;
+  return booking.group_name === group.name;
+}
+
+function GroupCardView({
+  group,
+  activeBookings,
+}: {
+  group: ActivityGroupDto;
+  activeBookings: BookingSummary[];
+}) {
   const schedule = group.schedule_label ?? 'Elastyczny grafik';
   const dates = groupDates(group);
   const hasSessions = group.upcoming_sessions.length > 0;
+  const groupBookings = activeBookings.filter((booking) =>
+    bookingMatchesGroup(booking, group),
+  );
+  const isInGroup = groupBookings.length > 0;
 
   return (
     <Card padding="md">
       <div className="min-w-0">
-        <h3 className="font-display text-base font-semibold text-ink">{group.name}</h3>
-        <p className="mt-1 inline-flex items-center gap-1.5 text-xs text-ink-secondary">
-          <IconCalendar className="h-3.5 w-3.5 text-ink-muted" />
-          {schedule}
-        </p>
-        <p className="mt-1 inline-flex items-center gap-1.5 text-xs text-ink-secondary">
-          <IconUsers className="h-3.5 w-3.5 text-ink-muted" />
-          Maks. {group.capacity} osób
-        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="font-display text-base font-semibold text-ink">{group.name}</h3>
+          {isInGroup ? (
+            <Badge tone="success">
+              <IconCheckCircle className="h-3 w-3" />
+              Jesteś w tej grupie
+            </Badge>
+          ) : null}
+        </div>
+        <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-secondary">
+          <span className="inline-flex items-center gap-1.5">
+            <IconCalendar className="h-3.5 w-3.5 text-ink-muted" />
+            {schedule}
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <IconUsers className="h-3.5 w-3.5 text-ink-muted" />
+            Maks. {group.capacity} osób
+          </span>
+        </div>
         <p className="mt-1 text-xs text-ink-muted">{dates}</p>
       </div>
 
@@ -93,15 +125,29 @@ function GroupCardView({ group }: { group: ActivityGroupDto }) {
         <div className="mt-3 space-y-2">
           {group.upcoming_sessions.map((session) => {
             const full = session.seats_left <= 0;
+            const sessionBookings = groupBookings.filter((booking) =>
+              bookingMatchesSession(booking, session),
+            );
+            const isBooked = sessionBookings.length > 0;
+
             return (
               <div
                 key={session.id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-control)] border border-line bg-canvas px-3 py-2"
+                className={
+                  isBooked
+                    ? 'flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-control)] border border-success-600/30 bg-success-50/30 px-3 py-2'
+                    : 'flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-control)] border border-line bg-canvas px-3 py-2'
+                }
               >
-                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-ink">
-                  <IconCalendar className="h-3.5 w-3.5 text-ink-muted" />
-                  {formatDatetimeLocalPl(session.starts_at)}
-                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-medium text-ink">
+                    <IconCalendar className="h-3.5 w-3.5 text-ink-muted" />
+                    {formatDatetimeLocalPl(session.starts_at)}
+                  </span>
+                  {isBooked ? (
+                    <Badge tone="success">Zapisano</Badge>
+                  ) : null}
+                </div>
                 <span
                   className={
                     full
@@ -129,18 +175,21 @@ function GroupCardView({ group }: { group: ActivityGroupDto }) {
 function BookingSessionChoice({
   session,
   selected,
+  isBooked,
   onSelect,
 }: {
   session: ActivitySessionDto;
   selected: string;
+  isBooked: boolean;
   onSelect: (id: string) => void;
 }) {
-  const full = session.seats_left <= 0;
+  const full = session.seats_left <= 0 && !isBooked;
   const inputId = `booking-session-${session.id}`;
   const when = `${formatDatetimeLocalPl(session.starts_at)} – ${formatTimeLocalPl(session.ends_at)}`;
-  const seats = full
-    ? 'Brak wolnych miejsc'
-    : `${session.seats_left} / ${session.capacity} miejsc wolnych`;
+  const seats =
+    session.seats_left <= 0
+      ? 'Brak wolnych miejsc'
+      : `${session.seats_left} / ${session.capacity} miejsc wolnych`;
 
   return (
     <label
@@ -148,7 +197,9 @@ function BookingSessionChoice({
       className={
         full
           ? 'flex cursor-not-allowed items-start gap-2.5 rounded-[var(--radius-control)] border border-line bg-canvas px-3 py-2.5 opacity-60'
-          : 'flex cursor-pointer items-start gap-2.5 rounded-[var(--radius-control)] border border-line bg-canvas px-3 py-2.5 transition-colors hover:border-brand-300 hover:bg-brand-50'
+          : isBooked
+            ? 'flex cursor-pointer items-start gap-2.5 rounded-[var(--radius-control)] border border-success-600/35 bg-success-50/40 px-3 py-2.5 transition-colors hover:border-success-600/60'
+            : 'flex cursor-pointer items-start gap-2.5 rounded-[var(--radius-control)] border border-line bg-canvas px-3 py-2.5 transition-colors hover:border-brand-300 hover:bg-brand-50'
       }
     >
       <input
@@ -161,8 +212,15 @@ function BookingSessionChoice({
         onChange={() => onSelect(session.id)}
         className="mt-0.5 h-4 w-4 shrink-0"
       />
-      <span className="min-w-0">
-        <span className="block text-xs font-medium text-ink">{when}</span>
+      <span className="min-w-0 flex-1">
+        <span className="flex flex-wrap items-center justify-between gap-1.5">
+          <span className="text-xs font-medium text-ink">{when}</span>
+          {isBooked ? (
+            <span className="inline-flex items-center rounded-full bg-success-50 px-2 py-0.5 text-[10px] font-semibold text-success-600">
+              Zapisano
+            </span>
+          ) : null}
+        </span>
         <span className="mt-0.5 block text-[11px] text-ink-muted">{seats}</span>
       </span>
     </label>
@@ -174,6 +232,7 @@ interface BookingSectionProps {
   participants: ParticipantDto[] | null;
   participantsLoading: boolean;
   participantsError: string | null;
+  activeBookings: BookingSummary[];
   selectedParticipant: string;
   onSelectedParticipant: (id: string) => void;
   selectedSession: string;
@@ -181,8 +240,11 @@ interface BookingSectionProps {
   bookingBusy: boolean;
   bookingError: string | null;
   bookingSuccess: BookingSummary | null;
+  cancelNotice: string | null;
+  cancelError: string | null;
   onBook: () => void;
   onResetSuccess: () => void;
+  onRequestCancel: (booking: BookingSummary) => void;
 }
 
 function BookingSection(props: BookingSectionProps) {
@@ -192,6 +254,7 @@ function BookingSection(props: BookingSectionProps) {
     participants,
     participantsLoading,
     participantsError,
+    activeBookings,
     selectedParticipant,
     onSelectedParticipant,
     selectedSession,
@@ -199,14 +262,30 @@ function BookingSection(props: BookingSectionProps) {
     bookingBusy,
     bookingError,
     bookingSuccess,
+    cancelNotice,
+    cancelError,
     onBook,
     onResetSuccess,
+    onRequestCancel,
   } = props;
 
   const hasSessions = groups.some((group) => group.upcoming_sessions.length > 0);
   const hasOpenSession = groups.some((group) =>
     group.upcoming_sessions.some((session) => session.seats_left > 0),
   );
+
+  const selectedSessionObj = groups
+    .flatMap((group) => group.upcoming_sessions)
+    .find((session) => session.id === selectedSession);
+
+  const selectedExistingBooking =
+    selectedSessionObj && selectedParticipant
+      ? activeBookings.find(
+          (booking) =>
+            booking.participant_id === selectedParticipant &&
+            bookingMatchesSession(booking, selectedSessionObj),
+        ) ?? null
+      : null;
 
   let body: React.ReactNode;
 
@@ -358,14 +437,22 @@ function BookingSection(props: BookingSectionProps) {
                       {group.name}
                     </p>
                     <div className="mt-1.5 space-y-2">
-                      {group.upcoming_sessions.map((session) => (
-                        <BookingSessionChoice
-                          key={session.id}
-                          session={session}
-                          selected={selectedSession}
-                          onSelect={onSelectedSession}
-                        />
-                      ))}
+                      {group.upcoming_sessions.map((session) => {
+                        const isBooked = activeBookings.some(
+                          (booking) =>
+                            booking.participant_id === selectedParticipant &&
+                            bookingMatchesSession(booking, session),
+                        );
+                        return (
+                          <BookingSessionChoice
+                            key={session.id}
+                            session={session}
+                            selected={selectedSession}
+                            isBooked={isBooked}
+                            onSelect={onSelectedSession}
+                          />
+                        );
+                      })}
                     </div>
                   </div>
                 ))}
@@ -386,19 +473,66 @@ function BookingSection(props: BookingSectionProps) {
           </p>
         ) : null}
 
-        <button
-          type="button"
-          disabled={
-            bookingBusy ||
-            !hasOpenSession ||
-            selectedSession === '' ||
-            selectedParticipant === ''
-          }
-          onClick={onBook}
-          className={composeButtonClasses('primary', 'md', true)}
-        >
-          {bookingBusy ? 'Rezerwowanie...' : 'Zarezerwuj miejsce'}
-        </button>
+        {cancelNotice ? (
+          <p
+            role="status"
+            className="rounded-[var(--radius-control)] border border-success-600/25 bg-success-50 px-3 py-2 text-xs font-medium text-success-600"
+          >
+            {cancelNotice}
+          </p>
+        ) : null}
+
+        {cancelError ? (
+          <p
+            role="alert"
+            className="rounded-[var(--radius-control)] border border-danger-600/20 bg-danger-50 px-3 py-2 text-xs font-medium text-danger-600"
+          >
+            {cancelError}
+          </p>
+        ) : null}
+
+        {selectedExistingBooking ? (
+          <div className="space-y-2.5 pt-1">
+            {selectedExistingBooking.cancellable ? (
+              <button
+                type="button"
+                onClick={() => onRequestCancel(selectedExistingBooking)}
+                className="inline-flex h-10 w-full items-center justify-center rounded-[var(--radius-control)] border border-danger-600/35 bg-danger-50/40 px-4 text-sm font-semibold text-danger-600 transition-colors hover:bg-danger-50 focus-ring cursor-pointer"
+              >
+                Anuluj rezerwację
+              </button>
+            ) : (
+              <p className="text-center text-xs font-medium text-success-600">
+                Jesteś zapisany na ten termin
+              </p>
+            )}
+            {selectedExistingBooking.group_chat_thread_id ? (
+              <LinkButton
+                href={`/wiadomosci?watek=${selectedExistingBooking.group_chat_thread_id}`}
+                variant="soft"
+                size="sm"
+                fullWidth
+              >
+                <IconMessage className="h-3.5 w-3.5" />
+                Otwórz czat grupy
+              </LinkButton>
+            ) : null}
+          </div>
+        ) : (
+          <button
+            type="button"
+            disabled={
+              bookingBusy ||
+              !hasOpenSession ||
+              selectedSession === '' ||
+              selectedParticipant === ''
+            }
+            onClick={onBook}
+            className={composeButtonClasses('primary', 'md', true)}
+          >
+            {bookingBusy ? 'Rezerwowanie...' : 'Zarezerwuj miejsce'}
+          </button>
+        )}
 
         <p className="text-[11px] leading-relaxed text-ink-muted">
           Rezerwacja jest bezpłatna — płatność ustalasz bezpośrednio z organizatorem.
@@ -431,11 +565,26 @@ export default function ActivityDetailPage() {
   const [participants, setParticipants] = useState<ParticipantDto[] | null>(null);
   const [participantsLoading, setParticipantsLoading] = useState(false);
   const [participantsError, setParticipantsError] = useState<string | null>(null);
+  const [allBookings, setAllBookings] = useState<BookingSummary[]>([]);
   const [selectedParticipant, setSelectedParticipant] = useState('');
   const [selectedSession, setSelectedSession] = useState('');
   const [bookingBusy, setBookingBusy] = useState(false);
   const [bookingError, setBookingError] = useState<string | null>(null);
   const [bookingSuccess, setBookingSuccess] = useState<BookingSummary | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<BookingSummary | null>(null);
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelNotice, setCancelNotice] = useState<string | null>(null);
+  const [cancelError, setCancelError] = useState<string | null>(null);
+
+  const activeBookings = useMemo(
+    () =>
+      allBookings.filter(
+        (booking) =>
+          booking.activity_slug === slug &&
+          (booking.status === 'confirmed' || booking.status === 'attended'),
+      ),
+    [allBookings, slug],
+  );
 
   useEffect(() => {
     if (!isValidSlug(slug)) {
@@ -494,6 +643,26 @@ export default function ActivityDetailPage() {
   }, [auth.user, participants]);
 
   useEffect(() => {
+    if (!auth.user) {
+      setAllBookings([]);
+      return;
+    }
+
+    let active = true;
+    getJson<BookingListResponse>('/api/v1/bookings')
+      .then((payload) => {
+        if (active) setAllBookings(payload.items);
+      })
+      .catch(() => {
+        // non-blocking; booking form still works
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [auth.user, reloadToken]);
+
+  useEffect(() => {
     if (!participants) return;
     if (!participants.some((participant) => participant.id === selectedParticipant)) {
       setSelectedParticipant(participants[0]?.id ?? '');
@@ -502,20 +671,37 @@ export default function ActivityDetailPage() {
 
   useEffect(() => {
     if (!detail) return;
-    const stillAvailable = detail.groups
-      .flatMap((group) => group.upcoming_sessions)
-      .some((session) => session.id === selectedSession && session.seats_left > 0);
+    const allSessions = detail.groups.flatMap((group) => group.upcoming_sessions);
+    const stillValid = allSessions.some(
+      (session) =>
+        session.id === selectedSession &&
+        (session.seats_left > 0 ||
+          activeBookings.some(
+            (b) =>
+              b.participant_id === selectedParticipant &&
+              bookingMatchesSession(b, session),
+          )),
+    );
 
-    if (!stillAvailable) {
-      const next = detail.groups
-        .flatMap((group) => group.upcoming_sessions)
-        .find((session) => session.seats_left > 0);
+    if (!stillValid) {
+      const next =
+        allSessions.find(
+          (session) =>
+            session.seats_left > 0 &&
+            !activeBookings.some(
+              (b) =>
+                b.participant_id === selectedParticipant &&
+                bookingMatchesSession(b, session),
+            ),
+        ) ?? allSessions.find((session) => session.seats_left > 0);
       setSelectedSession(next?.id ?? '');
     }
-  }, [detail, selectedSession]);
+  }, [detail, selectedSession, activeBookings, selectedParticipant]);
 
   const onBook = () => {
     setBookingError(null);
+    setCancelNotice(null);
+    setCancelError(null);
     if (!selectedSession) {
       setBookingError('Wybierz termin zajęć.');
       return;
@@ -533,10 +719,40 @@ export default function ActivityDetailPage() {
     postJson<CreateBookingRequest, BookingSummary>('/api/v1/bookings', payload)
       .then((summary) => {
         setBookingSuccess(summary);
+        setAllBookings((current) => [
+          summary,
+          ...current.filter((item) => item.id !== summary.id),
+        ]);
         setReloadToken((token) => token + 1);
       })
       .catch((error: unknown) => setBookingError(errorMessage(error)))
       .finally(() => setBookingBusy(false));
+  };
+
+  const confirmCancelBooking = async () => {
+    if (!cancelTarget || cancelling) return;
+    setCancelling(true);
+    setCancelError(null);
+    try {
+      const updated = await postJson<undefined, BookingSummary>(
+        `/api/v1/bookings/${cancelTarget.id}/cancel`,
+      );
+      setAllBookings((current) =>
+        current.map((item) => (item.id === updated.id ? updated : item)),
+      );
+      setBookingSuccess((current) => (current?.id === updated.id ? null : current));
+      setBookingError(null);
+      setCancelTarget(null);
+      setCancelNotice(
+        `Rezerwacja dla „${updated.participant_name}” została anulowana.`,
+      );
+      setReloadToken((token) => token + 1);
+    } catch (error) {
+      setCancelError(errorMessage(error));
+      setCancelTarget(null);
+    } finally {
+      setCancelling(false);
+    }
   };
 
   const onMessageOrganizer = () => {
@@ -594,15 +810,25 @@ export default function ActivityDetailPage() {
               participants={participants}
               participantsLoading={participantsLoading}
               participantsError={participantsError}
+              activeBookings={activeBookings}
               selectedParticipant={selectedParticipant}
-              onSelectedParticipant={setSelectedParticipant}
+              onSelectedParticipant={(id) => {
+                setSelectedParticipant(id);
+                setBookingError(null);
+              }}
               selectedSession={selectedSession}
-              onSelectedSession={setSelectedSession}
+              onSelectedSession={(id) => {
+                setSelectedSession(id);
+                setBookingError(null);
+              }}
               bookingBusy={bookingBusy}
               bookingError={bookingError}
               bookingSuccess={bookingSuccess}
+              cancelNotice={cancelNotice}
+              cancelError={cancelError}
               onBook={onBook}
               onResetSuccess={() => setBookingSuccess(null)}
+              onRequestCancel={(booking) => setCancelTarget(booking)}
               dmBusy={dmBusy}
               dmError={dmError}
               onMessageOrganizer={onMessageOrganizer}
@@ -633,6 +859,22 @@ export default function ActivityDetailPage() {
         </Container>
       </main>
       <Footer />
+
+      <ConfirmDialog
+        open={Boolean(cancelTarget)}
+        onClose={() => setCancelTarget(null)}
+        onConfirm={() => void confirmCancelBooking()}
+        title="Wypisać się z terminu?"
+        description={
+          cancelTarget
+            ? `Rezerwacja dla „${cancelTarget.participant_name}” w grupie „${cancelTarget.group_name}” (${formatDatetimeLocalPl(cancelTarget.session_starts_at)}) zostanie anulowana, a miejsce wróci do puli.`
+            : ''
+        }
+        confirmLabel={cancelling ? 'Anulowanie...' : 'Tak, anuluj rezerwację'}
+        cancelLabel="Zostaw rezerwację"
+        tone="danger"
+        busy={cancelling}
+      />
     </div>
   );
 }
@@ -643,6 +885,7 @@ interface ActivityDetailContentProps {
   participants: ParticipantDto[] | null;
   participantsLoading: boolean;
   participantsError: string | null;
+  activeBookings: BookingSummary[];
   selectedParticipant: string;
   onSelectedParticipant: (id: string) => void;
   selectedSession: string;
@@ -650,8 +893,11 @@ interface ActivityDetailContentProps {
   bookingBusy: boolean;
   bookingError: string | null;
   bookingSuccess: BookingSummary | null;
+  cancelNotice: string | null;
+  cancelError: string | null;
   onBook: () => void;
   onResetSuccess: () => void;
+  onRequestCancel: (booking: BookingSummary) => void;
   dmBusy: boolean;
   dmError: string | null;
   onMessageOrganizer: () => void;
@@ -663,6 +909,7 @@ function ActivityDetailContent({
   participants,
   participantsLoading,
   participantsError,
+  activeBookings,
   selectedParticipant,
   onSelectedParticipant,
   selectedSession,
@@ -670,8 +917,11 @@ function ActivityDetailContent({
   bookingBusy,
   bookingError,
   bookingSuccess,
+  cancelNotice,
+  cancelError,
   onBook,
   onResetSuccess,
+  onRequestCancel,
   dmBusy,
   dmError,
   onMessageOrganizer,
@@ -681,11 +931,7 @@ function ActivityDetailContent({
   const price = formatPriceMinor(activity.price_minor, activity.currency);
   const priceSuffix = priceUnitSuffixPl(activity.price_unit);
   const age = formatAgeRangeOr(activity.min_age_years, activity.max_age_years);
-  const location = locationText(
-    activity.city,
-    activity.district,
-    activity.delivery_mode,
-  );
+  const location = locationText(activity.city, activity.delivery_mode);
   const organizer = activity.organizer;
   const website = safeWebsiteUrl(organizer.website_url);
   const isSelf =
@@ -720,6 +966,12 @@ function ActivityDetailContent({
           <div className="flex flex-wrap items-center gap-2">
             <Badge tone="brand">{activity.category_name}</Badge>
             <Badge tone="neutral">{deliveryLabel}</Badge>
+            {activeBookings.length > 0 ? (
+              <Badge tone="success">
+                <IconCheckCircle className="h-3 w-3" />
+                Jesteś zapisany
+              </Badge>
+            ) : null}
             {activity.is_featured ? (
               <Badge tone="brand" className="border-brand-500 bg-brand-500 text-white">
                 <IconStar className="h-3 w-3" />
@@ -850,7 +1102,11 @@ function ActivityDetailContent({
           ) : (
             <div className="mt-4 space-y-4">
               {groups.map((group) => (
-                <GroupCardView key={group.id} group={group} />
+                <GroupCardView
+                  key={group.id}
+                  group={group}
+                  activeBookings={activeBookings}
+                />
               ))}
             </div>
           )}
@@ -896,6 +1152,7 @@ function ActivityDetailContent({
           participants={participants}
           participantsLoading={participantsLoading}
           participantsError={participantsError}
+          activeBookings={activeBookings}
           selectedParticipant={selectedParticipant}
           onSelectedParticipant={onSelectedParticipant}
           selectedSession={selectedSession}
@@ -903,8 +1160,11 @@ function ActivityDetailContent({
           bookingBusy={bookingBusy}
           bookingError={bookingError}
           bookingSuccess={bookingSuccess}
+          cancelNotice={cancelNotice}
+          cancelError={cancelError}
           onBook={onBook}
           onResetSuccess={onResetSuccess}
+          onRequestCancel={onRequestCancel}
         />
       </aside>
     </div>

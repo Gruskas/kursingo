@@ -1,11 +1,13 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 
 import { Badge } from '@/components/design-system/Badge';
 import { Button } from '@/components/design-system/Button';
 import {
+  IconArrowRight,
   IconChevronDown,
   IconGrid,
   IconMapPin,
@@ -22,7 +24,7 @@ const QUICK_TAGS = [
   'Ceramika',
   'Pianino',
   'Taniec',
-  'Dla dzieci',
+  'Robotyka',
 ];
 
 const CATEGORY_OPTIONS = [
@@ -34,7 +36,6 @@ const CATEGORY_OPTIONS = [
   ['art', 'Sztuka i rękodzieło'],
   ['coding', 'Technologia i nauka'],
   ['cooking', 'Warsztaty kulinarne'],
-  ['kids', 'Dla dzieci i młodzieży'],
 ] as const;
 
 export function HeroSection() {
@@ -83,16 +84,27 @@ export function HeroSection() {
             siebie lub dziecka — stacjonarnie w Twoim mieście albo online.
           </p>
 
-          {!isLoggedIn ? (
-            <div className="mt-7 flex justify-center">
-              <a
+          <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
+            {!isLoggedIn ? (
+              <Link
                 href="/logowanie"
                 className="inline-flex h-12 items-center justify-center rounded-full bg-brand-500 px-6 text-base font-semibold text-white shadow-card transition-all duration-150 ease-out hover:bg-brand-600 dark:hover:bg-[#896dff] active:bg-brand-700 dark:active:bg-[#6645f5] focus-ring"
               >
                 Zaloguj się
-              </a>
-            </div>
-          ) : null}
+              </Link>
+            ) : null}
+            <Link
+              href="/szukaj"
+              className={
+                isLoggedIn
+                  ? 'inline-flex h-12 items-center justify-center gap-2 rounded-full bg-brand-500 px-6 text-base font-semibold text-white shadow-card transition-all duration-150 ease-out hover:bg-brand-600 dark:hover:bg-[#896dff] active:bg-brand-700 dark:active:bg-[#6645f5] focus-ring'
+                  : 'inline-flex h-12 items-center justify-center gap-2 rounded-full border border-line-strong bg-surface px-6 text-base font-semibold text-ink shadow-xs transition-all duration-150 ease-out hover:border-brand-300 hover:bg-surface-subtle focus-ring'
+              }
+            >
+              Przeglądaj zajęcia
+              <IconArrowRight className="h-4 w-4" />
+            </Link>
+          </div>
         </div>
 
         <form
@@ -187,13 +199,13 @@ export function HeroSection() {
           <div>
             <dt className="text-xs font-medium text-ink-muted">Kategorii zajęć</dt>
             <dd className="mt-1 font-display text-2xl font-bold tracking-tight text-ink tabular-nums">
-              8 głównych
+              7 głównych
             </dd>
           </div>
           <div>
-            <dt className="text-xs font-medium text-ink-muted">Model dla organizatorów</dt>
-            <dd className="mt-1 font-display text-2xl font-bold tracking-tight text-ink tabular-nums">
-              2% prowizji
+            <dt className="text-xs font-medium text-ink-muted">Zapisy i grupy</dt>
+            <dd className="mt-1 font-display text-2xl font-bold tracking-tight text-ink">
+              W jednym miejscu
             </dd>
           </div>
           <div className="col-span-2 sm:col-span-1">

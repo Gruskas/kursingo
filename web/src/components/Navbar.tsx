@@ -13,7 +13,6 @@ import { useAuth } from '@/providers/AuthProvider';
 
 const NAV_LINKS = [
   { href: '/#kategorie', label: 'Kategorie' },
-  { href: '/szukaj', label: 'Zajęcia' },
   { href: '/#jak-to-dziala', label: 'Jak to działa' },
   { href: '/#dla-organizatorow', label: 'Dla organizatorów' },
 ];
@@ -53,8 +52,8 @@ export function Navbar() {
 
   return (
     <header className="sticky top-0 z-30 border-b border-line/80 bg-surface/85 backdrop-blur-md">
-      <div className="flex h-16 w-full items-center justify-between gap-4 px-4 sm:px-6 lg:px-10 xl:px-12">
-        <Link href="/" className="flex items-center gap-2.5 focus-ring rounded-lg">
+      <div className="flex h-16 w-full items-center justify-between gap-4 px-4 sm:px-6 md:grid md:grid-cols-[1fr_auto_1fr] lg:px-10 xl:px-12">
+        <Link href="/" className="flex w-fit items-center gap-2.5 justify-self-start focus-ring rounded-lg">
           <BrandMark className="h-8 w-8 shrink-0" />
           <span className="font-display text-lg font-bold tracking-[-0.02em] text-ink">
             Kursingo
@@ -63,7 +62,7 @@ export function Navbar() {
 
         <nav
           aria-label="Nawigacja główna"
-          className="hidden md:flex items-center gap-7 text-sm font-medium text-ink-secondary"
+          className="hidden md:flex items-center justify-self-center gap-7 text-sm font-medium text-ink-secondary whitespace-nowrap"
         >
           {NAV_LINKS.map((link) => (
             <Link
@@ -76,7 +75,7 @@ export function Navbar() {
           ))}
         </nav>
 
-        <div className="hidden md:flex items-center gap-2.5">
+        <div className="hidden md:flex items-center justify-self-end gap-2.5">
           <ChatBadge />
           <ThemeToggle />
           {auth.isLoggedIn ? (

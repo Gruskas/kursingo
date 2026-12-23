@@ -24,7 +24,9 @@ SELECT
     a.slug AS activity_slug,
     a.title AS activity_title,
     op.display_name AS organizer_name,
+    b.group_id,
     g.name AS group_name,
+    b.session_id,
     b.participant_id,
     p.first_name AS participant_first_name,
     p.last_name AS participant_last_name,
@@ -34,8 +36,24 @@ SELECT
     b.price_minor,
     b.currency,
     a.cover_image_url,
-    ct_general.id AS chat_thread_id,
-    ct_group.id AS group_chat_thread_id,
+    CASE
+        WHEN b.status IN ('confirmed', 'attended')
+             AND EXISTS (
+                 SELECT 1 FROM chat_thread_members m
+                 WHERE m.thread_id = ct_general.id AND m.user_id = b.user_id
+             )
+        THEN ct_general.id
+        ELSE NULL
+    END AS chat_thread_id,
+    CASE
+        WHEN b.status IN ('confirmed', 'attended')
+             AND EXISTS (
+                 SELECT 1 FROM chat_thread_members m
+                 WHERE m.thread_id = ct_group.id AND m.user_id = b.user_id
+             )
+        THEN ct_group.id
+        ELSE NULL
+    END AS group_chat_thread_id,
     b.created_at
 FROM bookings b
 INNER JOIN activities a ON a.id = b.activity_id
@@ -83,7 +101,9 @@ struct BookingSummaryRow {
     activity_slug: String,
     activity_title: String,
     organizer_name: String,
+    group_id: Uuid,
     group_name: String,
+    session_id: Uuid,
     participant_id: Uuid,
     participant_first_name: String,
     participant_last_name: Option<String>,
@@ -114,7 +134,9 @@ fn into_booking_summary(
         activity_slug: row.activity_slug,
         activity_title: row.activity_title,
         organizer_name: row.organizer_name,
+        group_id: row.group_id.to_string(),
         group_name: row.group_name,
+        session_id: row.session_id.to_string(),
         participant_id: row.participant_id.to_string(),
         participant_name,
         session_starts_at: row.session_starts_at.to_rfc3339(),
@@ -166,6 +188,8 @@ struct BookableSessionRow {
 
 #[derive(sqlx::FromRow)]
 struct CancellableBookingRow {
+    activity_id: Uuid,
+    group_id: Uuid,
     status: String,
     starts_at: DateTime<Utc>,
 }
@@ -385,7 +409,7 @@ pub async fn cancel_booking(
         .map_err(|err| AppError::Internal(err.into()))?;
 
     let booking = sqlx::query_as::<_, CancellableBookingRow>(
-        "SELECT b.status, s.starts_at
+        "SELECT b.activity_id, b.group_id, b.status, s.starts_at
          FROM bookings b
          INNER JOIN activity_sessions s ON s.id = b.session_id
          WHERE b.id = $1 AND b.user_id = $2
@@ -436,6 +460,14 @@ pub async fn cancel_booking(
     .await
     .map_err(|err| AppError::Internal(err.into()))?;
 
+    chat_routes::revoke_chat_access_if_no_active_booking(
+        &mut tx,
+        booking.activity_id,
+        booking.group_id,
+        user_id,
+    )
+    .await?;
+
     tx.commit()
         .await
         .map_err(|err| AppError::Internal(err.into()))?;
@@ -472,7 +504,9 @@ mod tests {
             activity_slug: "hiszpanski-dla-dzieci".to_string(),
             activity_title: "Hiszpański dla dzieci".to_string(),
             organizer_name: "Lingua".to_string(),
+            group_id: Uuid::new_v4(),
             group_name: "Grupa A".to_string(),
+            session_id: Uuid::new_v4(),
             participant_id: Uuid::new_v4(),
             participant_first_name: "Zofia".to_string(),
             participant_last_name: Some("Kowalska".to_string()),

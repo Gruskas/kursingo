@@ -29,7 +29,7 @@ struct DevCategory {
     description: &'static str,
 }
 
-const DEV_CATEGORIES: [DevCategory; 8] = [
+const DEV_CATEGORIES: [DevCategory; 7] = [
     DevCategory {
         slug: "sport",
         icon_key: "dumbbell",
@@ -71,12 +71,6 @@ const DEV_CATEGORIES: [DevCategory; 8] = [
         icon_key: "utensils",
         name: "Warsztaty kulinarne",
         description: "Kuchnia świata, piekarstwo, kawa",
-    },
-    DevCategory {
-        slug: "kids",
-        icon_key: "smile",
-        name: "Dla dzieci i młodzieży",
-        description: "Kreatywne grupy, ruch, rozwój",
     },
 ];
 
@@ -480,7 +474,6 @@ impl DevStore {
                     min_age_years: d.min_age_years,
                     max_age_years: d.max_age_years,
                     city: d.city.clone(),
-                    district: d.district.clone(),
                     cover_image_url: d.cover_image_url.clone(),
                     is_featured: d.is_featured,
                     next_schedule_label: Some(rec.schedule_label.clone()),
@@ -587,7 +580,6 @@ fn build_seed_catalog(now: DateTime<Utc>) -> Vec<DevCatalogRecord> {
                     max_age_years: act.max_age,
                     country_code: "PL".to_string(),
                     city: act.city.map(str::to_string),
-                    district: act.district.map(str::to_string),
                     address_line: act.address_line.map(str::to_string),
                     timezone: "Europe/Warsaw".to_string(),
                     cover_image_url: act.cover_image_url.map(str::to_string),
@@ -659,8 +651,9 @@ mod tests {
     fn marketplace_filters_and_details_work() {
         let store = DevStore::new();
         let cats = store.list_categories();
-        assert_eq!(cats.len(), 8);
-        assert!(cats.iter().all(|c| c.activity_count == 1));
+        assert_eq!(cats.len(), 7);
+        assert!(cats.iter().all(|c| c.activity_count >= 1));
+        assert_eq!(cats.iter().map(|c| c.activity_count).sum::<i64>(), 8);
 
         let q = ActivityListQuery {
             q: Some("tenis".to_string()),

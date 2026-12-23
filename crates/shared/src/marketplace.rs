@@ -50,8 +50,10 @@ impl DeliveryModeDto {
 #[serde(rename_all = "snake_case")]
 pub enum PriceUnitDto {
     Session,
-    Course,
+    Week,
     Month,
+    Year,
+    Course,
     Workshop,
 }
 
@@ -59,8 +61,10 @@ impl PriceUnitDto {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Session => "session",
-            Self::Course => "course",
+            Self::Week => "week",
             Self::Month => "month",
+            Self::Year => "year",
+            Self::Course => "course",
             Self::Workshop => "workshop",
         }
     }
@@ -68,8 +72,10 @@ impl PriceUnitDto {
     pub fn parse(raw: &str) -> Option<Self> {
         match raw.trim().to_ascii_lowercase().as_str() {
             "session" => Some(Self::Session),
-            "course" => Some(Self::Course),
+            "week" => Some(Self::Week),
             "month" => Some(Self::Month),
+            "year" => Some(Self::Year),
+            "course" => Some(Self::Course),
             "workshop" => Some(Self::Workshop),
             _ => None,
         }
@@ -78,8 +84,10 @@ impl PriceUnitDto {
     pub const fn suffix_pl(self) -> &'static str {
         match self {
             Self::Session => "/ zajęcia",
+            Self::Week => "/ tydzień",
+            Self::Month => "/ miesiąc",
+            Self::Year => "/ rok",
             Self::Course => "/ kurs",
-            Self::Month => "/ mies.",
             Self::Workshop => "/ warsztat",
         }
     }
@@ -149,7 +157,6 @@ pub struct ActivitySummary {
     pub min_age_years: Option<i16>,
     pub max_age_years: Option<i16>,
     pub city: Option<String>,
-    pub district: Option<String>,
     pub cover_image_url: Option<String>,
     pub is_featured: bool,
     pub next_schedule_label: Option<String>,
@@ -203,7 +210,6 @@ pub struct ActivityDetail {
     pub max_age_years: Option<i16>,
     pub country_code: String,
     pub city: Option<String>,
-    pub district: Option<String>,
     pub address_line: Option<String>,
     pub timezone: String,
     pub cover_image_url: Option<String>,

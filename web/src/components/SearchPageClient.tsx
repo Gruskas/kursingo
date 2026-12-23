@@ -26,7 +26,6 @@ const CATEGORIES = [
   ['art', 'Sztuka i rękodzieło'],
   ['coding', 'Technologia i nauka'],
   ['cooking', 'Warsztaty kulinarne'],
-  ['kids', 'Dla dzieci i młodzieży'],
 ] as const;
 
 const SORT_OPTIONS = [
@@ -101,6 +100,7 @@ function SearchContent() {
   const [query, setQuery] = useState(filters.q);
   const [city, setCity] = useState(filters.city);
   const [category, setCategory] = useState(filters.category);
+  const [ageInput, setAgeInput] = useState(filters.age === null ? '' : String(filters.age));
   const [sort, setSort] = useState(filters.sort);
 
   const [items, setItems] = useState<ActivityListResponse | null>(null);
@@ -113,6 +113,7 @@ function SearchContent() {
     setQuery(next.q);
     setCity(next.city);
     setCategory(next.category);
+    setAgeInput(next.age === null ? '' : String(next.age));
     setSort(next.sort);
   }, [urlKey]);
 
@@ -143,12 +144,19 @@ function SearchContent() {
     return () => controller.abort();
   }, [urlKey, reload]);
 
+  const parseAgeFilter = (raw: string): number | null => {
+    const trimmed = raw.trim();
+    if (trimmed === '') return null;
+    const n = Number(trimmed);
+    return Number.isInteger(n) && n >= 0 && n <= 120 ? n : null;
+  };
+
   const currentFilters = (): Filters => ({
     q: query.trim(),
     city: city.trim(),
     category,
     sort,
-    age: filters.age,
+    age: parseAgeFilter(ageInput),
   });
 
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -202,7 +210,7 @@ function SearchContent() {
               role="search"
               className="mt-6 rounded-[var(--radius-panel)] border border-line bg-surface p-3 shadow-card"
             >
-              <div className="grid gap-2 lg:grid-cols-[1.5fr_1fr_1fr_1fr_auto] lg:items-center">
+              <div className="grid gap-2 lg:grid-cols-[1.4fr_0.95fr_0.95fr_0.55fr_0.9fr_auto] lg:items-center">
                 <div className="relative flex items-center">
                   <span className="pointer-events-none absolute left-3 flex items-center text-ink-muted">
                     <IconSearch className="h-4 w-4" />
@@ -258,6 +266,22 @@ function SearchContent() {
                   <span className="pointer-events-none absolute right-3 flex items-center text-ink-muted">
                     <IconChevronDown className="h-4 w-4" />
                   </span>
+                </div>
+
+                <div className="relative flex items-center">
+                  <label htmlFor="search-age" className="sr-only">
+                    Wiek uczestnika (lata)
+                  </label>
+                  <input
+                    id="search-age"
+                    type="number"
+                    min={0}
+                    max={120}
+                    placeholder="Wiek (lata)"
+                    value={ageInput}
+                    onChange={(event) => setAgeInput(event.target.value)}
+                    className="h-11 w-full rounded-[var(--radius-control)] border border-line-strong bg-surface px-3 text-sm text-ink placeholder:text-ink-muted focus:border-brand-500 focus-ring"
+                  />
                 </div>
 
                 <div className="relative flex items-center">

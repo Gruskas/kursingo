@@ -17,7 +17,6 @@ import {
 import type { ActivitySummary } from '@/lib/types';
 
 function locationLabel(activity: ActivitySummary): string {
-  if (activity.city && activity.district) return `${activity.city} · ${activity.district}`;
   if (activity.city) return activity.city;
   return deliveryModeLabelPl(activity.delivery_mode);
 }

@@ -124,8 +124,8 @@ export function ActivitiesCatalogView({
           {(
             [
               ['all', `Wszystkie (${counts.all})`],
-              ['published', `Opublikowane (${counts.published})`],
-              ['draft', `Szkice (${counts.draft})`],
+              ['published', `Publiczne (${counts.published})`],
+              ['draft', `Prywatne (${counts.draft})`],
               ['archived', `Archiwum (${counts.archived})`],
             ] as const
           ).map(([value, label]) => {
@@ -301,7 +301,7 @@ export function ActivitiesCatalogView({
                           onClick={() => onChangeStatus(activity, 'draft')}
                           className="inline-flex h-8 items-center rounded-[var(--radius-control)] px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-subtle focus-ring disabled:opacity-50 cursor-pointer"
                         >
-                          {busy ? '...' : 'Szkic'}
+                          {busy ? '...' : 'Prywatne'}
                         </button>
                       )}
                     </div>
@@ -834,7 +834,7 @@ export function ActivityWorkspaceView({
                   onClick={() => onStatus(activity, 'draft')}
                   className={composeButtonClasses('ghost', 'sm', false)}
                 >
-                  {busy ? '...' : 'Wstrzymaj'}
+                  {busy ? '...' : 'Ustaw prywatne'}
                 </button>
               )}
             </div>
@@ -1125,7 +1125,7 @@ export function ActivityWorkspaceView({
                   <dt className="text-ink-muted">Lokalizacja</dt>
                   <dd className="inline-flex items-center gap-1 text-right font-medium text-ink">
                     <IconMapPin className="h-3.5 w-3.5 text-ink-muted" />
-                    {[activity.city, activity.district].filter(Boolean).join(', ')}
+                    {activity.city}
                   </dd>
                 </div>
               ) : null}

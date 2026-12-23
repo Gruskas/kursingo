@@ -76,7 +76,7 @@ export function ActivityCard({ activity }: { activity: ActivityCardData }) {
         <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-ink-secondary">
           <span className="inline-flex items-center gap-1.5">
             <IconMapPin className="h-3.5 w-3.5 text-ink-muted" />
-            {activity.city} · {activity.districtOrMode}
+            {activity.city}
           </span>
           <span className="inline-flex items-center gap-1.5">
             <IconCalendar className="h-3.5 w-3.5 text-ink-muted" />

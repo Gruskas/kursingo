@@ -147,7 +147,6 @@ struct ActivityListRow {
     min_age_years: Option<i16>,
     max_age_years: Option<i16>,
     city: Option<String>,
-    district: Option<String>,
     cover_image_url: Option<String>,
     is_featured: bool,
     next_schedule_label: Option<String>,
@@ -168,8 +167,6 @@ fn push_activity_filters(
         qb.push(" ESCAPE '\\' OR a.summary ILIKE ");
         qb.push_bind(pattern.to_string());
         qb.push(" ESCAPE '\\' OR COALESCE(a.city, '') ILIKE ");
-        qb.push_bind(pattern.to_string());
-        qb.push(" ESCAPE '\\' OR COALESCE(a.district, '') ILIKE ");
         qb.push_bind(pattern.to_string());
         qb.push(" ESCAPE '\\' OR o.display_name ILIKE ");
         qb.push_bind(pattern.to_string());
@@ -268,7 +265,6 @@ pub async fn list_activities(
             a.min_age_years,
             a.max_age_years,
             a.city,
-            a.district,
             a.cover_image_url,
             a.is_featured,
             COALESCE(g_agg.next_schedule_label, NULL) AS next_schedule_label,
@@ -353,7 +349,6 @@ pub async fn list_activities(
             min_age_years: row.min_age_years,
             max_age_years: row.max_age_years,
             city: row.city,
-            district: row.district,
             cover_image_url: row.cover_image_url,
             is_featured: row.is_featured,
             next_schedule_label: row.next_schedule_label,
@@ -410,7 +405,6 @@ struct ActivityDetailRow {
     max_age_years: Option<i16>,
     country_code: String,
     city: Option<String>,
-    district: Option<String>,
     address_line: Option<String>,
     timezone: String,
     cover_image_url: Option<String>,
@@ -485,7 +479,6 @@ pub async fn get_activity(
             a.max_age_years,
             a.country_code,
             a.city,
-            a.district,
             a.address_line,
             a.timezone,
             a.cover_image_url,
@@ -615,7 +608,6 @@ pub async fn get_activity(
         max_age_years: row.max_age_years,
         country_code: row.country_code,
         city: row.city,
-        district: row.district,
         address_line: row.address_line,
         timezone: row.timezone,
         cover_image_url: row.cover_image_url,

@@ -105,8 +105,10 @@ impl FromStr for DeliveryMode {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PriceUnit {
     Session,
-    Course,
+    Week,
     Month,
+    Year,
+    Course,
     Workshop,
 }
 
@@ -114,8 +116,10 @@ impl PriceUnit {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Session => "session",
-            Self::Course => "course",
+            Self::Week => "week",
             Self::Month => "month",
+            Self::Year => "year",
+            Self::Course => "course",
             Self::Workshop => "workshop",
         }
     }
@@ -127,8 +131,10 @@ impl FromStr for PriceUnit {
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s {
             "session" => Ok(Self::Session),
-            "course" => Ok(Self::Course),
+            "week" => Ok(Self::Week),
             "month" => Ok(Self::Month),
+            "year" => Ok(Self::Year),
+            "course" => Ok(Self::Course),
             "workshop" => Ok(Self::Workshop),
             other => Err(ParseEnumError::new("PriceUnit", other)),
         }
@@ -262,7 +268,6 @@ pub struct ActivityRow {
     pub max_age_years: Option<i16>,
     pub country_code: String,
     pub city: Option<String>,
-    pub district: Option<String>,
     pub address_line: Option<String>,
     pub timezone: String,
     pub cover_image_url: Option<String>,
@@ -321,6 +326,8 @@ mod tests {
             PriceUnit::from_str("workshop").unwrap(),
             PriceUnit::Workshop
         );
+        assert_eq!(PriceUnit::from_str("week").unwrap(), PriceUnit::Week);
+        assert_eq!(PriceUnit::from_str("year").unwrap(), PriceUnit::Year);
         assert_eq!(
             SessionStatus::from_str("scheduled").unwrap(),
             SessionStatus::Scheduled

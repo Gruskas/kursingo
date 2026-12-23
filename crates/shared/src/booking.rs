@@ -57,7 +57,11 @@ pub struct BookingSummary {
     pub activity_slug: String,
     pub activity_title: String,
     pub organizer_name: String,
+    #[serde(default)]
+    pub group_id: String,
     pub group_name: String,
+    #[serde(default)]
+    pub session_id: String,
     pub participant_id: String,
     pub participant_name: String,
     /// Activity general chat the account owner was enrolled in by this booking.
