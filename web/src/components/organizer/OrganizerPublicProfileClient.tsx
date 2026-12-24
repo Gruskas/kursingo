@@ -7,6 +7,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { Footer } from '@/components/Footer';
 import { LiveActivityCard } from '@/components/LiveActivityCard';
 import { Navbar } from '@/components/Navbar';
+import { OrganizerReviewsSection } from '@/components/organizer/OrganizerReviewsSection';
 import { Badge } from '@/components/design-system/Badge';
 import { LinkButton, composeButtonClasses } from '@/components/design-system/Button';
 import { Card } from '@/components/design-system/Card';
@@ -112,6 +113,13 @@ export default function OrganizerPublicProfileClient({
       controller.abort();
     };
   }, [slug, initialProfile]);
+
+  const refreshProfile = () => {
+    if (!isValidSlug(slug)) return;
+    getJson<PublicOrganizerProfile>(`/api/v1/organizers/${slug}`)
+      .then((res) => setProfile(res))
+      .catch(() => {});
+  };
 
   const categories = useMemo(() => {
     if (!profile) return [];
@@ -535,10 +543,15 @@ export default function OrganizerPublicProfileClient({
                     ) : null}
                   </Card>
 
+                  <OrganizerReviewsSection
+                    slug={profile.slug}
+                    onReviewsChanged={refreshProfile}
+                  />
+
                   {recentReviews.length > 0 ? (
                     <section className="space-y-4">
                       <h2 className="font-display text-lg font-bold text-ink">
-                        {tr('Opinie uczestników', 'Reviews')}
+                        {tr('Opinie z prowadzonych zajęć', 'Reviews from activities')}
                       </h2>
                       <div className="grid gap-4 sm:grid-cols-2">
                         {recentReviews.map((review) => (

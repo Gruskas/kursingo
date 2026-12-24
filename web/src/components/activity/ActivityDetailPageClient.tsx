@@ -21,6 +21,7 @@ import {
   IconMapPin,
   IconMessage,
   IconShieldCheck,
+  IconShoppingCart,
   IconSparkles,
   IconStar,
   IconUsers,
@@ -28,6 +29,7 @@ import {
 import { Container } from '@/components/design-system/Layout';
 import { deleteVoid, errorMessage, getJson, postJson } from '@/lib/api';
 import { downloadIcsEvent, googleCalendarUrl } from '@/lib/calendar';
+import { useCart } from '@/lib/cart';
 import {
   formatAgeRangeOr,
   formatDatetimeLocalPl,
@@ -306,7 +308,10 @@ interface BookingSectionProps {
 
 function BookingSection(props: BookingSectionProps) {
   const auth = useAuth();
+  const router = useRouter();
+  const cart = useCart();
   const { locale, tr } = useLocale();
+  const [cartFeedback, setCartFeedback] = useState<string | null>(null);
   const {
     activity,
     groups,
@@ -355,6 +360,68 @@ function BookingSection(props: BookingSectionProps) {
             entry.session_id === selectedSessionObj.id,
         ) ?? null
       : null;
+
+  const selectedGroupObj =
+    selectedSessionObj
+      ? groups.find((group) =>
+          group.upcoming_sessions.some((s) => s.id === selectedSessionObj.id),
+        ) ?? null
+      : null;
+
+  const selectedParticipantObj =
+    participants?.find((p) => p.id === selectedParticipant) ?? null;
+
+  const alreadyInCart = Boolean(
+    selectedSessionObj &&
+      selectedParticipant &&
+      cart.hasItem(selectedSessionObj.id, selectedParticipant),
+  );
+
+  const addSelectedToCart = (navigateToCheckout: boolean) => {
+    setCartFeedback(null);
+    if (!selectedSessionObj || !selectedGroupObj || !selectedParticipantObj) {
+      return;
+    }
+    const status = cart.addItem({
+      activityId: activity.id,
+      activitySlug: activity.slug,
+      activityTitle: activity.title,
+      organizerName: activity.organizer.display_name,
+      organizerSlug: activity.organizer.slug,
+      coverImageUrl: activity.cover_image_url,
+      groupId: selectedGroupObj.id,
+      groupName: selectedGroupObj.name,
+      sessionId: selectedSessionObj.id,
+      sessionStartsAt: selectedSessionObj.starts_at,
+      sessionEndsAt: selectedSessionObj.ends_at,
+      participantId: selectedParticipantObj.id,
+      participantName: participantDisplayName(
+        selectedParticipantObj.first_name,
+        selectedParticipantObj.last_name,
+      ),
+      priceMinor: activity.price_minor,
+      currency: activity.currency,
+    });
+    if (navigateToCheckout) {
+      router.push('/koszyk');
+      return;
+    }
+    if (status === 'added') {
+      setCartFeedback(
+        tr(
+          'Dodano do koszyka! Możesz wybrać kolejny termin/uczestnika lub przejść do płatności.',
+          'Added to cart! You can pick another session/participant or proceed to checkout.',
+        ),
+      );
+    } else if (status === 'full') {
+      setCartFeedback(
+        tr(
+          'Koszyk ma już maksymalną liczbę 20 pozycji.',
+          'Your cart already holds the maximum of 20 items.',
+        ),
+      );
+    }
+  };
 
   const selectedIsFull = Boolean(selectedSessionObj && selectedSessionObj.seats_left <= 0);
 
@@ -737,21 +804,88 @@ function BookingSection(props: BookingSectionProps) {
                 )}
               </p>
             ) : null}
-            <button
-              type="button"
-              disabled={
-                bookingBusy ||
-                !hasSessions ||
-                selectedSession === '' ||
-                selectedParticipant === ''
-              }
-              onClick={onBook}
-              className={composeButtonClasses('primary', 'md', true)}
-            >
-              {bookingBusy
-                ? tr('Rezerwowanie...', 'Booking...')
-                : tr('Zarezerwuj miejsce', 'Book a spot')}
-            </button>
+
+            {cartFeedback ? (
+              <p
+                role="status"
+                className="rounded-[var(--radius-control)] border border-brand-500/25 bg-brand-50/70 px-3 py-2 text-xs font-medium text-brand-700 dark:bg-brand-500/10 dark:text-brand-200"
+              >
+                {cartFeedback}
+              </p>
+            ) : null}
+
+            {alreadyInCart ? (
+              <div className="space-y-2">
+                <LinkButton href="/koszyk" variant="primary" size="md" fullWidth>
+                  <IconShoppingCart className="h-4 w-4" />
+                  {tr(
+                    `W koszyku — przejdź do płatności (${cart.count})`,
+                    `In cart — go to checkout (${cart.count})`,
+                  )}
+                </LinkButton>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (selectedSessionObj && selectedParticipant) {
+                      cart.removeItem(`${selectedSessionObj.id}:${selectedParticipant}`);
+                      setCartFeedback(null);
+                    }
+                  }}
+                  className={composeButtonClasses('ghost', 'sm', true, 'text-xs')}
+                >
+                  {tr('Usuń tę pozycję z koszyka', 'Remove this item from cart')}
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  disabled={
+                    bookingBusy ||
+                    !hasSessions ||
+                    selectedSession === '' ||
+                    selectedParticipant === ''
+                  }
+                  onClick={() => addSelectedToCart(true)}
+                  className={composeButtonClasses('primary', 'md', true)}
+                >
+                  {activity.price_minor === 0
+                    ? tr('Zarezerwuj miejsce', 'Book a spot')
+                    : tr('Przejdź do płatności', 'Proceed to payment')}
+                </button>
+                <button
+                  type="button"
+                  disabled={
+                    bookingBusy ||
+                    !hasSessions ||
+                    selectedSession === '' ||
+                    selectedParticipant === ''
+                  }
+                  onClick={() => addSelectedToCart(false)}
+                  className={composeButtonClasses('secondary', 'sm', true)}
+                >
+                  <IconShoppingCart className="h-4 w-4" />
+                  {tr('Dodaj do koszyka', 'Add to cart')}
+                </button>
+                {activity.price_minor === 0 ? (
+                  <button
+                    type="button"
+                    disabled={
+                      bookingBusy ||
+                      !hasSessions ||
+                      selectedSession === '' ||
+                      selectedParticipant === ''
+                    }
+                    onClick={onBook}
+                    className={composeButtonClasses('ghost', 'sm', true, 'text-xs')}
+                  >
+                    {bookingBusy
+                      ? tr('Rezerwowanie...', 'Booking...')
+                      : tr('Szybki zapis jednym kliknięciem', 'Quick 1-click booking')}
+                  </button>
+                ) : null}
+              </div>
+            )}
           </div>
         )}
 
@@ -763,7 +897,7 @@ function BookingSection(props: BookingSectionProps) {
                 <strong className="font-semibold text-ink">
                   {activity.price_minor === 0
                     ? tr('Zajęcia bezpłatne', 'Free activity')
-                    : tr('Płatność na miejscu u organizatora', 'Pay directly to the organizer')}
+                    : tr('Płatność online lub na miejscu', 'Pay online or on site')}
                 </strong>
                 {' — '}
                 {activity.price_minor === 0
@@ -772,8 +906,8 @@ function BookingSection(props: BookingSectionProps) {
                       'no fee is charged when booking.',
                     )
                   : tr(
-                      'Kursingo nie obciąża Twojej karty przy rezerwacji.',
-                      'Kursingo does not charge your card at booking.',
+                      'opłać kilka zapisów jednocześnie w koszyku (BLIK, karta, przelew) lub wybierz płatność u organizatora.',
+                      'pay for multiple bookings together in your cart (BLIK, card, transfer) or pay directly to the organizer.',
                     )}
               </li>
               <li>

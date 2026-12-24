@@ -207,6 +207,30 @@ export interface ActivityReviewsResponse {
   items: ActivityReviewDto[];
 }
 
+export interface OrganizerReviewDto {
+  id: string;
+  organizer_id: string;
+  user_id: string;
+  author_name: string;
+  author_avatar_url: string | null;
+  rating: number;
+  comment: string | null;
+  created_at: string;
+  updated_at: string;
+  is_own: boolean;
+  verified_attendance?: boolean;
+  organizer_reply?: string | null;
+  organizer_replied_at?: string | null;
+}
+
+export interface OrganizerReviewsResponse {
+  average_rating: number | null;
+  reviews_count: number;
+  can_review: boolean;
+  can_reply_as_organizer?: boolean;
+  items: OrganizerReviewDto[];
+}
+
 export interface ReplyReviewRequest {
   reply: string | null;
 }
@@ -295,16 +319,53 @@ export interface ParticipantInput {
 }
 
 export type BookingStatus = 'confirmed' | 'cancelled' | 'attended' | 'no_show';
+export type PaymentMethod = 'blik' | 'card' | 'transfer' | 'on_site' | 'free';
+export type PaymentStatus = 'pending' | 'paid' | 'pay_on_site' | 'refunded' | 'failed';
 
 export interface CreateBookingRequest {
   session_id: string;
   participant_id: string;
+  payment_method?: PaymentMethod | null;
+}
+
+export interface CheckoutItemRequest {
+  session_id: string;
+  participant_id: string;
+}
+
+export interface CheckoutRequest {
+  items: CheckoutItemRequest[];
+  payment_method: PaymentMethod;
+}
+
+export interface OrderSummary {
+  id: string;
+  order_number: string;
+  total_minor: number;
+  currency: string;
+  payment_method: PaymentMethod;
+  payment_provider: string;
+  payment_status: PaymentStatus;
+  items_count: number;
+  paid_at?: string | null;
+  created_at: string;
+}
+
+export interface OrderListResponse {
+  items: OrderSummary[];
+}
+
+export interface CheckoutResponse {
+  order: OrderSummary;
+  bookings: BookingSummary[];
+  redirect_url?: string | null;
 }
 
 export interface BookingSummary {
   id: string;
   activity_slug: string;
   activity_title: string;
+  organizer_slug?: string;
   organizer_name: string;
   group_id?: string;
   group_name: string;
@@ -318,6 +379,9 @@ export interface BookingSummary {
   status: BookingStatus;
   price_minor: number;
   currency: string;
+  order_id?: string | null;
+  payment_method?: PaymentMethod;
+  payment_status?: PaymentStatus;
   cover_image_url: string | null;
   created_at: string;
   cancellable: boolean;
@@ -649,6 +713,8 @@ export interface OrganizerRosterEntry {
   session_starts_at: string;
   session_ends_at: string;
   status: string;
+  payment_method?: string;
+  payment_status?: string;
   price_minor: number;
   currency: string;
   created_at: string;

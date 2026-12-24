@@ -147,6 +147,7 @@ export function routeTitleForPath(pathname: string, locale: Locale): string | nu
     '/logowanie': ['Zaloguj się — Kursingo', 'Log in — Kursingo'],
     '/rejestracja': ['Załóż konto — Kursingo', 'Sign up — Kursingo'],
     '/wiadomosci': ['Wiadomości — Kursingo', 'Messages — Kursingo'],
+    '/koszyk': ['Koszyk i płatność — Kursingo', 'Cart & checkout — Kursingo'],
   };
   const entry = map[pathname];
   if (!entry) return null;

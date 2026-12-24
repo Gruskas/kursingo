@@ -1,5 +1,7 @@
 //! Booking API (`/api/v1/bookings`). Seat reservations for owned participants.
 
+use std::collections::{BTreeMap, HashSet};
+
 use anyhow::anyhow;
 use axum::{
     Json,
@@ -7,8 +9,13 @@ use axum::{
     http::StatusCode,
 };
 use chrono::{DateTime, Utc};
-use kurs_shared::booking::{
-    BookingListResponse, BookingStatus, BookingSummary, CreateBookingRequest,
+use kurs_shared::{
+    auth::AuthUserResponse,
+    booking::{
+        BookingListResponse, BookingStatus, BookingSummary, CheckoutItemRequest, CheckoutRequest,
+        CheckoutResponse, CreateBookingRequest, OrderListResponse, OrderSummary, PaymentMethod,
+        PaymentStatus,
+    },
 };
 use sqlx::{AssertSqlSafe, PgPool};
 use uuid::Uuid;
@@ -18,11 +25,14 @@ use crate::{
     state::AppState,
 };
 
+const MAX_CHECKOUT_ITEMS: usize = 20;
+
 const BOOKING_SUMMARY_SELECT: &str = "\
 SELECT
     b.id,
     a.slug AS activity_slug,
     a.title AS activity_title,
+    op.slug AS organizer_slug,
     op.display_name AS organizer_name,
     b.group_id,
     g.name AS group_name,
@@ -35,6 +45,9 @@ SELECT
     b.status,
     b.price_minor,
     b.currency,
+    b.order_id,
+    b.payment_method,
+    b.payment_status,
     a.cover_image_url,
     CASE
         WHEN b.status IN ('confirmed', 'attended')
@@ -100,6 +113,7 @@ struct BookingSummaryRow {
     id: Uuid,
     activity_slug: String,
     activity_title: String,
+    organizer_slug: String,
     organizer_name: String,
     group_id: Uuid,
     group_name: String,
@@ -112,6 +126,9 @@ struct BookingSummaryRow {
     status: String,
     price_minor: i64,
     currency: String,
+    order_id: Option<Uuid>,
+    payment_method: String,
+    payment_status: String,
     cover_image_url: Option<String>,
     chat_thread_id: Option<Uuid>,
     group_chat_thread_id: Option<Uuid>,
@@ -125,6 +142,18 @@ fn into_booking_summary(
     let status = BookingStatus::parse(&row.status).ok_or_else(|| {
         AppError::Internal(anyhow!("invalid booking status in DB: {}", row.status))
     })?;
+    let payment_method = PaymentMethod::parse(&row.payment_method).ok_or_else(|| {
+        AppError::Internal(anyhow!(
+            "invalid booking payment_method in DB: {}",
+            row.payment_method
+        ))
+    })?;
+    let payment_status = PaymentStatus::parse(&row.payment_status).ok_or_else(|| {
+        AppError::Internal(anyhow!(
+            "invalid booking payment_status in DB: {}",
+            row.payment_status
+        ))
+    })?;
     let cancellable = status == BookingStatus::Confirmed && row.session_starts_at > now;
     let participant_name = participant_name(
         &row.participant_first_name,
@@ -135,6 +164,7 @@ fn into_booking_summary(
         id: row.id.to_string(),
         activity_slug: row.activity_slug,
         activity_title: row.activity_title,
+        organizer_slug: row.organizer_slug,
         organizer_name: row.organizer_name,
         group_id: row.group_id.to_string(),
         group_name: row.group_name,
@@ -145,13 +175,41 @@ fn into_booking_summary(
         session_ends_at: row.session_ends_at.to_rfc3339(),
         status,
         price_minor: row.price_minor,
-        currency: row.currency,
+        currency: row.currency.trim().to_string(),
+        order_id: row.order_id.map(|id| id.to_string()),
+        payment_method,
+        payment_status,
         cover_image_url: row.cover_image_url,
         chat_thread_id: row.chat_thread_id.map(|id| id.to_string()),
         group_chat_thread_id: row.group_chat_thread_id.map(|id| id.to_string()),
         created_at: row.created_at.to_rfc3339(),
         cancellable,
     })
+}
+
+async fn load_booking_summaries_by_ids(
+    pool: &PgPool,
+    user_id: Uuid,
+    booking_ids: &[Uuid],
+) -> Result<Vec<BookingSummary>, AppError> {
+    let sql = format!(
+        "{BOOKING_SUMMARY_SELECT}
+         WHERE b.id = ANY($1) AND b.user_id = $2
+         ORDER BY s.starts_at ASC, b.created_at ASC"
+    );
+    let rows = sqlx::query_as::<_, BookingSummaryRow>(AssertSqlSafe(sql))
+        .bind(booking_ids)
+        .bind(user_id)
+        .fetch_all(pool)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+    let now = Utc::now();
+    let mut items = Vec::with_capacity(rows.len());
+    for row in rows {
+        items.push(into_booking_summary(row, now)?);
+    }
+    Ok(items)
 }
 
 async fn load_booking_summary(
@@ -193,8 +251,100 @@ struct CancellableBookingRow {
     activity_id: Uuid,
     group_id: Uuid,
     session_id: Uuid,
+    order_id: Option<Uuid>,
+    payment_status: String,
+    price_minor: i64,
     status: String,
     starts_at: DateTime<Utc>,
+}
+
+#[derive(sqlx::FromRow)]
+struct OrderSummaryRow {
+    id: Uuid,
+    order_number: String,
+    total_minor: i64,
+    currency: String,
+    payment_method: String,
+    payment_provider: String,
+    payment_status: String,
+    items_count: i64,
+    paid_at: Option<DateTime<Utc>>,
+    created_at: DateTime<Utc>,
+}
+
+fn into_order_summary(row: OrderSummaryRow) -> Result<OrderSummary, AppError> {
+    let payment_method = PaymentMethod::parse(&row.payment_method).ok_or_else(|| {
+        AppError::Internal(anyhow!(
+            "invalid order payment_method in DB: {}",
+            row.payment_method
+        ))
+    })?;
+    let payment_status = PaymentStatus::parse(&row.payment_status).ok_or_else(|| {
+        AppError::Internal(anyhow!(
+            "invalid order payment_status in DB: {}",
+            row.payment_status
+        ))
+    })?;
+    Ok(OrderSummary {
+        id: row.id.to_string(),
+        order_number: row.order_number,
+        total_minor: row.total_minor,
+        currency: row.currency.trim().to_string(),
+        payment_method,
+        payment_provider: row.payment_provider,
+        payment_status,
+        items_count: row.items_count,
+        paid_at: row.paid_at.map(|ts| ts.to_rfc3339()),
+        created_at: row.created_at.to_rfc3339(),
+    })
+}
+
+fn generate_order_number(now: DateTime<Utc>) -> String {
+    let suffix = Uuid::new_v4().simple().to_string();
+    format!(
+        "KRS-{}-{}",
+        now.format("%Y%m%d"),
+        suffix[..8].to_ascii_uppercase()
+    )
+}
+
+/// Gateway settlement boundary prepared for future uPay integration.
+///
+/// Currently settles online methods (`blik`, `card`, `transfer`) immediately in
+/// `sandbox_upay` mode without external API keys; when uPay is connected, online
+/// payments can start in `PaymentStatus::Pending` and return a uPay `redirect_url`.
+fn resolve_payment_settlement(
+    requested: PaymentMethod,
+    total_minor: i64,
+    now: DateTime<Utc>,
+) -> (
+    PaymentMethod,
+    &'static str,
+    PaymentStatus,
+    Option<String>,
+    Option<DateTime<Utc>>,
+) {
+    if total_minor == 0 {
+        return (PaymentMethod::Free, "none", PaymentStatus::Paid, None, Some(now));
+    }
+    if requested.is_online() {
+        let sim_tx = format!("upay-sim-{}", Uuid::new_v4().simple());
+        (
+            requested,
+            "sandbox_upay",
+            PaymentStatus::Paid,
+            Some(sim_tx),
+            Some(now),
+        )
+    } else {
+        (
+            PaymentMethod::OnSite,
+            "on_site",
+            PaymentStatus::PayOnSite,
+            None,
+            None,
+        )
+    }
 }
 
 /// Enrolls the account owner in both the activity's general chat and the booked group's chat
@@ -257,147 +407,355 @@ pub async fn list_bookings(
     Ok(Json(BookingListResponse { items }))
 }
 
-/// `POST /api/v1/bookings` — reserve a seat for a participant.
-pub async fn create_booking(
-    AuthenticatedUser(user): AuthenticatedUser,
-    State(state): State<AppState>,
-    Json(payload): Json<CreateBookingRequest>,
-) -> Result<(StatusCode, Json<BookingSummary>), AppError> {
-    let pool = require_pg(&state)?;
+/// Core transactional checkout shared by single booking (`POST /api/v1/bookings`)
+/// and multi-item cart checkout (`POST /api/v1/bookings/checkout`).
+async fn execute_checkout(
+    pool: &PgPool,
+    user: &AuthUserResponse,
+    raw_items: Vec<CheckoutItemRequest>,
+    requested_payment_method: PaymentMethod,
+) -> Result<CheckoutResponse, AppError> {
+    if raw_items.is_empty() {
+        return Err(AppError::BadRequest(
+            "Koszyk jest pusty — dodaj co najmniej jeden termin zajęć.".to_string(),
+        ));
+    }
+    if raw_items.len() > MAX_CHECKOUT_ITEMS {
+        return Err(AppError::BadRequest(format!(
+            "Jednorazowo możesz opłacić maksymalnie {MAX_CHECKOUT_ITEMS} pozycji w koszyku."
+        )));
+    }
+
     let user_id = Uuid::parse_str(&user.id).map_err(|err| AppError::Internal(err.into()))?;
-    let session_id = parse_uuid(&payload.session_id, "terminu")?;
-    let participant_id = parse_uuid(&payload.participant_id, "uczestnika")?;
+
+    let mut pairs: Vec<(Uuid, Uuid)> = Vec::with_capacity(raw_items.len());
+    let mut seen_pairs: HashSet<(Uuid, Uuid)> = HashSet::with_capacity(raw_items.len());
+    let mut requested_per_session: BTreeMap<Uuid, Vec<Uuid>> = BTreeMap::new();
+    let mut participant_ids: Vec<Uuid> = Vec::with_capacity(raw_items.len());
+
+    for item in raw_items {
+        let session_id = parse_uuid(&item.session_id, "terminu")?;
+        let participant_id = parse_uuid(&item.participant_id, "uczestnika")?;
+        if !seen_pairs.insert((session_id, participant_id)) {
+            return Err(AppError::Conflict(
+                "Koszyk zawiera zduplikowany zapis tego samego uczestnika na ten sam termin."
+                    .to_string(),
+            ));
+        }
+        pairs.push((session_id, participant_id));
+        requested_per_session
+            .entry(session_id)
+            .or_default()
+            .push(participant_id);
+        if !participant_ids.contains(&participant_id) {
+            participant_ids.push(participant_id);
+        }
+    }
 
     let mut tx = pool
         .begin()
         .await
         .map_err(|err| AppError::Internal(err.into()))?;
 
-    let session = sqlx::query_as::<_, BookableSessionRow>(
-        "SELECT
-            s.id,
-            s.group_id,
-            g.name AS group_name,
-            g.activity_id,
-            op.user_id AS organizer_user_id,
-            s.starts_at,
-            s.status AS session_status,
-            s.capacity_override,
-            g.capacity AS group_capacity,
-            g.is_active AS group_is_active,
-            a.status AS activity_status,
-            a.price_minor,
-            a.currency
-         FROM activity_sessions s
-         INNER JOIN activity_groups g ON g.id = s.group_id
-         INNER JOIN activities a ON a.id = g.activity_id
-         INNER JOIN organizer_profiles op ON op.id = a.organizer_id
-         WHERE s.id = $1
-         FOR UPDATE OF s",
+    // Verify all participants belong to the caller in a single query.
+    let owned_participants: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM participants WHERE owner_user_id = $1 AND id = ANY($2)",
     )
-    .bind(session_id)
-    .fetch_optional(&mut *tx)
+    .bind(user_id)
+    .bind(&participant_ids)
+    .fetch_all(&mut *tx)
     .await
-    .map_err(|err| AppError::Internal(err.into()))?
-    .ok_or(AppError::NotFound)?;
+    .map_err(|err| AppError::Internal(err.into()))?;
 
-    let now = Utc::now();
-    if session.session_status != "scheduled" {
-        return Err(AppError::Conflict(
-            "Ten termin nie jest już dostępny.".to_string(),
-        ));
-    }
-    if session.starts_at <= now {
-        return Err(AppError::Conflict(
-            "Nie można zarezerwować terminu, który już się rozpoczął.".to_string(),
-        ));
-    }
-    if !session.group_is_active {
-        return Err(AppError::Conflict(
-            "Zapisy na tę grupę są zamknięte.".to_string(),
-        ));
-    }
-    if session.activity_status != "published" {
-        return Err(AppError::Conflict(
-            "Te zajęcia nie są już dostępne.".to_string(),
-        ));
-    }
-
-    let owner_user_id =
-        sqlx::query_scalar::<_, Uuid>("SELECT owner_user_id FROM participants WHERE id = $1")
-            .bind(participant_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(|err| AppError::Internal(err.into()))?;
-
-    if owner_user_id != Some(user_id) {
+    if owned_participants.len() != participant_ids.len() {
         return Err(AppError::NotFound);
     }
 
-    let confirmed_count = sqlx::query_scalar::<_, i64>(
-        "SELECT COUNT(*) FROM bookings WHERE session_id = $1 AND status = 'confirmed'",
+    let now = Utc::now();
+    let mut locked_sessions: BTreeMap<Uuid, BookableSessionRow> = BTreeMap::new();
+    let mut total_minor: i64 = 0;
+    let mut order_currency: Option<String> = None;
+
+    // Lock distinct sessions in deterministic UUID order (BTreeMap) to prevent deadlocks.
+    for (&session_id, session_participants) in &requested_per_session {
+        let session = sqlx::query_as::<_, BookableSessionRow>(
+            "SELECT
+                s.id,
+                s.group_id,
+                g.name AS group_name,
+                g.activity_id,
+                op.user_id AS organizer_user_id,
+                s.starts_at,
+                s.status AS session_status,
+                s.capacity_override,
+                g.capacity AS group_capacity,
+                g.is_active AS group_is_active,
+                a.status AS activity_status,
+                a.price_minor,
+                a.currency
+             FROM activity_sessions s
+             INNER JOIN activity_groups g ON g.id = s.group_id
+             INNER JOIN activities a ON a.id = g.activity_id
+             INNER JOIN organizer_profiles op ON op.id = a.organizer_id
+             WHERE s.id = $1
+             FOR UPDATE OF s",
+        )
+        .bind(session_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?
+        .ok_or(AppError::NotFound)?;
+
+        if session.session_status != "scheduled" {
+            return Err(AppError::Conflict(
+                "Jeden z wybranych terminów nie jest już dostępny.".to_string(),
+            ));
+        }
+        if session.starts_at <= now {
+            return Err(AppError::Conflict(
+                "Nie można zarezerwować terminu, który już się rozpoczął.".to_string(),
+            ));
+        }
+        if !session.group_is_active {
+            return Err(AppError::Conflict(
+                "Zapisy na wybraną grupę są zamknięte.".to_string(),
+            ));
+        }
+        if session.activity_status != "published" {
+            return Err(AppError::Conflict(
+                "Wybrane zajęcia nie są już dostępne.".to_string(),
+            ));
+        }
+
+        let confirmed_count = sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*) FROM bookings WHERE session_id = $1 AND status = 'confirmed'",
+        )
+        .bind(session.id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+        let capacity = i64::from(session.capacity_override.unwrap_or(session.group_capacity));
+        let needed = session_participants.len() as i64;
+        if confirmed_count + needed > capacity {
+            return Err(AppError::Conflict(
+                if needed > 1 {
+                    "Brak wystarczającej liczby wolnych miejsc na jeden z wybranych terminów."
+                        .to_string()
+                } else {
+                    "Brak wolnych miejsc na ten termin.".to_string()
+                },
+            ));
+        }
+
+        let curr = session.currency.trim().to_ascii_uppercase();
+        if let Some(ref existing) = order_currency {
+            if existing != &curr {
+                return Err(AppError::BadRequest(
+                    "Wszystkie pozycje w jednym zamówieniu muszą mieć tę samą walutę."
+                        .to_string(),
+                ));
+            }
+        } else {
+            order_currency = Some(curr);
+        }
+
+        total_minor = total_minor.saturating_add(session.price_minor.saturating_mul(needed));
+        locked_sessions.insert(session_id, session);
+    }
+
+    let currency = order_currency.unwrap_or_else(|| "PLN".to_string());
+    let (effective_method, provider, payment_status, external_payment_id, paid_at) =
+        resolve_payment_settlement(requested_payment_method, total_minor, now);
+    let order_number = generate_order_number(now);
+
+    let (order_id, order_created_at) = sqlx::query_as::<_, (Uuid, DateTime<Utc>)>(
+        "INSERT INTO orders
+            (order_number, user_id, total_minor, currency, payment_method, payment_provider, payment_status, external_payment_id, paid_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+         RETURNING id, created_at",
     )
-    .bind(session.id)
+    .bind(&order_number)
+    .bind(user_id)
+    .bind(total_minor)
+    .bind(&currency)
+    .bind(effective_method.as_str())
+    .bind(provider)
+    .bind(payment_status.as_str())
+    .bind(&external_payment_id)
+    .bind(paid_at)
     .fetch_one(&mut *tx)
     .await
     .map_err(|err| AppError::Internal(err.into()))?;
 
-    let capacity = session.capacity_override.unwrap_or(session.group_capacity);
-    if confirmed_count >= i64::from(capacity) {
-        return Err(AppError::Conflict(
-            "Brak wolnych miejsc na ten termin.".to_string(),
-        ));
-    }
+    let mut booking_ids: Vec<Uuid> = Vec::with_capacity(pairs.len());
+    let mut enrolled_groups: HashSet<Uuid> = HashSet::new();
 
-    let insert_result = sqlx::query_scalar::<_, Uuid>(
-        "INSERT INTO bookings (user_id, activity_id, group_id, session_id, participant_id, price_minor, currency)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
-         RETURNING id",
-    )
-    .bind(user_id)
-    .bind(session.activity_id)
-    .bind(session.group_id)
-    .bind(session.id)
-    .bind(participant_id)
-    .bind(session.price_minor)
-    .bind(&session.currency)
-    .fetch_one(&mut *tx)
-    .await;
+    for (session_id, participant_id) in &pairs {
+        let session = locked_sessions
+            .get(session_id)
+            .ok_or_else(|| AppError::Internal(anyhow!("missing locked session")))?;
+        let item_method = if session.price_minor == 0 {
+            PaymentMethod::Free
+        } else {
+            effective_method
+        };
+        let item_status = if session.price_minor == 0 {
+            PaymentStatus::Paid
+        } else {
+            payment_status
+        };
 
-    let booking_id = match insert_result {
-        Ok(id) => id,
-        Err(sqlx::Error::Database(db_err)) if db_err.code().as_deref() == Some("23505") => {
-            return Err(AppError::Conflict(
-                "Ten uczestnik ma już rezerwację na ten termin.".to_string(),
-            ));
-        }
-        Err(err) => return Err(AppError::Internal(err.into())),
-    };
-
-    sqlx::query("DELETE FROM session_waitlist WHERE session_id = $1 AND participant_id = $2")
+        let insert_result = sqlx::query_scalar::<_, Uuid>(
+            "INSERT INTO bookings
+                (user_id, activity_id, group_id, session_id, participant_id, price_minor, currency, order_id, payment_method, payment_status)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+             RETURNING id",
+        )
+        .bind(user_id)
+        .bind(session.activity_id)
+        .bind(session.group_id)
         .bind(session.id)
-        .bind(participant_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(|err| AppError::Internal(err.into()))?;
+        .bind(*participant_id)
+        .bind(session.price_minor)
+        .bind(&session.currency)
+        .bind(order_id)
+        .bind(item_method.as_str())
+        .bind(item_status.as_str())
+        .fetch_one(&mut *tx)
+        .await;
 
-    enroll_in_activity_chats(
-        &mut tx,
-        session.activity_id,
-        session.group_id,
-        &session.group_name,
-        session.organizer_user_id,
-        user_id,
-        &user.display_name,
-    )
-    .await?;
+        let booking_id = match insert_result {
+            Ok(id) => id,
+            Err(sqlx::Error::Database(db_err)) if db_err.code().as_deref() == Some("23505") => {
+                return Err(AppError::Conflict(
+                    "Ten uczestnik ma już rezerwację na ten termin.".to_string(),
+                ));
+            }
+            Err(err) => return Err(AppError::Internal(err.into())),
+        };
+        booking_ids.push(booking_id);
+
+        sqlx::query("DELETE FROM session_waitlist WHERE session_id = $1 AND participant_id = $2")
+            .bind(session.id)
+            .bind(*participant_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))?;
+
+        if enrolled_groups.insert(session.group_id) {
+            enroll_in_activity_chats(
+                &mut tx,
+                session.activity_id,
+                session.group_id,
+                &session.group_name,
+                session.organizer_user_id,
+                user_id,
+                &user.display_name,
+            )
+            .await?;
+        }
+    }
 
     tx.commit()
         .await
         .map_err(|err| AppError::Internal(err.into()))?;
 
-    let summary = load_booking_summary(pool, user_id, booking_id).await?;
+    let bookings = load_booking_summaries_by_ids(pool, user_id, &booking_ids).await?;
+    let order = OrderSummary {
+        id: order_id.to_string(),
+        order_number,
+        total_minor,
+        currency,
+        payment_method: effective_method,
+        payment_provider: provider.to_string(),
+        payment_status,
+        items_count: bookings.len() as i64,
+        paid_at: paid_at.map(|ts| ts.to_rfc3339()),
+        created_at: order_created_at.to_rfc3339(),
+    };
+
+    Ok(CheckoutResponse {
+        order,
+        bookings,
+        redirect_url: None,
+    })
+}
+
+/// `POST /api/v1/bookings` — reserve a single seat for a participant.
+pub async fn create_booking(
+    AuthenticatedUser(user): AuthenticatedUser,
+    State(state): State<AppState>,
+    Json(payload): Json<CreateBookingRequest>,
+) -> Result<(StatusCode, Json<BookingSummary>), AppError> {
+    let pool = require_pg(&state)?;
+    let checkout = execute_checkout(
+        pool,
+        &user,
+        vec![CheckoutItemRequest {
+            session_id: payload.session_id,
+            participant_id: payload.participant_id,
+        }],
+        payload.payment_method.unwrap_or(PaymentMethod::OnSite),
+    )
+    .await?;
+
+    let summary = checkout
+        .bookings
+        .into_iter()
+        .next()
+        .ok_or_else(|| AppError::Internal(anyhow!("missing created booking summary")))?;
     Ok((StatusCode::CREATED, Json(summary)))
+}
+
+/// `POST /api/v1/bookings/checkout` — atomic multi-item cart checkout & payment settlement.
+pub async fn checkout_cart(
+    AuthenticatedUser(user): AuthenticatedUser,
+    State(state): State<AppState>,
+    Json(payload): Json<CheckoutRequest>,
+) -> Result<(StatusCode, Json<CheckoutResponse>), AppError> {
+    let pool = require_pg(&state)?;
+    let response = execute_checkout(pool, &user, payload.items, payload.payment_method).await?;
+    Ok((StatusCode::CREATED, Json(response)))
+}
+
+/// `GET /api/v1/orders` — current user's checkout orders and payment history.
+pub async fn list_orders(
+    AuthenticatedUser(user): AuthenticatedUser,
+    State(state): State<AppState>,
+) -> Result<Json<OrderListResponse>, AppError> {
+    let pool = require_pg(&state)?;
+    let user_id = Uuid::parse_str(&user.id).map_err(|err| AppError::Internal(err.into()))?;
+
+    let rows = sqlx::query_as::<_, OrderSummaryRow>(
+        "SELECT
+            o.id,
+            o.order_number,
+            o.total_minor,
+            o.currency,
+            o.payment_method,
+            o.payment_provider,
+            o.payment_status,
+            COUNT(b.id)::BIGINT AS items_count,
+            o.paid_at,
+            o.created_at
+         FROM orders o
+         LEFT JOIN bookings b ON b.order_id = o.id
+         WHERE o.user_id = $1
+         GROUP BY o.id
+         ORDER BY o.created_at DESC
+         LIMIT 100",
+    )
+    .bind(user_id)
+    .fetch_all(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    let mut items = Vec::with_capacity(rows.len());
+    for row in rows {
+        items.push(into_order_summary(row)?);
+    }
+    Ok(Json(OrderListResponse { items }))
 }
 
 /// `POST /api/v1/bookings/{id}/cancel` — cancel a confirmed reservation.
@@ -416,7 +774,15 @@ pub async fn cancel_booking(
         .map_err(|err| AppError::Internal(err.into()))?;
 
     let booking = sqlx::query_as::<_, CancellableBookingRow>(
-        "SELECT b.activity_id, b.group_id, b.session_id, b.status, s.starts_at
+        "SELECT
+            b.activity_id,
+            b.group_id,
+            b.session_id,
+            b.order_id,
+            b.payment_status,
+            b.price_minor,
+            b.status,
+            s.starts_at
          FROM bookings b
          INNER JOIN activity_sessions s ON s.id = b.session_id
          WHERE b.id = $1 AND b.user_id = $2
@@ -456,16 +822,45 @@ pub async fn cancel_booking(
         ));
     }
 
+    let next_payment_status = if booking.payment_status == "paid" && booking.price_minor > 0 {
+        "refunded"
+    } else {
+        booking.payment_status.as_str()
+    };
+
     sqlx::query(
         "UPDATE bookings
-         SET status = 'cancelled', cancelled_at = NOW(), updated_at = NOW()
+         SET status = 'cancelled',
+             payment_status = $3,
+             cancelled_at = NOW(),
+             updated_at = NOW()
          WHERE id = $1 AND user_id = $2",
     )
     .bind(booking_id)
     .bind(user_id)
+    .bind(next_payment_status)
     .execute(&mut *tx)
     .await
     .map_err(|err| AppError::Internal(err.into()))?;
+
+    if let Some(order_id) = booking.order_id
+        && next_payment_status == "refunded"
+    {
+        sqlx::query(
+            "UPDATE orders
+             SET payment_status = 'refunded'
+             WHERE id = $1
+               AND payment_status = 'paid'
+               AND NOT EXISTS (
+                   SELECT 1 FROM bookings b2
+                   WHERE b2.order_id = $1 AND b2.status <> 'cancelled'
+               )",
+        )
+        .bind(order_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+    }
 
     chat_routes::revoke_chat_access_if_no_active_booking(
         &mut tx,
@@ -518,6 +913,7 @@ mod tests {
             id: Uuid::new_v4(),
             activity_slug: "hiszpanski-dla-dzieci".to_string(),
             activity_title: "Hiszpański dla dzieci".to_string(),
+            organizer_slug: "lingua".to_string(),
             organizer_name: "Lingua".to_string(),
             group_id: Uuid::new_v4(),
             group_name: "Grupa A".to_string(),
@@ -530,11 +926,41 @@ mod tests {
             status: status.to_string(),
             price_minor: 9_500,
             currency: "PLN".to_string(),
+            order_id: None,
+            payment_method: "blik".to_string(),
+            payment_status: "paid".to_string(),
             cover_image_url: None,
             chat_thread_id: None,
             group_chat_thread_id: None,
             created_at: Utc::now(),
         }
+    }
+
+    #[test]
+    fn resolves_free_online_and_on_site_settlements() {
+        let now = Utc::now();
+        let (free_m, free_p, free_s, _, free_paid) =
+            resolve_payment_settlement(PaymentMethod::Blik, 0, now);
+        assert_eq!(free_m, PaymentMethod::Free);
+        assert_eq!(free_p, "none");
+        assert_eq!(free_s, PaymentStatus::Paid);
+        assert!(free_paid.is_some());
+
+        let (blik_m, blik_p, blik_s, blik_tx, blik_paid) =
+            resolve_payment_settlement(PaymentMethod::Blik, 12_000, now);
+        assert_eq!(blik_m, PaymentMethod::Blik);
+        assert_eq!(blik_p, "sandbox_upay");
+        assert_eq!(blik_s, PaymentStatus::Paid);
+        assert!(blik_tx.is_some());
+        assert!(blik_paid.is_some());
+
+        let (onsite_m, onsite_p, onsite_s, onsite_tx, onsite_paid) =
+            resolve_payment_settlement(PaymentMethod::OnSite, 12_000, now);
+        assert_eq!(onsite_m, PaymentMethod::OnSite);
+        assert_eq!(onsite_p, "on_site");
+        assert_eq!(onsite_s, PaymentStatus::PayOnSite);
+        assert!(onsite_tx.is_none());
+        assert!(onsite_paid.is_none());
     }
 
     #[test]

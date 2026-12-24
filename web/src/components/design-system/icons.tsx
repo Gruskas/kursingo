@@ -472,3 +472,22 @@ export function IconMail({ className }: IconProps) {
     </svg>
   );
 }
+
+export function IconShoppingCart({ className }: IconProps) {
+  return (
+    <svg {...baseProps(className)}>
+      <circle cx="9" cy="20" r="1.5" />
+      <circle cx="17" cy="20" r="1.5" />
+      <path d="M3 4h2l2.2 10.5a2 2 0 0 0 2 1.5h7.9a2 2 0 0 0 1.95-1.55L20.5 7H6.2" />
+    </svg>
+  );
+}
+
+export function IconCreditCard({ className }: IconProps) {
+  return (
+    <svg {...baseProps(className)}>
+      <rect x="2.5" y="5" width="19" height="14" rx="2.5" />
+      <path d="M2.5 10h19M6.5 15h4" />
+    </svg>
+  );
+}

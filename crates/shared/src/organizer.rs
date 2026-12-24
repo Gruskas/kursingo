@@ -391,6 +391,10 @@ pub struct OrganizerRosterEntry {
     pub session_starts_at: String,
     pub session_ends_at: String,
     pub status: String,
+    #[serde(default)]
+    pub payment_method: String,
+    #[serde(default)]
+    pub payment_status: String,
     pub price_minor: i64,
     pub currency: String,
     pub created_at: String,

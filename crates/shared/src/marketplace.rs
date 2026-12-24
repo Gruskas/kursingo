@@ -304,6 +304,38 @@ pub struct ActivityReviewsResponse {
     pub items: Vec<ActivityReviewDto>,
 }
 
+/// Single direct review item for an organizer profile.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OrganizerReviewDto {
+    pub id: String,
+    pub organizer_id: String,
+    pub user_id: String,
+    pub author_name: String,
+    pub author_avatar_url: Option<String>,
+    pub rating: i16,
+    pub comment: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+    pub is_own: bool,
+    #[serde(default)]
+    pub verified_attendance: bool,
+    #[serde(default)]
+    pub organizer_reply: Option<String>,
+    #[serde(default)]
+    pub organizer_replied_at: Option<String>,
+}
+
+/// `GET /api/v1/organizers/{slug}/reviews` response.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OrganizerReviewsResponse {
+    pub average_rating: Option<f64>,
+    pub reviews_count: i64,
+    pub can_review: bool,
+    #[serde(default)]
+    pub can_reply_as_organizer: bool,
+    pub items: Vec<OrganizerReviewDto>,
+}
+
 /// `PUT /api/v1/organizer/reviews/{review_id}/reply` payload.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReplyReviewRequest {

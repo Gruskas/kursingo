@@ -231,6 +231,15 @@ fn build_router(state: AppState) -> Router {
             "/api/v1/organizers/{slug}",
             get(engagement_routes::get_public_organizer),
         )
+        .route(
+            "/api/v1/organizers/{slug}/reviews",
+            get(engagement_routes::list_organizer_reviews)
+                .post(engagement_routes::upsert_organizer_review),
+        )
+        .route(
+            "/api/v1/organizers/{slug}/reviews/{id}",
+            delete(engagement_routes::delete_organizer_review),
+        )
         .route("/api/v1/favorites", get(engagement_routes::list_favorites))
         .route(
             "/api/v1/favorites/ids",
@@ -260,13 +269,25 @@ fn build_router(state: AppState) -> Router {
             put(engagement_routes::reply_to_review),
         )
         .route(
+            "/api/v1/organizer/organizer-reviews/{review_id}/reply",
+            put(engagement_routes::reply_to_organizer_review),
+        )
+        .route(
             "/api/v1/bookings",
             get(booking_routes::list_bookings).post(booking_routes::create_booking),
+        )
+        .route(
+            "/api/v1/bookings/checkout",
+            post(booking_routes::checkout_cart).route_layer(middleware::from_fn_with_state(
+                action_limiter.clone(),
+                rate_limit::rate_limit_middleware,
+            )),
         )
         .route(
             "/api/v1/bookings/{id}/cancel",
             post(booking_routes::cancel_booking),
         )
+        .route("/api/v1/orders", get(booking_routes::list_orders))
         .route("/api/v1/chat/events", get(chat_routes::chat_events_stream))
         .route("/api/v1/chat/threads", get(chat_routes::list_threads))
         .route("/api/v1/chat/unread", get(chat_routes::unread_count))

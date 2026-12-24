@@ -4,6 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 
+import { CartBadge } from '@/components/CartBadge';
 import { ChatBadge } from '@/components/ChatBadge';
 import { LanguageToggle } from '@/components/LanguageToggle';
 import { ThemeToggle } from '@/components/ThemeToggle';
@@ -90,6 +91,7 @@ export function Navbar() {
         </nav>
 
         <div className="hidden md:flex items-center justify-self-end gap-2.5">
+          <CartBadge />
           <ChatBadge />
           <LanguageToggle />
           <ThemeToggle />
@@ -139,6 +141,7 @@ export function Navbar() {
         </div>
 
         <div className="flex items-center gap-2 md:hidden">
+          <CartBadge className="h-10 w-10" />
           <ChatBadge />
           <LanguageToggle className="h-10" />
           <ThemeToggle className="h-10 w-10" />

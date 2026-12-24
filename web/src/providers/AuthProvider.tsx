@@ -12,6 +12,7 @@ import {
 import { usePathname, useRouter } from 'next/navigation';
 
 import { getJson, postJson } from '@/lib/api';
+import { clearCart } from '@/lib/cart';
 import { trCurrent } from '@/lib/i18n';
 import type {
   AccountMode,
@@ -218,6 +219,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // A failed logout still clears the local session.
     }
+    clearCart();
     clearSession();
   }, [clearSession]);
 

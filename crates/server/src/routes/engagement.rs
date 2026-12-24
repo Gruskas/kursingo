@@ -18,9 +18,10 @@ use kurs_shared::{
     auth::AccountRole,
     marketplace::{
         ActivityReviewDto, ActivityReviewsResponse, ActivitySummary, DeliveryModeDto,
-        FavoriteIdsResponse, FavoriteListResponse, PriceUnitDto, PublicOrganizerProfile,
-        PublicOrganizerReview, PublicOrganizerSession, ReplyReviewRequest, UpsertReviewRequest,
-        WaitlistEntryDto, WaitlistJoinRequest, WaitlistListResponse, is_valid_slug,
+        FavoriteIdsResponse, FavoriteListResponse, OrganizerReviewDto, OrganizerReviewsResponse,
+        PriceUnitDto, PublicOrganizerProfile, PublicOrganizerReview, PublicOrganizerSession,
+        ReplyReviewRequest, UpsertReviewRequest, WaitlistEntryDto, WaitlistJoinRequest,
+        WaitlistListResponse, is_valid_slug,
     },
 };
 use sqlx::PgPool;
@@ -250,11 +251,18 @@ pub async fn get_public_organizer(
          INNER JOIN users u ON u.id = o.user_id
          LEFT JOIN LATERAL (
             SELECT
-                AVG(ar.rating)::DOUBLE PRECISION AS average_rating,
+                AVG(combined.rating)::DOUBLE PRECISION AS average_rating,
                 COUNT(*)::BIGINT AS reviews_count
-            FROM activity_reviews ar
-            INNER JOIN activities a ON a.id = ar.activity_id
-            WHERE a.organizer_id = o.id AND a.status = 'published'
+            FROM (
+                SELECT ar.rating
+                FROM activity_reviews ar
+                INNER JOIN activities a ON a.id = ar.activity_id
+                WHERE a.organizer_id = o.id AND a.status = 'published'
+                UNION ALL
+                SELECT orv.rating
+                FROM organizer_reviews orv
+                WHERE orv.organizer_id = o.id
+            ) combined
          ) r_agg ON TRUE
          WHERE o.slug = $1 AND u.is_active = TRUE",
     )
@@ -729,6 +737,307 @@ pub async fn reply_to_review(
 
     Ok(Json(
         load_reviews_response(pool, activity_id, Some(user_id)).await?,
+    ))
+}
+
+// ---------------------------------------------------------------------------
+// Direct organizer reviews
+// ---------------------------------------------------------------------------
+
+#[derive(sqlx::FromRow)]
+struct OrganizerReviewRow {
+    id: Uuid,
+    organizer_id: Uuid,
+    user_id: Uuid,
+    author_name: String,
+    author_avatar_url: Option<String>,
+    rating: i16,
+    comment: Option<String>,
+    created_at: DateTime<Utc>,
+    updated_at: DateTime<Utc>,
+    verified_attendance: bool,
+    organizer_reply: Option<String>,
+    organizer_replied_at: Option<DateTime<Utc>>,
+}
+
+async fn user_can_review_organizer(
+    pool: &PgPool,
+    organizer_id: Uuid,
+    organizer_user_id: Uuid,
+    user_id: Uuid,
+) -> Result<bool, AppError> {
+    if organizer_user_id == user_id {
+        return Ok(false);
+    }
+    sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(
+            SELECT 1
+            FROM bookings b
+            INNER JOIN activities a ON a.id = b.activity_id
+            INNER JOIN activity_sessions s ON s.id = b.session_id
+            WHERE a.organizer_id = $1
+              AND b.user_id = $2
+              AND (b.status = 'attended' OR (b.status = 'confirmed' AND s.ends_at <= NOW()))
+         )",
+    )
+    .bind(organizer_id)
+    .bind(user_id)
+    .fetch_one(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))
+}
+
+async fn load_organizer_reviews_response(
+    pool: &PgPool,
+    organizer_id: Uuid,
+    organizer_user_id: Uuid,
+    viewer_user_id: Option<Uuid>,
+) -> Result<OrganizerReviewsResponse, AppError> {
+    let rows = sqlx::query_as::<_, OrganizerReviewRow>(
+        "SELECT
+            r.id,
+            r.organizer_id,
+            r.user_id,
+            u.display_name AS author_name,
+            u.avatar_url AS author_avatar_url,
+            r.rating,
+            r.comment,
+            r.created_at,
+            r.updated_at,
+            EXISTS(
+                SELECT 1
+                FROM bookings b
+                INNER JOIN activities a ON a.id = b.activity_id
+                INNER JOIN activity_sessions s ON s.id = b.session_id
+                WHERE a.organizer_id = r.organizer_id
+                  AND b.user_id = r.user_id
+                  AND (b.status = 'attended' OR (b.status = 'confirmed' AND s.ends_at <= NOW()))
+            ) AS verified_attendance,
+            r.organizer_reply,
+            r.organizer_replied_at
+         FROM organizer_reviews r
+         INNER JOIN users u ON u.id = r.user_id
+         WHERE r.organizer_id = $1
+         ORDER BY r.updated_at DESC, r.created_at DESC",
+    )
+    .bind(organizer_id)
+    .fetch_all(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    let reviews_count = rows.len() as i64;
+    let average_rating = if reviews_count > 0 {
+        let sum: i64 = rows.iter().map(|r| i64::from(r.rating)).sum();
+        Some((sum as f64) / (reviews_count as f64))
+    } else {
+        None
+    };
+
+    let (can_review, can_reply_as_organizer) = match viewer_user_id {
+        Some(uid) => {
+            let can_rev =
+                user_can_review_organizer(pool, organizer_id, organizer_user_id, uid).await?;
+            let is_owner = organizer_user_id == uid;
+            (can_rev, is_owner)
+        }
+        None => (false, false),
+    };
+
+    let items = rows
+        .into_iter()
+        .map(|r| OrganizerReviewDto {
+            id: r.id.to_string(),
+            organizer_id: r.organizer_id.to_string(),
+            user_id: r.user_id.to_string(),
+            author_name: r.author_name,
+            author_avatar_url: r.author_avatar_url,
+            rating: r.rating,
+            comment: r.comment,
+            created_at: r.created_at.to_rfc3339(),
+            updated_at: r.updated_at.to_rfc3339(),
+            is_own: viewer_user_id == Some(r.user_id),
+            verified_attendance: r.verified_attendance,
+            organizer_reply: r.organizer_reply,
+            organizer_replied_at: r.organizer_replied_at.map(|ts| ts.to_rfc3339()),
+        })
+        .collect();
+
+    Ok(OrganizerReviewsResponse {
+        average_rating,
+        reviews_count,
+        can_review,
+        can_reply_as_organizer,
+        items,
+    })
+}
+
+async fn resolve_active_organizer_by_slug(
+    pool: &PgPool,
+    slug: &str,
+) -> Result<(Uuid, Uuid), AppError> {
+    if !is_valid_slug(slug) {
+        return Err(AppError::NotFound);
+    }
+    sqlx::query_as::<_, (Uuid, Uuid)>(
+        "SELECT o.id, o.user_id
+         FROM organizer_profiles o
+         INNER JOIN users u ON u.id = o.user_id
+         WHERE o.slug = $1 AND u.is_active = TRUE",
+    )
+    .bind(slug)
+    .fetch_optional(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?
+    .ok_or(AppError::NotFound)
+}
+
+/// `GET /api/v1/organizers/{slug}/reviews`
+pub async fn list_organizer_reviews(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(slug): Path<String>,
+) -> Result<Json<OrganizerReviewsResponse>, AppError> {
+    let pool = require_pg(&state)?;
+    let (organizer_id, organizer_user_id) = resolve_active_organizer_by_slug(pool, &slug).await?;
+    let viewer = resolve_optional_user(&headers, &state).await?;
+    let viewer_id = viewer.as_ref().and_then(|u| Uuid::parse_str(&u.id).ok());
+
+    Ok(Json(
+        load_organizer_reviews_response(pool, organizer_id, organizer_user_id, viewer_id).await?,
+    ))
+}
+
+/// `POST /api/v1/organizers/{slug}/reviews` — create or update caller's direct organizer review.
+pub async fn upsert_organizer_review(
+    AuthenticatedUser(user): AuthenticatedUser,
+    State(state): State<AppState>,
+    Path(slug): Path<String>,
+    Json(payload): Json<UpsertReviewRequest>,
+) -> Result<Json<OrganizerReviewsResponse>, AppError> {
+    let pool = require_pg(&state)?;
+    let (organizer_id, organizer_user_id) = resolve_active_organizer_by_slug(pool, &slug).await?;
+    let user_id = Uuid::parse_str(&user.id).map_err(|err| AppError::Internal(err.into()))?;
+    let (rating, comment) = payload
+        .normalize()
+        .map_err(|msg| AppError::BadRequest(msg.to_string()))?;
+
+    if !user_can_review_organizer(pool, organizer_id, organizer_user_id, user_id).await? {
+        return Err(AppError::Forbidden(
+            "Opinię o organizatorze można wystawić po odbyciu się zarezerwowanych u niego zajęć."
+                .to_string(),
+        ));
+    }
+
+    sqlx::query(
+        "INSERT INTO organizer_reviews (organizer_id, user_id, rating, comment)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (organizer_id, user_id)
+         DO UPDATE SET rating = EXCLUDED.rating, comment = EXCLUDED.comment, updated_at = NOW()",
+    )
+    .bind(organizer_id)
+    .bind(user_id)
+    .bind(rating)
+    .bind(comment)
+    .execute(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    Ok(Json(
+        load_organizer_reviews_response(pool, organizer_id, organizer_user_id, Some(user_id))
+            .await?,
+    ))
+}
+
+/// `DELETE /api/v1/organizers/{slug}/reviews/{review_id}` — remove own review (or admin moderation).
+pub async fn delete_organizer_review(
+    AuthenticatedUser(user): AuthenticatedUser,
+    State(state): State<AppState>,
+    Path((slug, review_id)): Path<(String, String)>,
+) -> Result<Json<OrganizerReviewsResponse>, AppError> {
+    let pool = require_pg(&state)?;
+    let (organizer_id, organizer_user_id) = resolve_active_organizer_by_slug(pool, &slug).await?;
+    let user_id = Uuid::parse_str(&user.id).map_err(|err| AppError::Internal(err.into()))?;
+    let review_id = parse_uuid(&review_id, "opinii")?;
+    let is_admin = user.roles.contains(&AccountRole::Admin);
+
+    let deleted = if is_admin {
+        sqlx::query("DELETE FROM organizer_reviews WHERE id = $1 AND organizer_id = $2")
+            .bind(review_id)
+            .bind(organizer_id)
+            .execute(pool)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))?
+    } else {
+        sqlx::query(
+            "DELETE FROM organizer_reviews WHERE id = $1 AND organizer_id = $2 AND user_id = $3",
+        )
+        .bind(review_id)
+        .bind(organizer_id)
+        .bind(user_id)
+        .execute(pool)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?
+    };
+
+    if deleted.rows_affected() == 0 {
+        return Err(AppError::NotFound);
+    }
+
+    Ok(Json(
+        load_organizer_reviews_response(pool, organizer_id, organizer_user_id, Some(user_id))
+            .await?,
+    ))
+}
+
+/// `PUT /api/v1/organizer/organizer-reviews/{review_id}/reply` — post, update, or clear an organizer reply.
+pub async fn reply_to_organizer_review(
+    AuthenticatedUser(user): AuthenticatedUser,
+    State(state): State<AppState>,
+    Path(review_id): Path<String>,
+    Json(payload): Json<ReplyReviewRequest>,
+) -> Result<Json<OrganizerReviewsResponse>, AppError> {
+    let pool = require_pg(&state)?;
+    let user_id = Uuid::parse_str(&user.id).map_err(|err| AppError::Internal(err.into()))?;
+    let review_id = parse_uuid(&review_id, "opinii")?;
+    let reply = payload
+        .normalize()
+        .map_err(|msg| AppError::BadRequest(msg.to_string()))?;
+    let is_admin = user.roles.contains(&AccountRole::Admin);
+
+    let meta = sqlx::query_as::<_, (Uuid, Uuid)>(
+        "SELECT r.organizer_id, op.user_id
+         FROM organizer_reviews r
+         INNER JOIN organizer_profiles op ON op.id = r.organizer_id
+         WHERE r.id = $1",
+    )
+    .bind(review_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?
+    .ok_or(AppError::NotFound)?;
+
+    let (organizer_id, organizer_user_id) = meta;
+    if !is_admin && organizer_user_id != user_id {
+        return Err(AppError::Forbidden(
+            "Tylko oceniany organizator może odpowiedzieć na tę opinię.".to_string(),
+        ));
+    }
+
+    sqlx::query(
+        "UPDATE organizer_reviews
+         SET organizer_reply = $2,
+             organizer_replied_at = CASE WHEN $2 IS NULL THEN NULL ELSE NOW() END
+         WHERE id = $1",
+    )
+    .bind(review_id)
+    .bind(&reply)
+    .execute(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    Ok(Json(
+        load_organizer_reviews_response(pool, organizer_id, organizer_user_id, Some(user_id))
+            .await?,
     ))
 }
 // ---------------------------------------------------------------------------

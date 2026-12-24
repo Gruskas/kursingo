@@ -1489,6 +1489,10 @@ pub async fn update_booking_status(
     sqlx::query(
         "UPDATE bookings
          SET status = $2,
+             payment_status = CASE
+                 WHEN $2 = 'cancelled' AND payment_status = 'paid' AND price_minor > 0 THEN 'refunded'
+                 ELSE payment_status
+             END,
              cancelled_at = CASE WHEN $2 = 'cancelled' THEN COALESCE(cancelled_at, $3) ELSE NULL END,
              updated_at = NOW()
          WHERE id = $1",
@@ -1692,6 +1696,8 @@ struct RosterRow {
     session_starts_at: DateTime<Utc>,
     session_ends_at: DateTime<Utc>,
     status: String,
+    payment_method: String,
+    payment_status: String,
     price_minor: i64,
     currency: String,
     created_at: DateTime<Utc>,
@@ -1729,6 +1735,8 @@ pub async fn list_activity_bookings(
             s.starts_at AS session_starts_at,
             s.ends_at AS session_ends_at,
             b.status,
+            b.payment_method,
+            b.payment_status,
             b.price_minor,
             b.currency,
             b.created_at
@@ -1759,8 +1767,10 @@ pub async fn list_activity_bookings(
             session_starts_at: row.session_starts_at.to_rfc3339(),
             session_ends_at: row.session_ends_at.to_rfc3339(),
             status: row.status,
+            payment_method: row.payment_method,
+            payment_status: row.payment_status,
             price_minor: row.price_minor,
-            currency: row.currency,
+            currency: row.currency.trim().to_string(),
             created_at: row.created_at.to_rfc3339(),
         })
         .collect();

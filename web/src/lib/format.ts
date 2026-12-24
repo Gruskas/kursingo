@@ -353,6 +353,76 @@ export function bookingStatusLabelPl(
   }
 }
 
+export function paymentMethodLabel(
+  method: string | undefined,
+  locale: Locale = getCurrentLocale(),
+): string {
+  const normalized = (method ?? 'on_site').toLowerCase();
+  if (locale === 'en') {
+    switch (normalized) {
+      case 'blik':
+        return 'BLIK';
+      case 'card':
+        return 'Card';
+      case 'transfer':
+        return 'Fast transfer';
+      case 'free':
+        return 'Free';
+      default:
+        return 'On site';
+    }
+  }
+  switch (normalized) {
+    case 'blik':
+      return 'BLIK';
+    case 'card':
+      return 'Karta';
+    case 'transfer':
+      return 'Przelew online';
+    case 'free':
+      return 'Bezpłatnie';
+    default:
+      return 'Na miejscu';
+  }
+}
+
+export function paymentStatusLabel(
+  status: string | undefined,
+  priceMinor: number,
+  locale: Locale = getCurrentLocale(),
+): string {
+  if (priceMinor === 0) {
+    return locale === 'en' ? 'Free' : 'Bezpłatne';
+  }
+  const normalized = (status ?? 'pay_on_site').toLowerCase();
+  if (locale === 'en') {
+    switch (normalized) {
+      case 'paid':
+        return 'Paid online';
+      case 'refunded':
+        return 'Refunded';
+      case 'pending':
+        return 'Pending payment';
+      case 'failed':
+        return 'Payment failed';
+      default:
+        return 'Pay on site';
+    }
+  }
+  switch (normalized) {
+    case 'paid':
+      return 'Opłacono online';
+    case 'refunded':
+      return 'Zwrócono';
+    case 'pending':
+      return 'Oczekuje na płatność';
+    case 'failed':
+      return 'Błąd płatności';
+    default:
+      return 'Płatność na miejscu';
+  }
+}
+
 export function activityStatusLabelPl(
   status: ActivityStatusDto,
   locale: Locale = getCurrentLocale(),

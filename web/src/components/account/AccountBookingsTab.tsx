@@ -13,6 +13,7 @@ import {
   IconDownload,
   IconMessage,
   IconSearch,
+  IconStar,
   IconUsers,
 } from '@/components/design-system/icons';
 import { errorMessage, postJson } from '@/lib/api';
@@ -23,6 +24,8 @@ import {
   formatPriceMinor,
   formatTimeLocalPl,
   initialOf,
+  paymentMethodLabel,
+  paymentStatusLabel,
 } from '@/lib/format';
 import type { BookingStatus, BookingSummary } from '@/lib/types';
 import { useLocale } from '@/providers/LocaleProvider';
@@ -39,6 +42,20 @@ function statusBadgeTone(status: BookingStatus): BadgeTone {
       return 'warning';
     case 'cancelled':
       return 'neutral';
+  }
+}
+
+function paymentBadgeTone(status: string | undefined, priceMinor: number): BadgeTone {
+  if (priceMinor === 0) return 'success';
+  switch ((status ?? 'pay_on_site').toLowerCase()) {
+    case 'paid':
+      return 'success';
+    case 'refunded':
+      return 'neutral';
+    case 'failed':
+      return 'warning';
+    default:
+      return 'outline';
   }
 }
 
@@ -72,6 +89,7 @@ export function AccountBookingsTab({
   const [search, setSearch] = useState('');
   const [cancelTarget, setCancelTarget] = useState<BookingSummary | null>(null);
   const [cancelling, setCancelling] = useState(false);
+  const [nowMs] = useState(() => Date.now());
 
   const sorted = useMemo(
     () =>
@@ -335,6 +353,23 @@ export function AccountBookingsTab({
                           <Badge tone={statusBadgeTone(booking.status)}>
                             {bookingStatusLabelPl(booking.status, locale)}
                           </Badge>
+                          <Badge
+                            tone={paymentBadgeTone(
+                              booking.payment_status,
+                              booking.price_minor,
+                            )}
+                          >
+                            {paymentStatusLabel(
+                              booking.payment_status,
+                              booking.price_minor,
+                              locale,
+                            )}
+                            {booking.price_minor > 0 &&
+                            booking.payment_method &&
+                            booking.payment_status === 'paid'
+                              ? ` (${paymentMethodLabel(booking.payment_method, locale)})`
+                              : ''}
+                          </Badge>
                           <span className="text-xs text-ink-muted">
                             {booking.organizer_name}
                           </span>
@@ -420,6 +455,38 @@ export function AccountBookingsTab({
                               <IconCalendar className="h-3.5 w-3.5" />
                               Google
                             </a>
+                          </>
+                        ) : null}
+                        {booking.status === 'attended' ||
+                        (booking.status === 'confirmed' &&
+                          Date.parse(booking.session_ends_at) <= nowMs) ? (
+                          <>
+                            <Link
+                              href={`/zajecia/${booking.activity_slug}#opinie`}
+                              className={composeButtonClasses(
+                                'secondary',
+                                'sm',
+                                false,
+                                'h-8 px-2.5 text-xs',
+                              )}
+                            >
+                              <IconStar className="h-3.5 w-3.5 text-amber-500" />
+                              {tr('Oceń zajęcia', 'Rate activity')}
+                            </Link>
+                            {booking.organizer_slug ? (
+                              <Link
+                                href={`/organizator/${booking.organizer_slug}#opinie-organizatora`}
+                                className={composeButtonClasses(
+                                  'ghost',
+                                  'sm',
+                                  false,
+                                  'h-8 px-2.5 text-xs',
+                                )}
+                              >
+                                <IconStar className="h-3.5 w-3.5 text-amber-500" />
+                                {tr('Oceń organizatora', 'Rate organizer')}
+                              </Link>
+                            ) : null}
                           </>
                         ) : null}
                       </div>

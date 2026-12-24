@@ -13,7 +13,13 @@ import {
   IconUsers,
 } from '@/components/design-system/icons';
 import { errorMessage, putJson } from '@/lib/api';
-import { formatDateLocalPl, formatDatetimeLocalPl, formatPriceMinor } from '@/lib/format';
+import {
+  formatDateLocalPl,
+  formatDatetimeLocalPl,
+  formatPriceMinor,
+  paymentMethodLabel,
+  paymentStatusLabel,
+} from '@/lib/format';
 import type {
   BookingStatus,
   OrganizerActivitySummary,
@@ -120,14 +126,33 @@ export function RosterPanel({
     if (!roster || filtered.length === 0) return;
     const header =
       locale === 'en'
-        ? ['Participant', 'Email', 'Group', 'Session', 'Status', 'Price', 'Booked at']
-        : ['Uczestnik', 'E-mail', 'Grupa', 'Termin', 'Status', 'Cena', 'Zapisano'];
+        ? [
+            'Participant',
+            'Email',
+            'Group',
+            'Session',
+            'Status',
+            'Payment',
+            'Price',
+            'Booked at',
+          ]
+        : [
+            'Uczestnik',
+            'E-mail',
+            'Grupa',
+            'Termin',
+            'Status',
+            'Płatność',
+            'Cena',
+            'Zapisano',
+          ];
     const rows = filtered.map((item) => [
       item.participant_name,
       item.account_email,
       item.group_name,
       formatDatetimeLocalPl(item.session_starts_at, locale),
       rosterStatusLabel(item.status, locale),
+      paymentStatusLabel(item.payment_status, item.price_minor, locale),
       formatPriceMinor(item.price_minor, item.currency, locale),
       formatDateLocalPl(item.created_at, locale),
     ]);
@@ -319,6 +344,7 @@ export function RosterPanel({
                     <th className="px-4 py-3 font-semibold">{tr('Grupa', 'Group')}</th>
                     <th className="px-4 py-3 font-semibold">{tr('Termin', 'Session')}</th>
                     <th className="px-4 py-3 font-semibold">{tr('Status', 'Status')}</th>
+                    <th className="px-4 py-3 font-semibold">{tr('Płatność', 'Payment')}</th>
                     <th className="px-4 py-3 font-semibold">
                       {tr('Obecność / akcja', 'Attendance / action')}
                     </th>
@@ -346,6 +372,28 @@ export function RosterPanel({
                         <td className="px-4 py-3">
                           <Badge tone={rosterStatusTone(item.status)}>
                             {rosterStatusLabel(item.status, locale)}
+                          </Badge>
+                        </td>
+                        <td className="px-4 py-3">
+                          <Badge
+                            tone={
+                              item.price_minor === 0 || item.payment_status === 'paid'
+                                ? 'success'
+                                : item.payment_status === 'refunded'
+                                  ? 'neutral'
+                                  : 'outline'
+                            }
+                          >
+                            {paymentStatusLabel(
+                              item.payment_status,
+                              item.price_minor,
+                              locale,
+                            )}
+                            {item.price_minor > 0 &&
+                            item.payment_method &&
+                            item.payment_status === 'paid'
+                              ? ` · ${paymentMethodLabel(item.payment_method, locale)}`
+                              : ''}
                           </Badge>
                         </td>
                         <td className="px-4 py-3">
@@ -404,7 +452,12 @@ export function RosterPanel({
                         {item.group_name} · {formatDatetimeLocalPl(item.session_starts_at, locale)}
                       </span>
                       <span className="font-semibold text-ink">
-                        {formatPriceMinor(item.price_minor, item.currency, locale)}
+                        {formatPriceMinor(item.price_minor, item.currency, locale)} ·{' '}
+                        {paymentStatusLabel(
+                          item.payment_status,
+                          item.price_minor,
+                          locale,
+                        )}
                       </span>
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5 border-t border-line pt-2">
