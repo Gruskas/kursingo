@@ -241,19 +241,66 @@ pub struct ActivityDetail {
     pub groups: Vec<ActivityGroupDto>,
 }
 
+/// Upcoming session preview on a public organizer profile.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PublicOrganizerSession {
+    pub activity_slug: String,
+    pub activity_title: String,
+    pub cover_image_url: Option<String>,
+    pub group_name: String,
+    pub starts_at: String,
+    pub ends_at: String,
+    pub spots_left: i64,
+}
+
+/// Recent review preview on a public organizer profile.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PublicOrganizerReview {
+    pub id: String,
+    pub author_name: String,
+    pub author_avatar_url: Option<String>,
+    pub rating: i16,
+    pub comment: Option<String>,
+    pub created_at: String,
+    pub activity_slug: String,
+    pub activity_title: String,
+}
+
 /// Public organizer profile returned by `GET /api/v1/organizers/{slug}`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PublicOrganizerProfile {
     pub slug: String,
     pub display_name: String,
+    #[serde(default)]
+    pub tagline: Option<String>,
     pub bio: Option<String>,
     pub website_url: Option<String>,
     pub city: Option<String>,
+    #[serde(default)]
+    pub banner_image_url: Option<String>,
+    #[serde(default)]
+    pub phone: Option<String>,
+    #[serde(default)]
+    pub contact_email: Option<String>,
+    #[serde(default)]
+    pub instagram_url: Option<String>,
+    #[serde(default)]
+    pub facebook_url: Option<String>,
     pub verified: bool,
     pub avatar_url: Option<String>,
     pub average_rating: Option<f64>,
     pub reviews_count: i64,
     pub activities: Vec<ActivitySummary>,
+    #[serde(default)]
+    pub user_id: Option<String>,
+    #[serde(default)]
+    pub member_since: Option<String>,
+    #[serde(default)]
+    pub participants_count: i64,
+    #[serde(default)]
+    pub upcoming_sessions: Vec<PublicOrganizerSession>,
+    #[serde(default)]
+    pub recent_reviews: Vec<PublicOrganizerReview>,
 }
 
 /// Single review item for an activity.

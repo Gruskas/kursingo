@@ -138,12 +138,13 @@ pub async fn upload_avatar(
         .map_err(|err| AppError::Internal(err.into()))?;
 
     let url = format!("/uploads/{filename}");
-    let stored =
-        sqlx::query_scalar::<_, Uuid>("UPDATE users SET avatar_url = $1 WHERE id = $2 RETURNING id")
-            .bind(&url)
-            .bind(user_id)
-            .fetch_optional(pool)
-            .await;
+    let stored = sqlx::query_scalar::<_, Uuid>(
+        "UPDATE users SET avatar_url = $1 WHERE id = $2 RETURNING id",
+    )
+    .bind(&url)
+    .bind(user_id)
+    .fetch_optional(pool)
+    .await;
 
     match stored {
         Ok(Some(_)) => {}
@@ -220,19 +221,18 @@ mod tests {
             previous_avatar_filename(
                 "/uploads/av-550e8400-e29b-41d4-a716-446655440000-0123456789abcdef0123456789abcdef.jpg"
             ),
-            Some(
-                "av-550e8400-e29b-41d4-a716-446655440000-0123456789abcdef0123456789abcdef.jpg"
-            )
+            Some("av-550e8400-e29b-41d4-a716-446655440000-0123456789abcdef0123456789abcdef.jpg")
         );
         assert_eq!(
-            previous_avatar_filename(
-                "/uploads/550e8400-e29b-41d4-a716-446655440000.jpg"
-            ),
+            previous_avatar_filename("/uploads/550e8400-e29b-41d4-a716-446655440000.jpg"),
             None
         );
         assert_eq!(previous_avatar_filename("/uploads/av-../secret.jpg"), None);
         assert_eq!(previous_avatar_filename("/uploads/av-cover.svg"), None);
-        assert_eq!(previous_avatar_filename("https://example.com/av-x.png"), None);
+        assert_eq!(
+            previous_avatar_filename("https://example.com/av-x.png"),
+            None
+        );
         assert_eq!(previous_avatar_filename("/uploads/av-UPPER.png"), None);
     }
 }

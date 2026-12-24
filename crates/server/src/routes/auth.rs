@@ -209,8 +209,7 @@ async fn perform_register(
     } else if let Some(dev_store) = state.dev_store.as_ref() {
         let user =
             dev_store.register_user(email, password_hash, display_name, preferred_locale, role)?;
-        let user_id =
-            Uuid::parse_str(&user.id).map_err(|err| AppError::Internal(err.into()))?;
+        let user_id = Uuid::parse_str(&user.id).map_err(|err| AppError::Internal(err.into()))?;
         dev_store.create_session(user_id, token_hash, user_agent, expires_at)?;
         user
     } else {
@@ -292,8 +291,7 @@ async fn perform_login(
             return Err(invalid_credentials());
         }
 
-        let user_id =
-            Uuid::parse_str(&user.id).map_err(|err| AppError::Internal(err.into()))?;
+        let user_id = Uuid::parse_str(&user.id).map_err(|err| AppError::Internal(err.into()))?;
         dev_store.create_session(user_id, token_hash, user_agent, expires_at)?;
         user
     } else {
@@ -417,4 +415,3 @@ pub async fn switch_mode(
 
     Ok(Json(updated_user))
 }
-

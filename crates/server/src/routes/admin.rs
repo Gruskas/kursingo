@@ -10,9 +10,9 @@ use axum::{
 use chrono::{DateTime, Utc};
 use kurs_shared::{
     admin::{
-        AdminActivityRow, AdminActivityStatusRequest, AdminCategoryRow,
-        AdminCategoryUpsertRequest, AdminOrganizerRow, AdminOverviewResponse, AdminToggleRequest,
-        AdminUserRow, ModerationReportDto, ResolveModerationReportRequest,
+        AdminActivityRow, AdminActivityStatusRequest, AdminCategoryRow, AdminCategoryUpsertRequest,
+        AdminOrganizerRow, AdminOverviewResponse, AdminToggleRequest, AdminUserRow,
+        ModerationReportDto, ResolveModerationReportRequest,
     },
     auth::AccountRole,
     marketplace::is_valid_slug,
@@ -565,7 +565,11 @@ pub async fn update_category(
     )
     .bind(category_id)
     .bind(&slug)
-    .bind(if icon_key.is_empty() { "grid" } else { &icon_key })
+    .bind(if icon_key.is_empty() {
+        "grid"
+    } else {
+        &icon_key
+    })
     .bind(payload.sort_order)
     .bind(payload.is_active)
     .execute(&mut *tx)

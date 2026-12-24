@@ -182,7 +182,10 @@ impl DevStore {
         })
     }
 
-    pub fn find_user_for_login(&self, email: &str) -> Result<Option<(AuthUserResponse, String)>, AppError> {
+    pub fn find_user_for_login(
+        &self,
+        email: &str,
+    ) -> Result<Option<(AuthUserResponse, String)>, AppError> {
         let inner = self
             .inner
             .read()
@@ -394,7 +397,9 @@ impl DevStore {
                     d.city
                         .as_deref()
                         .and_then(find_city_coords)
-                        .map(|(clat, clon)| (haversine_km(olat, olon, clat, clon) * 10.0).round() / 10.0)
+                        .map(|(clat, clon)| {
+                            (haversine_km(olat, olon, clat, clon) * 10.0).round() / 10.0
+                        })
                 });
 
                 if let Some((_olat, _olon)) = proximity_origin {
@@ -682,7 +687,10 @@ mod tests {
         );
         assert!(matches!(dup, Err(AppError::Conflict(_))));
 
-        let (found, hash) = store.find_user_for_login("ANNA@example.pl").unwrap().unwrap();
+        let (found, hash) = store
+            .find_user_for_login("ANNA@example.pl")
+            .unwrap()
+            .unwrap();
         assert_eq!(found.id, user.id);
         assert_eq!(hash, "hash123");
 
@@ -692,7 +700,11 @@ mod tests {
             .create_session(uid, tok_hash, None, Utc::now() + Duration::hours(1))
             .unwrap();
         assert_eq!(
-            store.get_user_by_session_hash(&tok_hash).unwrap().unwrap().id,
+            store
+                .get_user_by_session_hash(&tok_hash)
+                .unwrap()
+                .unwrap()
+                .id,
             user.id
         );
 
@@ -727,7 +739,10 @@ mod tests {
 
         let detail = store.get_activity(&res.items[0].slug).unwrap();
         assert_eq!(detail.groups.len(), 1);
-        assert_eq!(detail.groups[0].upcoming_sessions.len(), MAX_UPCOMING_SESSIONS);
+        assert_eq!(
+            detail.groups[0].upcoming_sessions.len(),
+            MAX_UPCOMING_SESSIONS
+        );
 
         // Proximity search around Warsaw within 50 km should only return Warsaw activities.
         let nearby_q = ActivityListQuery {
@@ -741,12 +756,21 @@ mod tests {
         .unwrap();
         let nearby_res = store.list_activities(&nearby_q);
         assert!(nearby_res.total >= 1);
-        assert!(nearby_res.items.iter().all(|a| a.city.as_deref() == Some("Warszawa")));
+        assert!(
+            nearby_res
+                .items
+                .iter()
+                .all(|a| a.city.as_deref() == Some("Warszawa"))
+        );
         assert!(nearby_res.items.iter().all(|a| a.distance_km.is_some()));
 
         // City autocomplete returns nothing under 2 characters, matches Polish cities at >=2 chars.
         assert!(store.search_cities("w", 8).is_empty());
         let city_hits = store.search_cities("war", 8);
-        assert!(city_hits.iter().any(|c| c.name == "Warszawa" && c.activity_count >= 1));
+        assert!(
+            city_hits
+                .iter()
+                .any(|c| c.name == "Warszawa" && c.activity_count >= 1)
+        );
     }
 }

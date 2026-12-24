@@ -235,7 +235,10 @@ mod tests {
             detect_image_format(b"GIF89a\x01\x00").map(|d| d.extension),
             Some("gif")
         );
-        assert_eq!(detect_image_format(b"<svg xmlns='http://www.w3.org/2000/svg'/>"), None);
+        assert_eq!(
+            detect_image_format(b"<svg xmlns='http://www.w3.org/2000/svg'/>"),
+            None
+        );
         assert_eq!(detect_image_format(b"plain text"), None);
     }
 

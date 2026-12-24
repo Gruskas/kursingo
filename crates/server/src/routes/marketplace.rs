@@ -305,7 +305,9 @@ fn push_activity_filters(
         qb.push_bind(pattern.to_string());
         qb.push(") ESCAPE '\\' OR normalize_pl_search(a.summary) LIKE normalize_pl_search(");
         qb.push_bind(pattern.to_string());
-        qb.push(") ESCAPE '\\' OR normalize_pl_search(COALESCE(a.city, '')) LIKE normalize_pl_search(");
+        qb.push(
+            ") ESCAPE '\\' OR normalize_pl_search(COALESCE(a.city, '')) LIKE normalize_pl_search(",
+        );
         qb.push_bind(pattern.to_string());
         qb.push(") ESCAPE '\\' OR normalize_pl_search(o.display_name) LIKE normalize_pl_search(");
         qb.push_bind(pattern.to_string());

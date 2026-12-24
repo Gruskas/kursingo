@@ -21,9 +21,7 @@ use axum::{
 };
 use http::{HeaderValue, Method, header};
 use tower_http::{
-    compression::CompressionLayer,
-    cors::CorsLayer,
-    set_header::SetResponseHeaderLayer,
+    compression::CompressionLayer, cors::CorsLayer, set_header::SetResponseHeaderLayer,
     trace::TraceLayer,
 };
 use tracing_subscriber::{EnvFilter, fmt};
@@ -183,10 +181,7 @@ fn build_router(state: AppState) -> Router {
             "/api/v1/categories",
             get(marketplace_routes::list_categories),
         )
-        .route(
-            "/api/v1/cities",
-            get(marketplace_routes::list_cities),
-        )
+        .route("/api/v1/cities", get(marketplace_routes::list_cities))
         .route(
             "/api/v1/activities",
             get(marketplace_routes::list_activities),
@@ -208,10 +203,7 @@ fn build_router(state: AppState) -> Router {
             "/api/v1/organizers/{slug}",
             get(engagement_routes::get_public_organizer),
         )
-        .route(
-            "/api/v1/favorites",
-            get(engagement_routes::list_favorites),
-        )
+        .route("/api/v1/favorites", get(engagement_routes::list_favorites))
         .route(
             "/api/v1/favorites/ids",
             get(engagement_routes::list_favorite_ids),
@@ -237,22 +229,10 @@ fn build_router(state: AppState) -> Router {
             "/api/v1/bookings/{id}/cancel",
             post(booking_routes::cancel_booking),
         )
-        .route(
-            "/api/v1/chat/events",
-            get(chat_routes::chat_events_stream),
-        )
-        .route(
-            "/api/v1/chat/threads",
-            get(chat_routes::list_threads),
-        )
-        .route(
-            "/api/v1/chat/unread",
-            get(chat_routes::unread_count),
-        )
-        .route(
-            "/api/v1/chat/threads/{id}",
-            get(chat_routes::get_thread),
-        )
+        .route("/api/v1/chat/events", get(chat_routes::chat_events_stream))
+        .route("/api/v1/chat/threads", get(chat_routes::list_threads))
+        .route("/api/v1/chat/unread", get(chat_routes::unread_count))
+        .route("/api/v1/chat/threads/{id}", get(chat_routes::get_thread))
         .route(
             "/api/v1/chat/threads/{id}/messages",
             get(chat_routes::list_messages).post(chat_routes::send_message),
@@ -263,8 +243,9 @@ fn build_router(state: AppState) -> Router {
         )
         .route(
             "/api/v1/chat/uploads",
-            post(upload_routes::upload_chat_image)
-                .layer(DefaultBodyLimit::max(upload_routes::MAX_UPLOAD_BYTES + 1024)),
+            post(upload_routes::upload_chat_image).layer(DefaultBodyLimit::max(
+                upload_routes::MAX_UPLOAD_BYTES + 1024,
+            )),
         )
         .route(
             "/api/v1/chat/threads/{id}/read",
@@ -282,7 +263,9 @@ fn build_router(state: AppState) -> Router {
             "/api/v1/account/avatar",
             post(avatar_routes::upload_avatar)
                 .delete(avatar_routes::delete_avatar)
-                .layer(DefaultBodyLimit::max(upload_routes::MAX_UPLOAD_BYTES + 1024)),
+                .layer(DefaultBodyLimit::max(
+                    upload_routes::MAX_UPLOAD_BYTES + 1024,
+                )),
         )
         .route(
             "/api/v1/participants",
@@ -291,6 +274,10 @@ fn build_router(state: AppState) -> Router {
         .route(
             "/api/v1/participants/{id}",
             put(account_routes::update_participant).delete(account_routes::delete_participant),
+        )
+        .route(
+            "/api/v1/organizer/dashboard",
+            get(organizer_routes::get_dashboard),
         )
         .route(
             "/api/v1/organizer/profile",

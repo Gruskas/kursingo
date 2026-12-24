@@ -145,7 +145,10 @@ impl EmbeddedPostgres {
                 .with_context(|| {
                     format!("nie udało się utworzyć lokalnej bazy '{EMBEDDED_PG_DB}'")
                 })?;
-            tracing::info!(database = EMBEDDED_PG_DB, "created local PostgreSQL database");
+            tracing::info!(
+                database = EMBEDDED_PG_DB,
+                "created local PostgreSQL database"
+            );
         }
 
         let database_url = instance.settings().url(EMBEDDED_PG_DB);

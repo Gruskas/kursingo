@@ -198,11 +198,12 @@ pub async fn delete_participant(
         ));
     }
 
-    let delete_result = sqlx::query("DELETE FROM participants WHERE id = $1 AND owner_user_id = $2")
-        .bind(participant_id)
-        .bind(user_id)
-        .execute(&mut *tx)
-        .await;
+    let delete_result =
+        sqlx::query("DELETE FROM participants WHERE id = $1 AND owner_user_id = $2")
+            .bind(participant_id)
+            .bind(user_id)
+            .execute(&mut *tx)
+            .await;
 
     match delete_result {
         Ok(result) if result.rows_affected() > 0 => {}

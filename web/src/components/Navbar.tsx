@@ -48,7 +48,6 @@ export function Navbar() {
   const organizerNavLinks = [
     { href: '/', label: tr('Start', 'Home') },
     { href: '/organizer', label: tr('Studio', 'Studio') },
-    { href: '/organizer?tab=roster', label: tr('Zapisy', 'Bookings') },
     { href: '/szukaj', label: tr('Katalog', 'Catalog') },
   ];
 

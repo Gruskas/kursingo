@@ -13,13 +13,15 @@ use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveTime, Utc};
 use kurs_shared::{
     auth::{AccountRole, AuthUserResponse},
     booking::BookingStatus,
-    marketplace::{DeliveryModeDto, PriceUnitDto},
+    marketplace::{DeliveryModeDto, PriceUnitDto, is_valid_slug},
     organizer::{
         ActivityStatusDto, ActivityUpsertRequest, GroupUpsertRequest, NormalizedActivityUpsert,
         OrganizerActivityDetail, OrganizerActivityListResponse, OrganizerActivitySummary,
-        OrganizerGroupDto, OrganizerProfileDto, OrganizerProfileUpdate, OrganizerRosterEntry,
-        OrganizerRosterResponse, OrganizerSessionDto, RecurringSessionsRequest,
-        SessionCreateRequest, UpdateBookingStatusRequest, slugify,
+        OrganizerDailyBookings, OrganizerDashboardEvent, OrganizerDashboardKpis,
+        OrganizerDashboardResponse, OrganizerDashboardSession, OrganizerGroupDto,
+        OrganizerProfileDto, OrganizerProfileUpdate, OrganizerRosterEntry, OrganizerRosterResponse,
+        OrganizerSessionDto, RecurringSessionsRequest, SessionCreateRequest,
+        UpdateBookingStatusRequest, slugify,
     },
 };
 use sqlx::PgPool;
@@ -160,12 +162,19 @@ struct ProfileRow {
     id: Uuid,
     slug: String,
     display_name: String,
+    tagline: Option<String>,
     bio: Option<String>,
     website_url: Option<String>,
     city: Option<String>,
+    banner_image_url: Option<String>,
+    phone: Option<String>,
+    contact_email: Option<String>,
+    instagram_url: Option<String>,
+    facebook_url: Option<String>,
     verified: bool,
     default_currency: String,
     commission_bps: i32,
+    created_at: DateTime<Utc>,
 }
 
 impl ProfileRow {
@@ -173,12 +182,19 @@ impl ProfileRow {
         OrganizerProfileDto {
             slug: self.slug,
             display_name: self.display_name,
+            tagline: self.tagline,
             bio: self.bio,
             website_url: self.website_url,
             city: self.city,
+            banner_image_url: self.banner_image_url,
+            phone: self.phone,
+            contact_email: self.contact_email,
+            instagram_url: self.instagram_url,
+            facebook_url: self.facebook_url,
             verified: self.verified,
             default_currency: self.default_currency,
             commission_bps: self.commission_bps,
+            member_since: Some(self.created_at.to_rfc3339()),
         }
     }
 }
@@ -189,12 +205,19 @@ async fn fetch_profile(pool: &PgPool, user_id: Uuid) -> Result<Option<ProfileRow
             id,
             slug,
             display_name,
+            tagline,
             bio,
             website_url,
             city,
+            banner_image_url,
+            phone,
+            contact_email,
+            instagram_url,
+            facebook_url,
             (verified_at IS NOT NULL) AS verified,
             default_currency,
-            commission_bps
+            commission_bps,
+            created_at
          FROM organizer_profiles
          WHERE user_id = $1",
     )
@@ -205,11 +228,7 @@ async fn fetch_profile(pool: &PgPool, user_id: Uuid) -> Result<Option<ProfileRow
 }
 
 /// Creates the organizer profile for an account that registered before organizers existed.
-async fn create_profile(
-    pool: &PgPool,
-    user_id: Uuid,
-    display_name: &str,
-) -> Result<(), AppError> {
+async fn create_profile(pool: &PgPool, user_id: Uuid, display_name: &str) -> Result<(), AppError> {
     let base = base_slug(display_name);
     for attempt in 0..MAX_SLUG_ATTEMPTS {
         let candidate = slug_candidate(&base, attempt);
@@ -267,10 +286,35 @@ pub async fn get_profile(
 }
 
 struct NormalizedProfileUpdate {
+    slug: Option<String>,
     display_name: String,
+    tagline: Option<String>,
     bio: Option<String>,
     website_url: Option<String>,
     city: Option<String>,
+    banner_image_url: Option<String>,
+    phone: Option<String>,
+    contact_email: Option<String>,
+    instagram_url: Option<String>,
+    facebook_url: Option<String>,
+}
+
+fn validate_http_url(raw: Option<String>, field_label: &str) -> Result<Option<String>, AppError> {
+    let trimmed = trim_optional(raw);
+    if let Some(url) = &trimmed {
+        let lower = url.to_ascii_lowercase();
+        if !(lower.starts_with("http://") || lower.starts_with("https://")) {
+            return Err(AppError::BadRequest(format!(
+                "Adres {field_label} musi zaczynać się od http:// lub https://."
+            )));
+        }
+        if url.chars().count() > 300 {
+            return Err(AppError::BadRequest(format!(
+                "Adres {field_label} jest za długi (maks. 300 znaków)."
+            )));
+        }
+    }
+    Ok(trimmed)
 }
 
 fn normalize_profile_update(
@@ -283,22 +327,76 @@ fn normalize_profile_update(
         ));
     }
 
-    let website_url = trim_optional(payload.website_url);
-    if let Some(url) = &website_url {
+    let slug = trim_optional(payload.slug).map(|s| s.to_ascii_lowercase());
+    if let Some(ref s) = slug
+        && !is_valid_slug(s)
+    {
+        return Err(AppError::BadRequest(
+            "Adres profilu (slug) może zawierać tylko małe litery, cyfry i myślniki.".to_string(),
+        ));
+    }
+
+    let tagline = trim_optional(payload.tagline);
+    if let Some(ref t) = tagline
+        && t.chars().count() > 140
+    {
+        return Err(AppError::BadRequest(
+            "Nagłówek może mieć maksymalnie 140 znaków.".to_string(),
+        ));
+    }
+
+    let banner_image_url = trim_optional(payload.banner_image_url);
+    if let Some(ref url) = banner_image_url {
         let lower = url.to_ascii_lowercase();
-        if !(lower.starts_with("http://") || lower.starts_with("https://")) {
+        let valid_prefix = lower.starts_with("/uploads/")
+            || lower.starts_with("http://")
+            || lower.starts_with("https://");
+        if !valid_prefix || url.chars().count() > 500 {
             return Err(AppError::BadRequest(
-                "Adres strony internetowej musi zaczynać się od http:// lub https://."
-                    .to_string(),
+                "Nieprawidłowy adres obrazka banera.".to_string(),
             ));
         }
     }
 
+    let phone = trim_optional(payload.phone);
+    if let Some(ref p) = phone
+        && p.chars().count() > 32
+    {
+        return Err(AppError::BadRequest(
+            "Numer telefonu jest za długi (maks. 32 znaki).".to_string(),
+        ));
+    }
+
+    let contact_email = trim_optional(payload.contact_email);
+    if let Some(ref email) = contact_email {
+        let valid_email = email.chars().count() <= 160
+            && !email.chars().any(char::is_whitespace)
+            && email
+                .split_once('@')
+                .is_some_and(|(local, domain)| !local.is_empty() && domain.contains('.'));
+        if !valid_email {
+            return Err(AppError::BadRequest(
+                "Podaj poprawny adres e-mail kontaktowy.".to_string(),
+            ));
+        }
+    }
+
+    let website_url = validate_http_url(payload.website_url, "strony internetowej")?;
+    let instagram_url = validate_http_url(payload.instagram_url, "Instagram")?;
+    let facebook_url = validate_http_url(payload.facebook_url, "Facebook")?;
+
     Ok(NormalizedProfileUpdate {
+        slug,
         display_name,
+        tagline,
         bio: trim_optional(payload.bio),
         website_url,
         city: trim_optional(payload.city),
+        banner_image_url,
+        phone,
+        contact_email,
+        instagram_url,
+        facebook_url,
     })
 }
 
@@ -313,32 +411,75 @@ pub async fn update_profile(
     let update = normalize_profile_update(payload)?;
     let existing = load_or_create_profile(pool, &user).await?;
 
+    let next_slug = update.slug.unwrap_or_else(|| existing.slug.clone());
+    if next_slug != existing.slug {
+        let taken = sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM organizer_profiles WHERE slug = $1 AND id <> $2)",
+        )
+        .bind(&next_slug)
+        .bind(existing.id)
+        .fetch_one(pool)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+        if taken {
+            return Err(AppError::Conflict(
+                "Ten adres profilu jest już zajęty.".to_string(),
+            ));
+        }
+    }
+
     let updated = sqlx::query_as::<_, ProfileRow>(
         "UPDATE organizer_profiles
-         SET display_name = $2,
-             bio = $3,
-             website_url = $4,
-             city = $5
+         SET slug = $2,
+             display_name = $3,
+             tagline = $4,
+             bio = $5,
+             website_url = $6,
+             city = $7,
+             banner_image_url = $8,
+             phone = $9,
+             contact_email = $10,
+             instagram_url = $11,
+             facebook_url = $12
          WHERE id = $1
          RETURNING
             id,
             slug,
             display_name,
+            tagline,
             bio,
             website_url,
             city,
+            banner_image_url,
+            phone,
+            contact_email,
+            instagram_url,
+            facebook_url,
             (verified_at IS NOT NULL) AS verified,
             default_currency,
-            commission_bps",
+            commission_bps,
+            created_at",
     )
     .bind(existing.id)
+    .bind(&next_slug)
     .bind(&update.display_name)
+    .bind(update.tagline)
     .bind(update.bio)
     .bind(update.website_url)
     .bind(update.city)
+    .bind(update.banner_image_url)
+    .bind(update.phone)
+    .bind(update.contact_email)
+    .bind(update.instagram_url)
+    .bind(update.facebook_url)
     .fetch_one(pool)
     .await
-    .map_err(|err| AppError::Internal(err.into()))?;
+    .map_err(|err| match err {
+        sqlx::Error::Database(db_err) if db_err.code().as_deref() == Some("23505") => {
+            AppError::Conflict("Ten adres profilu jest już zajęty.".to_string())
+        }
+        other => AppError::Internal(other.into()),
+    })?;
 
     Ok(Json(updated.into_dto()))
 }
@@ -1086,13 +1227,12 @@ pub async fn delete_group(
     let group_id = parse_path_id(&group_id)?;
     let activity_id = find_group_activity(pool, group_id, profile.id).await?;
 
-    let has_bookings = sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS(SELECT 1 FROM bookings WHERE group_id = $1)",
-    )
-    .bind(group_id)
-    .fetch_one(pool)
-    .await
-    .map_err(|err| AppError::Internal(err.into()))?;
+    let has_bookings =
+        sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM bookings WHERE group_id = $1)")
+            .bind(group_id)
+            .fetch_one(pool)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))?;
 
     if has_bookings {
         return Err(AppError::Conflict(
@@ -1130,10 +1270,14 @@ pub async fn create_recurring_sessions(
     let group_id = parse_path_id(&group_id)?;
     let activity_id = find_group_activity(pool, group_id, profile.id).await?;
 
-    let start_date = NaiveDate::parse_from_str(payload.start_date.trim(), "%Y-%m-%d")
-        .map_err(|_| AppError::BadRequest("Nieprawidłowa data początkowa (RRRR-MM-DD).".to_string()))?;
-    let end_date = NaiveDate::parse_from_str(payload.end_date.trim(), "%Y-%m-%d")
-        .map_err(|_| AppError::BadRequest("Nieprawidłowa data końcowa (RRRR-MM-DD).".to_string()))?;
+    let start_date =
+        NaiveDate::parse_from_str(payload.start_date.trim(), "%Y-%m-%d").map_err(|_| {
+            AppError::BadRequest("Nieprawidłowa data początkowa (RRRR-MM-DD).".to_string())
+        })?;
+    let end_date =
+        NaiveDate::parse_from_str(payload.end_date.trim(), "%Y-%m-%d").map_err(|_| {
+            AppError::BadRequest("Nieprawidłowa data końcowa (RRRR-MM-DD).".to_string())
+        })?;
     if end_date < start_date {
         return Err(AppError::BadRequest(
             "Data końcowa nie może być wcześniejsza niż początkowa.".to_string(),
@@ -1164,7 +1308,9 @@ pub async fn create_recurring_sessions(
         ));
     }
     if payload.timezone_offset_minutes.abs() > 14 * 60 {
-        return Err(AppError::BadRequest("Nieprawidłowe przesunięcie strefy czasowej.".to_string()));
+        return Err(AppError::BadRequest(
+            "Nieprawidłowe przesunięcie strefy czasowej.".to_string(),
+        ));
     }
 
     let now = Utc::now();
@@ -1481,13 +1627,12 @@ pub async fn delete_session(
         .await
         .map_err(|err| AppError::Internal(err.into()))?;
 
-    let locked = sqlx::query_scalar::<_, Uuid>(
-        "SELECT id FROM activity_sessions WHERE id = $1 FOR UPDATE",
-    )
-    .bind(session_id)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(|err| AppError::Internal(err.into()))?;
+    let locked =
+        sqlx::query_scalar::<_, Uuid>("SELECT id FROM activity_sessions WHERE id = $1 FOR UPDATE")
+            .bind(session_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))?;
 
     if locked.is_none() {
         return Err(AppError::NotFound);
@@ -1635,6 +1780,249 @@ pub async fn list_activity_bookings(
         activity_id: activity_id.to_string(),
         activity_title,
         items,
+    }))
+}
+
+#[derive(sqlx::FromRow)]
+struct DashboardSessionRow {
+    session_id: Uuid,
+    activity_id: Uuid,
+    activity_slug: String,
+    activity_title: String,
+    cover_image_url: Option<String>,
+    group_name: String,
+    starts_at: DateTime<Utc>,
+    ends_at: DateTime<Utc>,
+    capacity: i64,
+    booked_count: i64,
+}
+
+#[derive(sqlx::FromRow)]
+struct DashboardEventRow {
+    kind: String,
+    booking_id: Uuid,
+    occurred_at: DateTime<Utc>,
+    participant_name: String,
+    activity_id: Uuid,
+    activity_title: String,
+    session_starts_at: DateTime<Utc>,
+}
+
+#[derive(sqlx::FromRow)]
+struct DashboardMoneyRow {
+    revenue_minor: i64,
+    revenue_30d_minor: i64,
+    bookings_7d: i64,
+    bookings_prev_7d: i64,
+    currency: String,
+}
+
+#[derive(sqlx::FromRow)]
+struct DashboardCapacityRow {
+    upcoming_capacity: i64,
+    upcoming_booked: i64,
+}
+
+#[derive(sqlx::FromRow)]
+struct DashboardDailyRow {
+    day: NaiveDate,
+    count: i64,
+}
+
+/// `GET /api/v1/organizer/dashboard`
+pub async fn get_dashboard(
+    AuthenticatedUser(user): AuthenticatedUser,
+    State(state): State<AppState>,
+) -> Result<Json<OrganizerDashboardResponse>, AppError> {
+    require_organizer(&user)?;
+    let pool = require_db(&state)?;
+    let profile = load_or_create_profile(pool, &user).await?;
+
+    let upcoming_rows = sqlx::query_as::<_, DashboardSessionRow>(
+        "SELECT
+            s.id AS session_id,
+            a.id AS activity_id,
+            a.slug AS activity_slug,
+            a.title AS activity_title,
+            a.cover_image_url,
+            g.name AS group_name,
+            s.starts_at,
+            s.ends_at,
+            COALESCE(s.capacity_override, g.capacity)::BIGINT AS capacity,
+            (
+                SELECT COUNT(*)::BIGINT
+                FROM bookings b
+                WHERE b.session_id = s.id AND b.status IN ('confirmed', 'attended')
+            ) AS booked_count
+         FROM activity_sessions s
+         INNER JOIN activity_groups g ON g.id = s.group_id
+         INNER JOIN activities a ON a.id = g.activity_id
+         WHERE a.organizer_id = $1
+           AND s.status = 'scheduled'
+           AND s.ends_at > NOW()
+           AND s.starts_at < NOW() + INTERVAL '7 days'
+         ORDER BY s.starts_at ASC
+         LIMIT 30",
+    )
+    .bind(profile.id)
+    .fetch_all(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    let event_rows = sqlx::query_as::<_, DashboardEventRow>(
+        "SELECT kind, booking_id, occurred_at, participant_name, activity_id, activity_title, session_starts_at
+         FROM (
+            SELECT
+                'booked'::TEXT AS kind,
+                b.id AS booking_id,
+                b.created_at AS occurred_at,
+                TRIM(CONCAT_WS(' ', p.first_name, p.last_name)) AS participant_name,
+                a.id AS activity_id,
+                a.title AS activity_title,
+                s.starts_at AS session_starts_at
+            FROM bookings b
+            INNER JOIN activities a ON a.id = b.activity_id
+            INNER JOIN activity_sessions s ON s.id = b.session_id
+            INNER JOIN participants p ON p.id = b.participant_id
+            WHERE a.organizer_id = $1
+              AND b.created_at > NOW() - INTERVAL '30 days'
+            UNION ALL
+            SELECT
+                'cancelled'::TEXT AS kind,
+                b.id AS booking_id,
+                b.cancelled_at AS occurred_at,
+                TRIM(CONCAT_WS(' ', p.first_name, p.last_name)) AS participant_name,
+                a.id AS activity_id,
+                a.title AS activity_title,
+                s.starts_at AS session_starts_at
+            FROM bookings b
+            INNER JOIN activities a ON a.id = b.activity_id
+            INNER JOIN activity_sessions s ON s.id = b.session_id
+            INNER JOIN participants p ON p.id = b.participant_id
+            WHERE a.organizer_id = $1
+              AND b.status = 'cancelled'
+              AND b.cancelled_at IS NOT NULL
+              AND b.cancelled_at > NOW() - INTERVAL '30 days'
+         ) ev
+         ORDER BY occurred_at DESC
+         LIMIT 12",
+    )
+    .bind(profile.id)
+    .fetch_all(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    let money = sqlx::query_as::<_, DashboardMoneyRow>(
+        "SELECT
+            COALESCE(SUM(b.price_minor) FILTER (WHERE b.status IN ('confirmed', 'attended')), 0)::BIGINT AS revenue_minor,
+            COALESCE(SUM(b.price_minor) FILTER (
+                WHERE b.status IN ('confirmed', 'attended')
+                  AND b.created_at > NOW() - INTERVAL '30 days'
+            ), 0)::BIGINT AS revenue_30d_minor,
+            COUNT(*) FILTER (WHERE b.created_at > NOW() - INTERVAL '7 days')::BIGINT AS bookings_7d,
+            COUNT(*) FILTER (
+                WHERE b.created_at <= NOW() - INTERVAL '7 days'
+                  AND b.created_at > NOW() - INTERVAL '14 days'
+            )::BIGINT AS bookings_prev_7d,
+            COALESCE(MAX(b.currency)::TEXT, 'PLN') AS currency
+         FROM bookings b
+         INNER JOIN activities a ON a.id = b.activity_id
+         WHERE a.organizer_id = $1",
+    )
+    .bind(profile.id)
+    .fetch_one(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    let cap = sqlx::query_as::<_, DashboardCapacityRow>(
+        "SELECT
+            COALESCE(SUM(COALESCE(s.capacity_override, g.capacity)), 0)::BIGINT AS upcoming_capacity,
+            COALESCE(SUM(bc.c), 0)::BIGINT AS upcoming_booked
+         FROM activity_sessions s
+         INNER JOIN activity_groups g ON g.id = s.group_id
+         INNER JOIN activities a ON a.id = g.activity_id
+         LEFT JOIN LATERAL (
+            SELECT COUNT(*) AS c
+            FROM bookings b
+            WHERE b.session_id = s.id AND b.status IN ('confirmed', 'attended')
+         ) bc ON TRUE
+         WHERE a.organizer_id = $1
+           AND s.status = 'scheduled'
+           AND s.starts_at > NOW()",
+    )
+    .bind(profile.id)
+    .fetch_one(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    let daily_rows = sqlx::query_as::<_, DashboardDailyRow>(
+        "SELECT d::date AS day, COUNT(b.id)::BIGINT AS count
+         FROM generate_series(
+            (NOW() AT TIME ZONE 'Europe/Warsaw')::date - 29,
+            (NOW() AT TIME ZONE 'Europe/Warsaw')::date,
+            INTERVAL '1 day'
+         ) AS d
+         LEFT JOIN bookings b
+            ON (b.created_at AT TIME ZONE 'Europe/Warsaw')::date = d::date
+           AND b.activity_id IN (SELECT id FROM activities WHERE organizer_id = $1)
+         GROUP BY d
+         ORDER BY d",
+    )
+    .bind(profile.id)
+    .fetch_all(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    let upcoming_sessions = upcoming_rows
+        .into_iter()
+        .map(|row| OrganizerDashboardSession {
+            session_id: row.session_id.to_string(),
+            activity_id: row.activity_id.to_string(),
+            activity_slug: row.activity_slug,
+            activity_title: row.activity_title,
+            cover_image_url: row.cover_image_url,
+            group_name: row.group_name,
+            starts_at: row.starts_at.to_rfc3339(),
+            ends_at: row.ends_at.to_rfc3339(),
+            capacity: row.capacity,
+            booked_count: row.booked_count,
+        })
+        .collect();
+
+    let recent_events = event_rows
+        .into_iter()
+        .map(|row| OrganizerDashboardEvent {
+            kind: row.kind,
+            booking_id: row.booking_id.to_string(),
+            participant_name: row.participant_name,
+            activity_id: row.activity_id.to_string(),
+            activity_title: row.activity_title,
+            session_starts_at: row.session_starts_at.to_rfc3339(),
+            occurred_at: row.occurred_at.to_rfc3339(),
+        })
+        .collect();
+
+    let daily_bookings = daily_rows
+        .into_iter()
+        .map(|row| OrganizerDailyBookings {
+            date: row.day.format("%Y-%m-%d").to_string(),
+            count: row.count,
+        })
+        .collect();
+
+    Ok(Json(OrganizerDashboardResponse {
+        kpis: OrganizerDashboardKpis {
+            currency: money.currency,
+            revenue_minor: money.revenue_minor,
+            revenue_30d_minor: money.revenue_30d_minor,
+            bookings_7d: money.bookings_7d,
+            bookings_prev_7d: money.bookings_prev_7d,
+            upcoming_capacity: cap.upcoming_capacity,
+            upcoming_booked: cap.upcoming_booked,
+        },
+        upcoming_sessions,
+        recent_events,
+        daily_bookings,
     }))
 }
 

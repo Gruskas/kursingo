@@ -101,7 +101,10 @@ mod tests {
             assert_eq!(BookingStatus::parse(status.as_str()), Some(status));
             assert!(!status.label_pl().is_empty());
         }
-        assert_eq!(BookingStatus::parse(" CONFIRMED "), Some(BookingStatus::Confirmed));
+        assert_eq!(
+            BookingStatus::parse(" CONFIRMED "),
+            Some(BookingStatus::Confirmed)
+        );
         assert_eq!(BookingStatus::parse("paused"), None);
     }
 }

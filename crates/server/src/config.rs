@@ -170,13 +170,10 @@ impl AppConfig {
 fn parse_port_env(var: &'static str, default: u16) -> Result<u16, ConfigError> {
     match env::var(var) {
         Ok(raw) if !raw.trim().is_empty() => {
-            let parsed: u16 = raw
-                .trim()
-                .parse()
-                .map_err(|_| ConfigError::InvalidValue {
-                    var,
-                    value: raw.clone(),
-                })?;
+            let parsed: u16 = raw.trim().parse().map_err(|_| ConfigError::InvalidValue {
+                var,
+                value: raw.clone(),
+            })?;
             if parsed == 0 {
                 return Err(ConfigError::InvalidValue { var, value: raw });
             }

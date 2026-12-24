@@ -139,17 +139,49 @@ export interface ActivityDetail {
   groups: ActivityGroupDto[];
 }
 
+export interface PublicOrganizerSession {
+  activity_slug: string;
+  activity_title: string;
+  cover_image_url: string | null;
+  group_name: string;
+  starts_at: string;
+  ends_at: string;
+  spots_left: number;
+}
+
+export interface PublicOrganizerReview {
+  id: string;
+  author_name: string;
+  author_avatar_url: string | null;
+  rating: number;
+  comment: string | null;
+  created_at: string;
+  activity_slug: string;
+  activity_title: string;
+}
+
 export interface PublicOrganizerProfile {
   slug: string;
   display_name: string;
+  tagline?: string | null;
   bio: string | null;
   website_url: string | null;
   city: string | null;
+  banner_image_url?: string | null;
+  phone?: string | null;
+  contact_email?: string | null;
+  instagram_url?: string | null;
+  facebook_url?: string | null;
   verified: boolean;
   avatar_url: string | null;
   average_rating: number | null;
   reviews_count: number;
   activities: ActivitySummary[];
+  user_id?: string | null;
+  member_since?: string | null;
+  participants_count?: number;
+  upcoming_sessions?: PublicOrganizerSession[];
+  recent_reviews?: PublicOrganizerReview[];
 }
 
 export interface ActivityReviewDto {
@@ -359,12 +391,19 @@ export type ActivityStatusDto = 'draft' | 'published' | 'archived';
 export interface OrganizerProfileDto {
   slug: string;
   display_name: string;
+  tagline?: string | null;
   bio: string | null;
   website_url: string | null;
   city: string | null;
+  banner_image_url?: string | null;
+  phone?: string | null;
+  contact_email?: string | null;
+  instagram_url?: string | null;
+  facebook_url?: string | null;
   verified: boolean;
   default_currency: string;
   commission_bps: number;
+  member_since?: string | null;
 }
 
 export interface UploadedImageResponse {
@@ -373,9 +412,16 @@ export interface UploadedImageResponse {
 
 export interface OrganizerProfileUpdate {
   display_name: string;
+  slug?: string | null;
+  tagline?: string | null;
   bio?: string | null;
   website_url?: string | null;
   city?: string | null;
+  banner_image_url?: string | null;
+  phone?: string | null;
+  contact_email?: string | null;
+  instagram_url?: string | null;
+  facebook_url?: string | null;
 }
 
 export interface GroupUpsertRequest {
@@ -589,4 +635,49 @@ export interface OrganizerRosterResponse {
   activity_id: string;
   activity_title: string;
   items: OrganizerRosterEntry[];
+}
+
+export interface OrganizerDashboardSession {
+  session_id: string;
+  activity_id: string;
+  activity_slug: string;
+  activity_title: string;
+  cover_image_url: string | null;
+  group_name: string;
+  starts_at: string;
+  ends_at: string;
+  capacity: number;
+  booked_count: number;
+}
+
+export interface OrganizerDashboardEvent {
+  kind: 'booked' | 'cancelled';
+  booking_id: string;
+  participant_name: string;
+  activity_id: string;
+  activity_title: string;
+  session_starts_at: string;
+  occurred_at: string;
+}
+
+export interface OrganizerDailyBookings {
+  date: string;
+  count: number;
+}
+
+export interface OrganizerDashboardKpis {
+  currency: string;
+  revenue_minor: number;
+  revenue_30d_minor: number;
+  bookings_7d: number;
+  bookings_prev_7d: number;
+  upcoming_capacity: number;
+  upcoming_booked: number;
+}
+
+export interface OrganizerDashboardResponse {
+  kpis: OrganizerDashboardKpis;
+  upcoming_sessions: OrganizerDashboardSession[];
+  recent_events: OrganizerDashboardEvent[];
+  daily_bookings: OrganizerDailyBookings[];
 }

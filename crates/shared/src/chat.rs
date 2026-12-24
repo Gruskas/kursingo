@@ -194,12 +194,18 @@ mod tests {
     #[test]
     fn normalizes_valid_messages() {
         assert_eq!(normalize_chat_message("  Cześć!  ").unwrap(), "Cześć!");
-        assert_eq!(normalize_chat_message(&"a".repeat(2000)).unwrap().len(), 2000);
+        assert_eq!(
+            normalize_chat_message(&"a".repeat(2000)).unwrap().len(),
+            2000
+        );
     }
 
     #[test]
     fn rejects_empty_and_oversized_messages() {
-        assert_eq!(normalize_chat_message("   ").unwrap_err(), "Wpisz treść wiadomości.");
+        assert_eq!(
+            normalize_chat_message("   ").unwrap_err(),
+            "Wpisz treść wiadomości."
+        );
         assert!(normalize_chat_message(&"a".repeat(2001)).is_err());
     }
 

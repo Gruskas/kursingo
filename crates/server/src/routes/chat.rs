@@ -15,10 +15,10 @@ use chrono::{DateTime, Utc};
 use kurs_shared::{
     auth::AccountRole,
     chat::{
-        ChatMemberDto, ChatMessageDto, ChatMessageListResponse, ChatMessagesQuery,
-        ChatStreamEvent, ChatThreadDetailResponse, ChatThreadKind, ChatThreadListResponse,
-        ChatThreadSummary, ChatUnreadResponse, EditChatMessageRequest, SendChatMessageRequest,
-        StartDirectChatRequest, normalize_chat_message,
+        ChatMemberDto, ChatMessageDto, ChatMessageListResponse, ChatMessagesQuery, ChatStreamEvent,
+        ChatThreadDetailResponse, ChatThreadKind, ChatThreadListResponse, ChatThreadSummary,
+        ChatUnreadResponse, EditChatMessageRequest, SendChatMessageRequest, StartDirectChatRequest,
+        normalize_chat_message,
     },
 };
 use sqlx::{AssertSqlSafe, PgPool, Postgres};
@@ -261,8 +261,16 @@ fn into_thread_summary(row: ThreadSummaryRow) -> ChatThreadSummary {
                 created_at: created_at.to_string(),
                 edited_at: last_message_edited_at.map(|ts| ts.to_rfc3339()),
                 deleted_at: last_message_deleted_at.map(|ts| ts.to_rfc3339()),
-                attachment_url: if is_deleted { None } else { last_message_attachment_url },
-                attachment_name: if is_deleted { None } else { last_message_attachment_name },
+                attachment_url: if is_deleted {
+                    None
+                } else {
+                    last_message_attachment_url
+                },
+                attachment_name: if is_deleted {
+                    None
+                } else {
+                    last_message_attachment_name
+                },
             })
         }
         _ => None,
@@ -390,7 +398,11 @@ fn into_message_dto(row: MessageRow) -> ChatMessageDto {
         edited_at: row.edited_at.map(|ts| ts.to_rfc3339()),
         deleted_at: row.deleted_at.map(|ts| ts.to_rfc3339()),
         attachment_url: if is_deleted { None } else { row.attachment_url },
-        attachment_name: if is_deleted { None } else { row.attachment_name },
+        attachment_name: if is_deleted {
+            None
+        } else {
+            row.attachment_name
+        },
     }
 }
 
@@ -789,7 +801,12 @@ pub async fn list_messages(
     let limit = i64::from(query.limit.unwrap_or(50).clamp(1, 100));
     let fetch_limit = limit + 1;
 
-    let mut rows = if let Some(before_raw) = query.before.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    let mut rows = if let Some(before_raw) = query
+        .before
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         let before_id = Uuid::parse_str(before_raw)
             .map_err(|_| AppError::BadRequest("Nieprawidłowy kursor paginacji.".to_string()))?;
         sqlx::query_as::<_, MessageRow>(MESSAGE_SELECT_BEFORE)

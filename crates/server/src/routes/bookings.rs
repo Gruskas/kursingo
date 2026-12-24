@@ -7,14 +7,14 @@ use axum::{
     http::StatusCode,
 };
 use chrono::{DateTime, Utc};
-use kurs_shared::booking::{BookingListResponse, BookingStatus, BookingSummary, CreateBookingRequest};
+use kurs_shared::booking::{
+    BookingListResponse, BookingStatus, BookingSummary, CreateBookingRequest,
+};
 use sqlx::{AssertSqlSafe, PgPool};
 use uuid::Uuid;
 
 use crate::{
-    auth::extractors::AuthenticatedUser,
-    error::AppError,
-    routes::chat as chat_routes,
+    auth::extractors::AuthenticatedUser, error::AppError, routes::chat as chat_routes,
     state::AppState,
 };
 
@@ -126,8 +126,10 @@ fn into_booking_summary(
         AppError::Internal(anyhow!("invalid booking status in DB: {}", row.status))
     })?;
     let cancellable = status == BookingStatus::Confirmed && row.session_starts_at > now;
-    let participant_name =
-        participant_name(&row.participant_first_name, row.participant_last_name.as_deref());
+    let participant_name = participant_name(
+        &row.participant_first_name,
+        row.participant_last_name.as_deref(),
+    );
 
     Ok(BookingSummary {
         id: row.id.to_string(),
@@ -194,7 +196,6 @@ struct CancellableBookingRow {
     starts_at: DateTime<Utc>,
 }
 
-
 /// Enrolls the account owner in both the activity's general chat and the booked group's chat
 /// inside the booking transaction so confirmed seats and chat access commit atomically.
 async fn enroll_in_activity_chats(
@@ -206,8 +207,7 @@ async fn enroll_in_activity_chats(
     user_id: Uuid,
     display_name: &str,
 ) -> Result<(), AppError> {
-    let general_id =
-        chat_routes::ensure_general_thread(tx, activity_id, organizer_user_id).await?;
+    let general_id = chat_routes::ensure_general_thread(tx, activity_id, organizer_user_id).await?;
     chat_routes::enroll_member_in_thread(
         tx,
         general_id,
@@ -322,13 +322,12 @@ pub async fn create_booking(
         ));
     }
 
-    let owner_user_id = sqlx::query_scalar::<_, Uuid>(
-        "SELECT owner_user_id FROM participants WHERE id = $1",
-    )
-    .bind(participant_id)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(|err| AppError::Internal(err.into()))?;
+    let owner_user_id =
+        sqlx::query_scalar::<_, Uuid>("SELECT owner_user_id FROM participants WHERE id = $1")
+            .bind(participant_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))?;
 
     if owner_user_id != Some(user_id) {
         return Err(AppError::NotFound);
@@ -482,8 +481,14 @@ mod tests {
 
     #[test]
     fn joins_participant_names_without_extra_whitespace() {
-        assert_eq!(participant_name("Zofia", Some("Kowalska")), "Zofia Kowalska");
-        assert_eq!(participant_name("  Zofia  ", Some("  Kowalska ")), "Zofia Kowalska");
+        assert_eq!(
+            participant_name("Zofia", Some("Kowalska")),
+            "Zofia Kowalska"
+        );
+        assert_eq!(
+            participant_name("  Zofia  ", Some("  Kowalska ")),
+            "Zofia Kowalska"
+        );
         assert_eq!(participant_name("Zofia", Some("   ")), "Zofia");
         assert_eq!(participant_name("Zofia", None), "Zofia");
     }
@@ -528,8 +533,7 @@ mod tests {
         let future = now + chrono::Duration::days(1);
         let past = now - chrono::Duration::days(1);
 
-        let summary =
-            into_booking_summary(sample_booking_row("confirmed", future), now).unwrap();
+        let summary = into_booking_summary(sample_booking_row("confirmed", future), now).unwrap();
         assert_eq!(summary.participant_name, "Zofia Kowalska");
         assert!(summary.cancellable);
 
@@ -537,8 +541,7 @@ mod tests {
             into_booking_summary(sample_booking_row("confirmed", past), now).unwrap();
         assert!(!past_summary.cancellable);
 
-        let cancelled =
-            into_booking_summary(sample_booking_row("cancelled", future), now).unwrap();
+        let cancelled = into_booking_summary(sample_booking_row("cancelled", future), now).unwrap();
         assert!(!cancelled.cancellable);
 
         assert!(matches!(

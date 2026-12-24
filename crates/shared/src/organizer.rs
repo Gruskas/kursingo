@@ -49,12 +49,26 @@ impl ActivityStatusDto {
 pub struct OrganizerProfileDto {
     pub slug: String,
     pub display_name: String,
+    #[serde(default)]
+    pub tagline: Option<String>,
     pub bio: Option<String>,
     pub website_url: Option<String>,
     pub city: Option<String>,
+    #[serde(default)]
+    pub banner_image_url: Option<String>,
+    #[serde(default)]
+    pub phone: Option<String>,
+    #[serde(default)]
+    pub contact_email: Option<String>,
+    #[serde(default)]
+    pub instagram_url: Option<String>,
+    #[serde(default)]
+    pub facebook_url: Option<String>,
     pub verified: bool,
     pub default_currency: String,
     pub commission_bps: i32,
+    #[serde(default)]
+    pub member_since: Option<String>,
 }
 
 /// `POST /api/v1/organizer/uploads` response.
@@ -68,11 +82,25 @@ pub struct UploadedImageResponse {
 pub struct OrganizerProfileUpdate {
     pub display_name: String,
     #[serde(default)]
+    pub slug: Option<String>,
+    #[serde(default)]
+    pub tagline: Option<String>,
+    #[serde(default)]
     pub bio: Option<String>,
     #[serde(default)]
     pub website_url: Option<String>,
     #[serde(default)]
     pub city: Option<String>,
+    #[serde(default)]
+    pub banner_image_url: Option<String>,
+    #[serde(default)]
+    pub phone: Option<String>,
+    #[serde(default)]
+    pub contact_email: Option<String>,
+    #[serde(default)]
+    pub instagram_url: Option<String>,
+    #[serde(default)]
+    pub facebook_url: Option<String>,
 }
 
 /// Full-replacement payload for organizer activity create/update.
@@ -384,6 +412,61 @@ pub struct OrganizerRosterResponse {
     pub items: Vec<OrganizerRosterEntry>,
 }
 
+/// Upcoming session item for the organizer dashboard timeline.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OrganizerDashboardSession {
+    pub session_id: String,
+    pub activity_id: String,
+    pub activity_slug: String,
+    pub activity_title: String,
+    pub cover_image_url: Option<String>,
+    pub group_name: String,
+    pub starts_at: String,
+    pub ends_at: String,
+    pub capacity: i64,
+    pub booked_count: i64,
+}
+
+/// Recent booking or cancellation event for the organizer dashboard feed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OrganizerDashboardEvent {
+    pub kind: String,
+    pub booking_id: String,
+    pub participant_name: String,
+    pub activity_id: String,
+    pub activity_title: String,
+    pub session_starts_at: String,
+    pub occurred_at: String,
+}
+
+/// Daily bookings count point for the 30-day sparkline.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OrganizerDailyBookings {
+    pub date: String,
+    pub count: i64,
+}
+
+/// Aggregate KPI metrics returned by `GET /api/v1/organizer/dashboard`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OrganizerDashboardKpis {
+    pub currency: String,
+    pub revenue_minor: i64,
+    pub revenue_30d_minor: i64,
+    pub bookings_7d: i64,
+    pub bookings_prev_7d: i64,
+    pub upcoming_capacity: i64,
+    pub upcoming_booked: i64,
+}
+
+/// `GET /api/v1/organizer/dashboard` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OrganizerDashboardResponse {
+    pub kpis: OrganizerDashboardKpis,
+    pub upcoming_sessions: Vec<OrganizerDashboardSession>,
+    pub recent_events: Vec<OrganizerDashboardEvent>,
+    pub daily_bookings: Vec<OrganizerDailyBookings>,
+}
+
 /// Builds a URL-safe ASCII slug from arbitrary display text (Polish diacritics included).
 pub fn slugify(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
@@ -417,7 +500,11 @@ pub fn slugify(input: &str) -> String {
     }
 
     let trimmed = out.trim_matches('-').to_string();
-    if trimmed.is_empty() { "zajecia".to_string() } else { trimmed }
+    if trimmed.is_empty() {
+        "zajecia".to_string()
+    } else {
+        trimmed
+    }
 }
 
 fn trim_non_empty(value: Option<String>) -> Option<String> {
@@ -453,7 +540,10 @@ mod tests {
 
     #[test]
     fn slugify_transliterates_polish_text() {
-        assert_eq!(slugify("Zajęcia dla dzieci — Łódź"), "zajecia-dla-dzieci-lodz");
+        assert_eq!(
+            slugify("Zajęcia dla dzieci — Łódź"),
+            "zajecia-dla-dzieci-lodz"
+        );
         assert_eq!(slugify("  "), "zajecia");
         assert_eq!(slugify("ABC"), "abc");
     }
@@ -495,7 +585,10 @@ mod tests {
         };
         assert!(valid.validate().is_ok());
 
-        let zero = GroupUpsertRequest { capacity: 0, ..valid };
+        let zero = GroupUpsertRequest {
+            capacity: 0,
+            ..valid
+        };
         assert!(zero.validate().is_err());
     }
 }

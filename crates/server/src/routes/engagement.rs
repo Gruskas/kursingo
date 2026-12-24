@@ -18,8 +18,8 @@ use kurs_shared::{
     marketplace::{
         ActivityReviewDto, ActivityReviewsResponse, ActivitySummary, DeliveryModeDto,
         FavoriteIdsResponse, FavoriteListResponse, PriceUnitDto, PublicOrganizerProfile,
-        UpsertReviewRequest, WaitlistEntryDto, WaitlistJoinRequest, WaitlistListResponse,
-        is_valid_slug,
+        PublicOrganizerReview, PublicOrganizerSession, UpsertReviewRequest, WaitlistEntryDto,
+        WaitlistJoinRequest, WaitlistListResponse, is_valid_slug,
     },
 };
 use sqlx::PgPool;
@@ -172,15 +172,46 @@ LEFT JOIN LATERAL (
 #[derive(sqlx::FromRow)]
 struct PublicOrganizerRow {
     id: Uuid,
+    user_id: Uuid,
     slug: String,
     display_name: String,
+    tagline: Option<String>,
     bio: Option<String>,
     website_url: Option<String>,
     city: Option<String>,
+    banner_image_url: Option<String>,
+    phone: Option<String>,
+    contact_email: Option<String>,
+    instagram_url: Option<String>,
+    facebook_url: Option<String>,
     verified: bool,
     avatar_url: Option<String>,
     average_rating: Option<f64>,
     reviews_count: i64,
+    created_at: DateTime<Utc>,
+}
+
+#[derive(sqlx::FromRow)]
+struct PublicOrganizerSessionRow {
+    activity_slug: String,
+    activity_title: String,
+    cover_image_url: Option<String>,
+    group_name: String,
+    starts_at: DateTime<Utc>,
+    ends_at: DateTime<Utc>,
+    spots_left: i64,
+}
+
+#[derive(sqlx::FromRow)]
+struct PublicOrganizerReviewRow {
+    id: Uuid,
+    author_name: String,
+    author_avatar_url: Option<String>,
+    rating: i16,
+    comment: Option<String>,
+    created_at: DateTime<Utc>,
+    activity_slug: String,
+    activity_title: String,
 }
 
 /// `GET /api/v1/organizers/{slug}` — public organizer profile and published activities.
@@ -196,15 +227,23 @@ pub async fn get_public_organizer(
     let org = sqlx::query_as::<_, PublicOrganizerRow>(
         "SELECT
             o.id,
+            o.user_id,
             o.slug,
             o.display_name,
+            o.tagline,
             o.bio,
             o.website_url,
             o.city,
+            o.banner_image_url,
+            o.phone,
+            o.contact_email,
+            o.instagram_url,
+            o.facebook_url,
             (o.verified_at IS NOT NULL) AS verified,
             u.avatar_url,
             r_agg.average_rating,
-            COALESCE(r_agg.reviews_count, 0)::BIGINT AS reviews_count
+            COALESCE(r_agg.reviews_count, 0)::BIGINT AS reviews_count,
+            o.created_at
          FROM organizer_profiles o
          INNER JOIN users u ON u.id = o.user_id
          LEFT JOIN LATERAL (
@@ -239,17 +278,120 @@ pub async fn get_public_organizer(
         activities.push(map_card_row(row)?);
     }
 
+    let participants_count = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(DISTINCT b.participant_id)::BIGINT
+         FROM bookings b
+         INNER JOIN activities a ON a.id = b.activity_id
+         WHERE a.organizer_id = $1 AND b.status IN ('confirmed', 'attended')",
+    )
+    .bind(org.id)
+    .fetch_one(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    let session_rows = sqlx::query_as::<_, PublicOrganizerSessionRow>(
+        "SELECT
+            a.slug AS activity_slug,
+            a.title AS activity_title,
+            a.cover_image_url,
+            g.name AS group_name,
+            s.starts_at,
+            s.ends_at,
+            GREATEST(
+                COALESCE(s.capacity_override, g.capacity) - (
+                    SELECT COUNT(*)
+                    FROM bookings b
+                    WHERE b.session_id = s.id AND b.status IN ('confirmed', 'attended')
+                ),
+                0
+            )::BIGINT AS spots_left
+         FROM activity_sessions s
+         INNER JOIN activity_groups g ON g.id = s.group_id
+         INNER JOIN activities a ON a.id = g.activity_id
+         WHERE a.organizer_id = $1
+           AND a.status = 'published'
+           AND g.is_active = TRUE
+           AND s.status = 'scheduled'
+           AND s.starts_at > NOW()
+         ORDER BY s.starts_at ASC
+         LIMIT 6",
+    )
+    .bind(org.id)
+    .fetch_all(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    let review_rows = sqlx::query_as::<_, PublicOrganizerReviewRow>(
+        "SELECT
+            ar.id,
+            u.display_name AS author_name,
+            u.avatar_url AS author_avatar_url,
+            ar.rating,
+            ar.comment,
+            ar.created_at,
+            a.slug AS activity_slug,
+            a.title AS activity_title
+         FROM activity_reviews ar
+         INNER JOIN activities a ON a.id = ar.activity_id
+         INNER JOIN users u ON u.id = ar.user_id
+         WHERE a.organizer_id = $1 AND a.status = 'published'
+         ORDER BY ar.created_at DESC
+         LIMIT 6",
+    )
+    .bind(org.id)
+    .fetch_all(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    let upcoming_sessions = session_rows
+        .into_iter()
+        .map(|row| PublicOrganizerSession {
+            activity_slug: row.activity_slug,
+            activity_title: row.activity_title,
+            cover_image_url: row.cover_image_url,
+            group_name: row.group_name,
+            starts_at: row.starts_at.to_rfc3339(),
+            ends_at: row.ends_at.to_rfc3339(),
+            spots_left: row.spots_left,
+        })
+        .collect();
+
+    let recent_reviews = review_rows
+        .into_iter()
+        .map(|row| PublicOrganizerReview {
+            id: row.id.to_string(),
+            author_name: row.author_name,
+            author_avatar_url: row.author_avatar_url,
+            rating: row.rating,
+            comment: row.comment,
+            created_at: row.created_at.to_rfc3339(),
+            activity_slug: row.activity_slug,
+            activity_title: row.activity_title,
+        })
+        .collect();
+
     Ok(Json(PublicOrganizerProfile {
         slug: org.slug,
         display_name: org.display_name,
+        tagline: org.tagline,
         bio: org.bio,
         website_url: org.website_url,
         city: org.city,
+        banner_image_url: org.banner_image_url,
+        phone: org.phone,
+        contact_email: org.contact_email,
+        instagram_url: org.instagram_url,
+        facebook_url: org.facebook_url,
         verified: org.verified,
         avatar_url: org.avatar_url,
         average_rating: org.average_rating,
         reviews_count: org.reviews_count,
         activities,
+        user_id: Some(org.user_id.to_string()),
+        member_since: Some(org.created_at.to_rfc3339()),
+        participants_count,
+        upcoming_sessions,
+        recent_reviews,
     }))
 }
 
@@ -369,9 +511,7 @@ pub async fn list_activity_reviews(
     }
     let pool = require_pg(&state)?;
     let viewer = resolve_optional_user(&headers, &state).await?;
-    let viewer_id = viewer
-        .as_ref()
-        .and_then(|u| Uuid::parse_str(&u.id).ok());
+    let viewer_id = viewer.as_ref().and_then(|u| Uuid::parse_str(&u.id).ok());
 
     let activity_id = sqlx::query_scalar::<_, Uuid>(
         "SELECT id FROM activities WHERE slug = $1 AND status = 'published'",
@@ -382,7 +522,9 @@ pub async fn list_activity_reviews(
     .map_err(|err| AppError::Internal(err.into()))?
     .ok_or(AppError::NotFound)?;
 
-    Ok(Json(load_reviews_response(pool, activity_id, viewer_id).await?))
+    Ok(Json(
+        load_reviews_response(pool, activity_id, viewer_id).await?,
+    ))
 }
 
 /// `POST /api/v1/activities/{slug}/reviews` — create or update caller's review.
@@ -696,13 +838,12 @@ pub async fn join_waitlist(
     let session_id = parse_uuid(&payload.session_id, "terminu")?;
     let participant_id = parse_uuid(&payload.participant_id, "uczestnika")?;
 
-    let owner = sqlx::query_scalar::<_, Uuid>(
-        "SELECT owner_user_id FROM participants WHERE id = $1",
-    )
-    .bind(participant_id)
-    .fetch_optional(pool)
-    .await
-    .map_err(|err| AppError::Internal(err.into()))?;
+    let owner =
+        sqlx::query_scalar::<_, Uuid>("SELECT owner_user_id FROM participants WHERE id = $1")
+            .bind(participant_id)
+            .fetch_optional(pool)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))?;
 
     if owner != Some(user_id) {
         return Err(AppError::NotFound);
@@ -782,14 +923,12 @@ pub async fn leave_waitlist(
     let user_id = Uuid::parse_str(&user.id).map_err(|err| AppError::Internal(err.into()))?;
     let entry_id = parse_uuid(&entry_id, "wpisu")?;
 
-    let deleted = sqlx::query(
-        "DELETE FROM session_waitlist WHERE id = $1 AND user_id = $2",
-    )
-    .bind(entry_id)
-    .bind(user_id)
-    .execute(pool)
-    .await
-    .map_err(|err| AppError::Internal(err.into()))?;
+    let deleted = sqlx::query("DELETE FROM session_waitlist WHERE id = $1 AND user_id = $2")
+        .bind(entry_id)
+        .bind(user_id)
+        .execute(pool)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
 
     if deleted.rows_affected() == 0 {
         return Err(AppError::NotFound);

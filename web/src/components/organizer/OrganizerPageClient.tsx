@@ -14,9 +14,11 @@ import { Container } from '@/components/design-system/Layout';
 import {
   IconActivity,
   IconBriefcase,
-  IconCalendar,
+  IconCheck,
   IconCheckCircle,
   IconChevronRight,
+  IconCopy,
+  IconExternalLink,
   IconLayers,
   IconMessage,
   IconPlus,
@@ -35,6 +37,11 @@ import {
 import { OrganizerProfileView } from '@/components/organizer/ProfileSection';
 import { RosterPanel } from '@/components/organizer/RosterPanel';
 import {
+  RecentActivityCard,
+  StudioKpiGrid,
+  UpcomingSessionsCard,
+} from '@/components/organizer/StudioOverview';
+import {
   activityFormFromSummary,
   activityRequestFromSummary,
   displayInitial,
@@ -52,6 +59,7 @@ import type {
   OrganizerActivityDetail,
   OrganizerActivityListResponse,
   OrganizerActivitySummary,
+  OrganizerDashboardResponse,
   OrganizerProfileDto,
   OrganizerRosterResponse,
 } from '@/lib/types';
@@ -249,6 +257,10 @@ export default function OrganizerPage() {
     null,
   );
   const [initialIntentApplied, setInitialIntentApplied] = useState(false);
+  const [dashboard, setDashboard] = useState<OrganizerDashboardResponse | null>(null);
+  const [dashboardLoading, setDashboardLoading] = useState(false);
+  const [dashboardError, setDashboardError] = useState<string | null>(null);
+  const [linkCopied, setLinkCopied] = useState(false);
 
   const allowed =
     auth.loaded && Boolean(auth.user) && hasOrganizerAccess(auth.user?.roles);
@@ -299,6 +311,43 @@ export default function OrganizerPage() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allowed, reload]);
+
+  useEffect(() => {
+    if (!allowed) return;
+    let active = true;
+    setDashboardLoading(true);
+    setDashboardError(null);
+
+    getJson<OrganizerDashboardResponse>('/api/v1/organizer/dashboard')
+      .then((loaded) => {
+        if (active) setDashboard(loaded);
+      })
+      .catch((error: unknown) => {
+        if (active) setDashboardError(errorMessage(error));
+      })
+      .finally(() => {
+        if (active) setDashboardLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [allowed, reload]);
+
+  const copyActivitiesLink = async () => {
+    if (!profile?.slug || typeof window === 'undefined') return;
+    const url = `${window.location.origin}/organizator/${profile.slug}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setLinkCopied(true);
+      window.setTimeout(() => setLinkCopied(false), 2_000);
+    } catch {
+      setNotice({
+        isError: true,
+        message: tr('Nie udało się skopiować linku.', 'Could not copy the link.'),
+      });
+    }
+  };
 
   const stats = useMemo(() => {
     const published = activities.filter((a) => a.status === 'published').length;
@@ -645,7 +694,7 @@ export default function OrganizerPage() {
                       })}
                     </nav>
 
-                    <div className="mt-4 hidden border-t border-line pt-3 lg:block">
+                    <div className="mt-4 space-y-0.5 border-t border-line pt-3">
                       <Link
                         href="/wiadomosci"
                         className="flex items-center gap-2.5 rounded-[var(--radius-control)] px-3 py-2 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-subtle hover:text-ink"
@@ -653,6 +702,42 @@ export default function OrganizerPage() {
                         <IconMessage className="h-4 w-4" />
                         {tr('Wiadomości i czaty grup', 'Messages & group chats')}
                       </Link>
+                      {profile?.slug ? (
+                        <>
+                          <Link
+                            href={`/organizator/${profile.slug}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="flex items-center gap-2.5 rounded-[var(--radius-control)] px-3 py-2 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-subtle hover:text-ink"
+                          >
+                            <IconUser className="h-4 w-4" />
+                            <span className="truncate">
+                              {tr('Profil publiczny', 'Public profile')}
+                            </span>
+                            <IconExternalLink className="ml-auto h-3 w-3 shrink-0" />
+                          </Link>
+                          <button
+                            type="button"
+                            onClick={() => void copyActivitiesLink()}
+                            className={`flex w-full items-center gap-2.5 rounded-[var(--radius-control)] px-3 py-2 text-left text-xs font-medium transition-colors cursor-pointer focus-ring hover:bg-surface-subtle ${
+                              linkCopied
+                                ? 'text-success-600'
+                                : 'text-ink-secondary hover:text-ink'
+                            }`}
+                          >
+                            {linkCopied ? (
+                              <IconCheck className="h-4 w-4" />
+                            ) : (
+                              <IconCopy className="h-4 w-4" />
+                            )}
+                            <span className="truncate">
+                              {linkCopied
+                                ? tr('Skopiowano link!', 'Link copied!')
+                                : tr('Kopiuj link do zajęć', 'Copy activities link')}
+                            </span>
+                          </button>
+                        </>
+                      ) : null}
                     </div>
                   </div>
                 </div>
@@ -743,49 +828,11 @@ export default function OrganizerPage() {
                       </div>
                     </div>
 
-                    {/* 4 KPI cards */}
-                    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                      {[
-                        {
-                          label: tr('Publiczne', 'Public'),
-                          value: stats.published,
-                          sub: tr(`Prywatne: ${stats.drafts}`, `Private: ${stats.drafts}`),
-                          icon: <IconLayers className="h-4 w-4 text-brand-500" />,
-                        },
-                        {
-                          label: tr('Łącznie zapisów', 'Total bookings'),
-                          value: stats.bookings,
-                          sub: tr('Na wszystkie zajęcia', 'Across all activities'),
-                          icon: <IconUsers className="h-4 w-4 text-success-600" />,
-                        },
-                        {
-                          label: tr('Nadchodzące terminy', 'Upcoming sessions'),
-                          value: stats.sessions,
-                          sub: tr('Otwarte do zapisu', 'Open for booking'),
-                          icon: <IconCalendar className="h-4 w-4 text-brand-500" />,
-                        },
-                        {
-                          label: tr('Aktywne grupy', 'Active groups'),
-                          value: stats.groups,
-                          sub: tr('Z dedykowanym czatem', 'With dedicated chat'),
-                          icon: <IconMessage className="h-4 w-4 text-ink-muted" />,
-                        },
-                      ].map((kpi) => (
-                        <div
-                          key={kpi.label}
-                          className="rounded-[var(--radius-card)] border border-line bg-surface p-4 shadow-xs"
-                        >
-                          <div className="flex items-center justify-between text-xs font-medium text-ink-muted">
-                            <span>{kpi.label}</span>
-                            {kpi.icon}
-                          </div>
-                          <p className="mt-2 font-display text-2xl font-bold tabular-nums text-ink">
-                            {kpi.value}
-                          </p>
-                          <p className="mt-0.5 text-xs text-ink-secondary">{kpi.sub}</p>
-                        </div>
-                      ))}
-                    </div>
+                    <StudioKpiGrid
+                      dashboard={dashboard}
+                      loading={dashboardLoading && !dashboard}
+                      upcomingSessionsCount={stats.sessions}
+                    />
 
                     {profileNeedsPolish ? (
                       <Card
@@ -817,6 +864,21 @@ export default function OrganizerPage() {
                         </div>
                       </Card>
                     ) : null}
+
+                    <div className="grid gap-5 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+                      <UpcomingSessionsCard
+                        sessions={dashboard?.upcoming_sessions ?? []}
+                        loading={dashboardLoading && !dashboard}
+                        error={dashboardError}
+                        onOpenRoster={(id) => openGlobalRoster(id)}
+                        onOpenActivities={() => setNav('activities')}
+                      />
+                      <RecentActivityCard
+                        events={dashboard?.recent_events ?? []}
+                        loading={dashboardLoading && !dashboard}
+                        error={dashboardError}
+                      />
+                    </div>
 
                     <Card padding="md" className="space-y-4">
                       <div className="flex items-center justify-between gap-2">
@@ -968,12 +1030,22 @@ export default function OrganizerPage() {
                     profile={profile}
                     email={auth.user.email}
                     avatarUrl={auth.user.avatar_url}
+                    publishedCount={stats.published}
+                    activitiesCount={activities.length}
+                    onAvatarChanged={(updatedUser) => auth.updateUser(() => updatedUser)}
+                    onNotify={setNotice}
                     onSaved={(updated) => {
                       auth.updateUser((u) => ({
                         ...u,
                         display_name: updated.display_name,
                       }));
                       setProfile(updated);
+                      if (organizerStudioCache && organizerStudioCache.userId === auth.user?.id) {
+                        organizerStudioCache = {
+                          ...organizerStudioCache,
+                          profile: updated,
+                        };
+                      }
                       setNotice({
                         isError: false,
                         message: tr(
