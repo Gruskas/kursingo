@@ -4,6 +4,7 @@ import { Inter, Plus_Jakarta_Sans } from 'next/font/google';
 import { THEME_BOOTSTRAP_SCRIPT } from '@/lib/theme-script';
 import { SITE_DESCRIPTION, SITE_TITLE } from '@/lib/i18n';
 import { AuthProvider } from '@/providers/AuthProvider';
+import { LanguageProvider } from '@/providers/LanguageProvider';
 import { ThemeProvider } from '@/providers/ThemeProvider';
 
 import './globals.css';
@@ -44,9 +45,11 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: THEME_BOOTSTRAP_SCRIPT }} />
       </head>
       <body className="bg-canvas text-ink antialiased">
-        <ThemeProvider>
-          <AuthProvider>{children}</AuthProvider>
-        </ThemeProvider>
+        <LanguageProvider>
+          <ThemeProvider>
+            <AuthProvider>{children}</AuthProvider>
+          </ThemeProvider>
+        </LanguageProvider>
       </body>
     </html>
   );

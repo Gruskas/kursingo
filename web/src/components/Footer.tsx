@@ -1,30 +1,51 @@
+'use client';
+
 import Link from 'next/link';
 
 import { BrandMark, IconGlobe } from '@/components/design-system/icons';
 import { Container } from '@/components/design-system/Layout';
+import { useLanguage } from '@/providers/LanguageProvider';
 
-const DISCOVER_LINKS: Array<{ label: string; href: string }> = [
-  { label: 'Wszystkie zajęcia', href: '/szukaj' },
-  { label: 'Sport i ruch', href: '/szukaj?category=sport' },
-  { label: 'Języki obce', href: '/szukaj?category=languages' },
-  { label: 'Muzyka i taniec', href: '/szukaj?category=music' },
+type DiscoverLink =
+  | 'footer.allActivities'
+  | 'footer.sports'
+  | 'footer.languages'
+  | 'footer.music';
+type OrganizerLink =
+  | 'footer.becomeOrganizer'
+  | 'footer.steps'
+  | 'footer.tools'
+  | 'footer.organizerPanel';
+type PlatformLink =
+  | 'footer.howItWorks'
+  | 'footer.categories'
+  | 'footer.parents'
+  | 'footer.privacy';
+
+const DISCOVER_LINKS: Array<{ label: DiscoverLink; href: string }> = [
+  { label: 'footer.allActivities', href: '/szukaj' },
+  { label: 'footer.sports', href: '/szukaj?category=sport' },
+  { label: 'footer.languages', href: '/szukaj?category=languages' },
+  { label: 'footer.music', href: '/szukaj?category=music' },
 ];
 
-const ORGANIZER_LINKS: Array<{ label: string; href: string }> = [
-  { label: 'Jak zostać organizatorem', href: '/dla-organizatorow' },
-  { label: 'Jak to działa krok po kroku', href: '/dla-organizatorow#jak-to-dziala' },
-  { label: 'Narzędzia i grupy', href: '/dla-organizatorow#narzedzia' },
-  { label: 'Panel organizatora', href: '/organizer' },
+const ORGANIZER_LINKS: Array<{ label: OrganizerLink; href: string }> = [
+  { label: 'footer.becomeOrganizer', href: '/dla-organizatorow' },
+  { label: 'footer.steps', href: '/dla-organizatorow#jak-to-dziala' },
+  { label: 'footer.tools', href: '/dla-organizatorow#narzedzia' },
+  { label: 'footer.organizerPanel', href: '/organizer' },
 ];
 
-const PLATFORM_LINKS: Array<{ label: string; href: string }> = [
-  { label: 'Jak to działa', href: '/#jak-to-dziala' },
-  { label: 'Kategorie zajęć', href: '/#kategorie' },
-  { label: 'Dla rodziców', href: '/#korzysci' },
-  { label: 'Bezpieczeństwo i prywatność', href: '/#korzysci' },
+const PLATFORM_LINKS: Array<{ label: PlatformLink; href: string }> = [
+  { label: 'footer.howItWorks', href: '/#jak-to-dziala' },
+  { label: 'footer.categories', href: '/#kategorie' },
+  { label: 'footer.parents', href: '/#korzysci' },
+  { label: 'footer.privacy', href: '/#korzysci' },
 ];
 
 export function Footer() {
+  const { t, language } = useLanguage();
+
   return (
     <footer className="border-t border-line bg-surface">
       <Container className="py-14 lg:py-16">
@@ -37,24 +58,23 @@ export function Footer() {
               </span>
             </Link>
             <p className="mt-4 text-sm leading-relaxed text-ink-secondary">
-              Nowoczesna platforma do odkrywania, rezerwowania i zarządzania zajęciami,
-              kursami oraz warsztatami — stacjonarnie i online.
+              {t('footer.description')}
             </p>
             <div className="mt-5 inline-flex items-center gap-2 rounded-full border border-line bg-canvas px-3 py-1.5 text-xs font-medium text-ink-secondary">
               <IconGlobe className="h-3.5 w-3.5 text-ink-muted" />
-              <span>PL · PLN</span>
+              <span>{language.toUpperCase()} · PLN</span>
             </div>
           </div>
 
           <div>
             <h3 className="text-xs font-semibold uppercase tracking-[0.08em] text-ink">
-              Odkrywaj
+              {t('footer.discover')}
             </h3>
             <ul className="mt-4 space-y-2.5 text-sm text-ink-secondary">
               {DISCOVER_LINKS.map((item) => (
                 <li key={item.label}>
                   <Link href={item.href} className="transition-colors hover:text-brand-600">
-                    {item.label}
+                    {t(item.label)}
                   </Link>
                 </li>
               ))}
@@ -63,7 +83,7 @@ export function Footer() {
 
           <div>
             <h3 className="text-xs font-semibold uppercase tracking-[0.08em] text-ink">
-              Dla organizatorów
+              {t('footer.forOrganizers')}
             </h3>
             <ul className="mt-4 space-y-2.5 text-sm text-ink-secondary">
               {ORGANIZER_LINKS.map((item) => (
@@ -72,7 +92,7 @@ export function Footer() {
                     href={item.href}
                     className="transition-colors hover:text-brand-600"
                   >
-                    {item.label}
+                    {t(item.label)}
                   </Link>
                 </li>
               ))}
@@ -81,13 +101,13 @@ export function Footer() {
 
           <div>
             <h3 className="text-xs font-semibold uppercase tracking-[0.08em] text-ink">
-              Platforma
+              {t('footer.platform')}
             </h3>
             <ul className="mt-4 space-y-2.5 text-sm text-ink-secondary">
               {PLATFORM_LINKS.map((item) => (
                 <li key={item.label}>
                   <Link href={item.href} className="transition-colors hover:text-brand-600">
-                    {item.label}
+                    {t(item.label)}
                   </Link>
                 </li>
               ))}
@@ -96,8 +116,8 @@ export function Footer() {
         </div>
 
         <div className="mt-12 flex flex-col gap-3 border-t border-line pt-6 text-xs text-ink-muted sm:flex-row sm:items-center sm:justify-between">
-          <p>© 2026 Kursingo. Wszelkie prawa zastrzeżone.</p>
-          <p>Zajęcia, kursy i warsztaty — stacjonarnie i online.</p>
+          <p>© 2026 Kursingo. {t('footer.rights')}</p>
+          <p>{t('footer.tagline')}</p>
         </div>
       </Container>
     </footer>
