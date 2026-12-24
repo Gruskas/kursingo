@@ -26,21 +26,7 @@ import {
   rosterStatusLabel,
   rosterStatusTone,
 } from '@/components/organizer/shared';
-
-const FILTER_OPTIONS: Array<[string, string]> = [
-  ['all', 'Wszystkie'],
-  ['confirmed' satisfies BookingStatus, 'Potwierdzone'],
-  ['attended' satisfies BookingStatus, 'Odbyte'],
-  ['cancelled' satisfies BookingStatus, 'Anulowane'],
-  ['no_show' satisfies BookingStatus, 'Nieobecność'],
-];
-
-const STATUS_ACTIONS: Array<[BookingStatus, string]> = [
-  ['confirmed', 'Potwierdzona'],
-  ['attended', 'Obecny'],
-  ['no_show', 'Nieobecny'],
-  ['cancelled', 'Anuluj'],
-];
+import { useLocale } from '@/providers/LocaleProvider';
 
 function escapeCsv(value: string): string {
   if (/[",\n\r]/.test(value)) {
@@ -70,10 +56,26 @@ export function RosterPanel({
   onNotify?: (notice: { isError: boolean; message: string }) => void;
   embedded?: boolean;
 }) {
+  const { locale, tr } = useLocale();
   const [statusFilter, setStatusFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [busyBookingId, setBusyBookingId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+
+  const filterOptions: Array<[string, string]> = [
+    ['all', tr('Wszystkie', 'All')],
+    ['confirmed' satisfies BookingStatus, tr('Potwierdzone', 'Confirmed')],
+    ['attended' satisfies BookingStatus, tr('Odbyte', 'Attended')],
+    ['cancelled' satisfies BookingStatus, tr('Anulowane', 'Cancelled')],
+    ['no_show' satisfies BookingStatus, tr('Nieobecność', 'No-show')],
+  ];
+
+  const statusActions: Array<[BookingStatus, string]> = [
+    ['confirmed', tr('Potwierdzona', 'Confirmed')],
+    ['attended', tr('Obecny', 'Attended')],
+    ['no_show', tr('Nieobecny', 'No-show')],
+    ['cancelled', tr('Anuluj', 'Cancel')],
+  ];
 
   const filtered = useMemo(() => {
     if (!roster) return [];
@@ -100,7 +102,10 @@ export function RosterPanel({
       onRosterUpdated?.(updated);
       onNotify?.({
         isError: false,
-        message: `Zaktualizowano status zapisu na: ${rosterStatusLabel(status)}.`,
+        message: tr(
+          `Zaktualizowano status zapisu na: ${rosterStatusLabel(status, 'pl')}.`,
+          `Updated booking status to: ${rosterStatusLabel(status, 'en')}.`,
+        ),
       });
     } catch (err) {
       const msg = errorMessage(err);
@@ -113,15 +118,18 @@ export function RosterPanel({
 
   const exportCsv = () => {
     if (!roster || filtered.length === 0) return;
-    const header = ['Uczestnik', 'E-mail', 'Grupa', 'Termin', 'Status', 'Cena', 'Zapisano'];
+    const header =
+      locale === 'en'
+        ? ['Participant', 'Email', 'Group', 'Session', 'Status', 'Price', 'Booked at']
+        : ['Uczestnik', 'E-mail', 'Grupa', 'Termin', 'Status', 'Cena', 'Zapisano'];
     const rows = filtered.map((item) => [
       item.participant_name,
       item.account_email,
       item.group_name,
-      formatDatetimeLocalPl(item.session_starts_at),
-      rosterStatusLabel(item.status),
-      formatPriceMinor(item.price_minor, item.currency),
-      formatDateLocalPl(item.created_at),
+      formatDatetimeLocalPl(item.session_starts_at, locale),
+      rosterStatusLabel(item.status, locale),
+      formatPriceMinor(item.price_minor, item.currency, locale),
+      formatDateLocalPl(item.created_at, locale),
     ]);
     const csv = [header, ...rows]
       .map((line) => line.map((cell) => escapeCsv(cell)).join(','))
@@ -130,7 +138,8 @@ export function RosterPanel({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `zapisy-${roster.activity_title.toLowerCase().replace(/[^a-z0-9]+/gi, '-')}.csv`;
+    const prefix = locale === 'en' ? 'bookings' : 'zapisy';
+    link.download = `${prefix}-${roster.activity_title.toLowerCase().replace(/[^a-z0-9]+/gi, '-')}.csv`;
     link.click();
     URL.revokeObjectURL(url);
   };
@@ -141,10 +150,13 @@ export function RosterPanel({
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <h1 className="font-display text-2xl font-bold tracking-[-0.025em] text-ink">
-              Lista zapisów i obecność
+              {tr('Lista zapisów i obecność', 'Bookings & attendance')}
             </h1>
             <p className="mt-1 text-sm text-ink-secondary">
-              Przeglądaj uczestników, oznaczaj obecność, anuluj rezerwacje i eksportuj listy CSV.
+              {tr(
+                'Przeglądaj uczestników, oznaczaj obecność, anuluj rezerwacje i eksportuj listy CSV.',
+                'Browse participants, mark attendance, cancel bookings, and export CSV rosters.',
+              )}
             </p>
           </div>
           {roster && filtered.length > 0 ? (
@@ -154,7 +166,7 @@ export function RosterPanel({
               className={composeButtonClasses('secondary', 'sm', false)}
             >
               <IconDownload className="h-4 w-4" />
-              Eksportuj CSV
+              {tr('Eksportuj CSV', 'Export CSV')}
             </button>
           ) : null}
         </div>
@@ -166,7 +178,7 @@ export function RosterPanel({
             {!embedded && activities && activities.length > 0 && onSelectActivity ? (
               <div className="relative min-w-[16rem]">
                 <label htmlFor="roster-activity-select" className="sr-only">
-                  Wybierz zajęcia
+                  {tr('Wybierz zajęcia', 'Select activity')}
                 </label>
                 <select
                   id="roster-activity-select"
@@ -187,7 +199,10 @@ export function RosterPanel({
             ) : roster ? (
               <div className="flex items-center gap-2">
                 <h2 className="font-display text-base font-semibold text-ink">
-                  Zapisy i obecność: {roster.activity_title}
+                  {tr(
+                    `Zapisy i obecność: ${roster.activity_title}`,
+                    `Bookings & attendance: ${roster.activity_title}`,
+                  )}
                 </h2>
                 <Badge tone="brand">{roster.items.length}</Badge>
               </div>
@@ -199,8 +214,8 @@ export function RosterPanel({
                 type="search"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
-                placeholder="Szukaj uczestnika, e-maila..."
-                aria-label="Szukaj na liście zapisów"
+                placeholder={tr('Szukaj uczestnika, e-maila...', 'Search participant, email...')}
+                aria-label={tr('Szukaj na liście zapisów', 'Search bookings roster')}
                 className="h-10 w-full rounded-[var(--radius-control)] border border-line-strong bg-surface pl-9 pr-3 text-sm text-ink placeholder:text-ink-muted shadow-xs focus:border-brand-500 focus-ring"
               />
             </div>
@@ -219,7 +234,7 @@ export function RosterPanel({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          {FILTER_OPTIONS.map(([value, label]) => {
+          {filterOptions.map(([value, label]) => {
             const active = statusFilter === value;
             return (
               <button
@@ -267,22 +282,31 @@ export function RosterPanel({
           <div className="rounded-xl border border-dashed border-line-strong bg-canvas/50 px-6 py-10 text-center">
             <IconUsers className="mx-auto h-7 w-7 text-ink-muted" />
             <p className="mt-3 text-sm font-medium text-ink">
-              Wybierz zajęcia, aby zobaczyć listę uczestników
+              {tr(
+                'Wybierz zajęcia, aby zobaczyć listę uczestników',
+                'Select an activity to view its participant roster',
+              )}
             </p>
           </div>
         ) : roster.items.length === 0 ? (
           <div className="rounded-xl border border-dashed border-line-strong bg-canvas/50 px-6 py-10 text-center">
             <IconCalendar className="mx-auto h-7 w-7 text-ink-muted" />
             <p className="mt-3 text-sm font-medium text-ink">
-              Brak zapisów na te zajęcia
+              {tr('Brak zapisów na te zajęcia', 'No bookings for this activity yet')}
             </p>
             <p className="mt-1 text-xs text-ink-secondary">
-              Gdy pierwszy uczestnik zarezerwuje miejsce, pojawi się w tej tabeli.
+              {tr(
+                'Gdy pierwszy uczestnik zarezerwuje miejsce, pojawi się w tej tabeli.',
+                'Once the first participant books a spot, they will appear in this table.',
+              )}
             </p>
           </div>
         ) : filtered.length === 0 ? (
           <p className="rounded-xl border border-dashed border-line bg-canvas/50 px-4 py-6 text-center text-sm text-ink-secondary">
-            Brak zapisów pasujących do aktualnych filtrów.
+            {tr(
+              'Brak zapisów pasujących do aktualnych filtrów.',
+              'No bookings match the current filters.',
+            )}
           </p>
         ) : (
           <>
@@ -291,12 +315,16 @@ export function RosterPanel({
               <table className="min-w-full text-left text-xs">
                 <thead className="bg-surface-subtle/80 text-[11px] uppercase tracking-wider text-ink-muted">
                   <tr>
-                    <th className="px-4 py-3 font-semibold">Uczestnik</th>
-                    <th className="px-4 py-3 font-semibold">Grupa</th>
-                    <th className="px-4 py-3 font-semibold">Termin</th>
-                    <th className="px-4 py-3 font-semibold">Status</th>
-                    <th className="px-4 py-3 font-semibold">Obecność / akcja</th>
-                    <th className="px-4 py-3 font-semibold text-right">Kwota</th>
+                    <th className="px-4 py-3 font-semibold">{tr('Uczestnik', 'Participant')}</th>
+                    <th className="px-4 py-3 font-semibold">{tr('Grupa', 'Group')}</th>
+                    <th className="px-4 py-3 font-semibold">{tr('Termin', 'Session')}</th>
+                    <th className="px-4 py-3 font-semibold">{tr('Status', 'Status')}</th>
+                    <th className="px-4 py-3 font-semibold">
+                      {tr('Obecność / akcja', 'Attendance / action')}
+                    </th>
+                    <th className="px-4 py-3 font-semibold text-right">
+                      {tr('Kwota', 'Amount')}
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line bg-surface">
@@ -313,16 +341,19 @@ export function RosterPanel({
                         </td>
                         <td className="px-4 py-3 text-ink-secondary">{item.group_name}</td>
                         <td className="px-4 py-3 text-ink-secondary tabular-nums">
-                          {formatDatetimeLocalPl(item.session_starts_at)}
+                          {formatDatetimeLocalPl(item.session_starts_at, locale)}
                         </td>
                         <td className="px-4 py-3">
                           <Badge tone={rosterStatusTone(item.status)}>
-                            {rosterStatusLabel(item.status)}
+                            {rosterStatusLabel(item.status, locale)}
                           </Badge>
                         </td>
                         <td className="px-4 py-3">
                           <select
-                            aria-label={`Zmień status dla ${item.participant_name}`}
+                            aria-label={tr(
+                              `Zmień status dla ${item.participant_name}`,
+                              `Change status for ${item.participant_name}`,
+                            )}
                             disabled={isBusy}
                             value={item.status}
                             onChange={(event) =>
@@ -333,7 +364,7 @@ export function RosterPanel({
                             }
                             className="h-8 rounded-lg border border-line-strong bg-canvas px-2 text-xs font-medium text-ink focus:border-brand-500 focus-ring disabled:opacity-50 cursor-pointer"
                           >
-                            {STATUS_ACTIONS.map(([val, label]) => (
+                            {statusActions.map(([val, label]) => (
                               <option key={val} value={val}>
                                 {label}
                               </option>
@@ -341,7 +372,7 @@ export function RosterPanel({
                           </select>
                         </td>
                         <td className="px-4 py-3 text-right font-medium tabular-nums text-ink">
-                          {formatPriceMinor(item.price_minor, item.currency)}
+                          {formatPriceMinor(item.price_minor, item.currency, locale)}
                         </td>
                       </tr>
                     );
@@ -365,19 +396,19 @@ export function RosterPanel({
                         <p className="text-[11px] text-ink-muted">{item.account_email}</p>
                       </div>
                       <Badge tone={rosterStatusTone(item.status)}>
-                        {rosterStatusLabel(item.status)}
+                        {rosterStatusLabel(item.status, locale)}
                       </Badge>
                     </div>
                     <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2 text-ink-secondary">
                       <span>
-                        {item.group_name} · {formatDatetimeLocalPl(item.session_starts_at)}
+                        {item.group_name} · {formatDatetimeLocalPl(item.session_starts_at, locale)}
                       </span>
                       <span className="font-semibold text-ink">
-                        {formatPriceMinor(item.price_minor, item.currency)}
+                        {formatPriceMinor(item.price_minor, item.currency, locale)}
                       </span>
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5 border-t border-line pt-2">
-                      {STATUS_ACTIONS.map(([val, label]) => (
+                      {statusActions.map(([val, label]) => (
                         <button
                           key={val}
                           type="button"

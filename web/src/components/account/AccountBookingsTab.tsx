@@ -25,6 +25,7 @@ import {
   initialOf,
 } from '@/lib/format';
 import type { BookingStatus, BookingSummary } from '@/lib/types';
+import { useLocale } from '@/providers/LocaleProvider';
 
 type BookingFilter = 'all' | 'upcoming' | 'cancelled';
 
@@ -66,6 +67,7 @@ export function AccountBookingsTab({
   onBookingUpdated: (updated: BookingSummary) => void;
   onNotify: (notice: { isError: boolean; message: string }) => void;
 }) {
+  const { locale, tr } = useLocale();
   const [filter, setFilter] = useState<BookingFilter>('all');
   const [search, setSearch] = useState('');
   const [cancelTarget, setCancelTarget] = useState<BookingSummary | null>(null);
@@ -113,7 +115,10 @@ export function AccountBookingsTab({
       setCancelTarget(null);
       onNotify({
         isError: false,
-        message: `Rezerwacja na „${updated.activity_title}” została anulowana.`,
+        message: tr(
+          `Rezerwacja na „${updated.activity_title}” została anulowana.`,
+          `Booking for "${updated.activity_title}" has been cancelled.`,
+        ),
       });
     } catch (err) {
       onNotify({ isError: true, message: errorMessage(err) });
@@ -127,47 +132,56 @@ export function AccountBookingsTab({
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="font-display text-2xl font-bold tracking-[-0.025em] text-ink">
-            Moje rezerwacje
+            {tr('Moje rezerwacje', 'My bookings')}
           </h1>
           <p className="mt-1 text-sm text-ink-secondary">
-            Zarządzaj swoimi zapisami, sprawdzaj terminy i przechodź bezpośrednio do czatu grupy.
+            {tr(
+              'Zarządzaj swoimi zapisami, sprawdzaj terminy i przechodź bezpośrednio do czatu grupy.',
+              'Manage your bookings, check schedules, and jump straight into your group chat.',
+            )}
           </p>
         </div>
         <LinkButton href="/szukaj" variant="primary" size="sm">
-          Znajdź zajęcia
+          {tr('Znajdź zajęcia', 'Find activities')}
         </LinkButton>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="rounded-[var(--radius-card)] border border-line bg-surface p-4 shadow-xs">
           <div className="flex items-center justify-between text-xs font-medium text-ink-muted">
-            <span>Aktywne zapisy</span>
+            <span>{tr('Aktywne zapisy', 'Active bookings')}</span>
             <IconCalendar className="h-4 w-4 text-brand-500" />
           </div>
           <p className="mt-2 font-display text-2xl font-bold tabular-nums text-ink">
             {counts.upcoming}
           </p>
-          <p className="mt-0.5 text-xs text-ink-secondary">Potwierdzone terminy</p>
+          <p className="mt-0.5 text-xs text-ink-secondary">
+            {tr('Potwierdzone terminy', 'Confirmed sessions')}
+          </p>
         </div>
         <div className="rounded-[var(--radius-card)] border border-line bg-surface p-4 shadow-xs">
           <div className="flex items-center justify-between text-xs font-medium text-ink-muted">
-            <span>Wszystkie rezerwacje</span>
+            <span>{tr('Wszystkie rezerwacje', 'All bookings')}</span>
             <IconClock className="h-4 w-4 text-ink-muted" />
           </div>
           <p className="mt-2 font-display text-2xl font-bold tabular-nums text-ink">
             {counts.all}
           </p>
-          <p className="mt-0.5 text-xs text-ink-secondary">Łączna historia konta</p>
+          <p className="mt-0.5 text-xs text-ink-secondary">
+            {tr('Łączna historia konta', 'Total account history')}
+          </p>
         </div>
         <div className="rounded-[var(--radius-card)] border border-line bg-surface p-4 shadow-xs">
           <div className="flex items-center justify-between text-xs font-medium text-ink-muted">
-            <span>Profile uczestników</span>
+            <span>{tr('Profile uczestników', 'Participant profiles')}</span>
             <IconUsers className="h-4 w-4 text-brand-500" />
           </div>
           <p className="mt-2 font-display text-2xl font-bold tabular-nums text-ink">
             {participantCount}
           </p>
-          <p className="mt-0.5 text-xs text-ink-secondary">Gotowe do szybkich zapisów</p>
+          <p className="mt-0.5 text-xs text-ink-secondary">
+            {tr('Gotowe do szybkich zapisów', 'Ready for quick booking')}
+          </p>
         </div>
       </div>
 
@@ -175,13 +189,13 @@ export function AccountBookingsTab({
         <div
           className="inline-flex w-fit items-center gap-1 rounded-[var(--radius-control)] border border-line bg-surface p-1 shadow-xs"
           role="tablist"
-          aria-label="Filtr rezerwacji"
+          aria-label={tr('Filtr rezerwacji', 'Booking filter')}
         >
           {(
             [
-              ['all', `Wszystkie (${counts.all})`],
-              ['upcoming', `Potwierdzone (${counts.upcoming})`],
-              ['cancelled', `Anulowane (${counts.cancelled})`],
+              ['all', `${tr('Wszystkie', 'All')} (${counts.all})`],
+              ['upcoming', `${tr('Potwierdzone', 'Confirmed')} (${counts.upcoming})`],
+              ['cancelled', `${tr('Anulowane', 'Cancelled')} (${counts.cancelled})`],
             ] as const
           ).map(([value, label]) => {
             const active = filter === value;
@@ -210,8 +224,11 @@ export function AccountBookingsTab({
             type="search"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Szukaj zajęć lub uczestnika..."
-            aria-label="Szukaj rezerwacji"
+            placeholder={tr(
+              'Szukaj zajęć lub uczestnika...',
+              'Search activities or participants...',
+            )}
+            aria-label={tr('Szukaj rezerwacji', 'Search bookings')}
             className="h-9 w-full rounded-[var(--radius-control)] border border-line-strong bg-surface pl-9 pr-3 text-sm text-ink placeholder:text-ink-muted shadow-xs focus:border-brand-500 focus-ring"
           />
         </div>
@@ -226,7 +243,7 @@ export function AccountBookingsTab({
               onClick={onReload}
               className={composeButtonClasses('secondary', 'sm', false)}
             >
-              Spróbuj ponownie
+              {tr('Spróbuj ponownie', 'Try again')}
             </button>
           </div>
         </Card>
@@ -245,21 +262,27 @@ export function AccountBookingsTab({
             <IconCalendar className="h-6 w-6" />
           </div>
           <h2 className="mt-4 font-display text-lg font-semibold text-ink">
-            Nie masz jeszcze rezerwacji
+            {tr('Nie masz jeszcze rezerwacji', 'You have no bookings yet')}
           </h2>
           <p className="mx-auto mt-1.5 max-w-sm text-sm text-ink-secondary">
-            Gdy zapiszesz siebie lub dziecko na zajęcia, wszystkie terminy i czaty grupowe pojawią się w tym miejscu.
+            {tr(
+              'Gdy zapiszesz siebie lub dziecko na zajęcia, wszystkie terminy i czaty grupowe pojawią się w tym miejscu.',
+              'Once you book an activity for yourself or a child, all sessions and group chats will appear here.',
+            )}
           </p>
           <div className="mt-5 flex justify-center">
             <LinkButton href="/szukaj" variant="primary" size="md">
-              Przeglądaj zajęcia
+              {tr('Przeglądaj zajęcia', 'Browse activities')}
             </LinkButton>
           </div>
         </Card>
       ) : visible.length === 0 ? (
         <Card padding="md" className="text-center">
           <p className="text-sm text-ink-secondary">
-            Brak rezerwacji pasujących do wybranego filtra.
+            {tr(
+              'Brak rezerwacji pasujących do wybranego filtra.',
+              'No bookings match the selected filter.',
+            )}
           </p>
         </Card>
       ) : (
@@ -275,6 +298,10 @@ export function AccountBookingsTab({
               Boolean(booking.group_chat_thread_id) &&
               Boolean(booking.chat_thread_id) &&
               booking.group_chat_thread_id !== booking.chat_thread_id;
+            const calendarDescription = tr(
+              `Organizator: ${booking.organizer_name}, Grupa: ${booking.group_name}, Uczestnik: ${booking.participant_name}`,
+              `Organizer: ${booking.organizer_name}, Group: ${booking.group_name}, Participant: ${booking.participant_name}`,
+            );
 
             return (
               <div
@@ -306,7 +333,7 @@ export function AccountBookingsTab({
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
                           <Badge tone={statusBadgeTone(booking.status)}>
-                            {bookingStatusLabelPl(booking.status)}
+                            {bookingStatusLabelPl(booking.status, locale)}
                           </Badge>
                           <span className="text-xs text-ink-muted">
                             {booking.organizer_name}
@@ -320,14 +347,14 @@ export function AccountBookingsTab({
                         </Link>
                       </div>
                       <p className="font-display text-base font-bold tabular-nums text-ink">
-                        {formatPriceMinor(booking.price_minor, booking.currency)}
+                        {formatPriceMinor(booking.price_minor, booking.currency, locale)}
                       </p>
                     </div>
 
                     <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-ink-secondary">
                       <span className="inline-flex items-center gap-1.5">
                         <IconCalendar className="h-3.5 w-3.5 text-ink-muted" />
-                        {formatDatetimeLocalPl(booking.session_starts_at)} –{' '}
+                        {formatDatetimeLocalPl(booking.session_starts_at, locale)} –{' '}
                         {formatTimeLocalPl(booking.session_ends_at)}
                       </span>
                       <span className="inline-flex items-center gap-1.5">
@@ -347,7 +374,9 @@ export function AccountBookingsTab({
                             className={composeButtonClasses('soft', 'sm', false, 'h-8 px-3 text-xs')}
                           >
                             <IconMessage className="h-3.5 w-3.5" />
-                            {booking.group_chat_thread_id ? 'Czat grupy' : 'Czat zajęć'}
+                            {booking.group_chat_thread_id
+                              ? tr('Czat grupy', 'Group chat')
+                              : tr('Czat zajęć', 'Activity chat')}
                           </Link>
                         ) : null}
                         {hasBothChats && booking.chat_thread_id ? (
@@ -355,7 +384,7 @@ export function AccountBookingsTab({
                             href={`/wiadomosci?watek=${booking.chat_thread_id}`}
                             className={composeButtonClasses('ghost', 'sm', false, 'h-8 px-3 text-xs')}
                           >
-                            Czat ogólny
+                            {tr('Czat ogólny', 'General chat')}
                           </Link>
                         ) : null}
                         {booking.status === 'confirmed' ? (
@@ -368,7 +397,7 @@ export function AccountBookingsTab({
                                   title: booking.activity_title,
                                   startsAt: booking.session_starts_at,
                                   endsAt: booking.session_ends_at,
-                                  description: `Organizator: ${booking.organizer_name}, Grupa: ${booking.group_name}, Uczestnik: ${booking.participant_name}`,
+                                  description: calendarDescription,
                                 })
                               }
                               className={composeButtonClasses('ghost', 'sm', false, 'h-8 px-2.5 text-xs')}
@@ -382,7 +411,7 @@ export function AccountBookingsTab({
                                 title: booking.activity_title,
                                 startsAt: booking.session_starts_at,
                                 endsAt: booking.session_ends_at,
-                                description: `Organizator: ${booking.organizer_name}, Grupa: ${booking.group_name}, Uczestnik: ${booking.participant_name}`,
+                                description: calendarDescription,
                               })}
                               target="_blank"
                               rel="noopener noreferrer"
@@ -401,7 +430,7 @@ export function AccountBookingsTab({
                           onClick={() => setCancelTarget(booking)}
                           className="inline-flex h-8 items-center rounded-[var(--radius-control)] border border-danger-600/25 px-3 text-xs font-medium text-danger-600 transition-colors hover:bg-danger-50 focus-ring cursor-pointer"
                         >
-                          Anuluj rezerwację
+                          {tr('Anuluj rezerwację', 'Cancel booking')}
                         </button>
                       ) : null}
                     </div>
@@ -417,14 +446,21 @@ export function AccountBookingsTab({
         open={Boolean(cancelTarget)}
         onClose={() => setCancelTarget(null)}
         onConfirm={() => void confirmCancel()}
-        title="Anulować rezerwację?"
+        title={tr('Anulować rezerwację?', 'Cancel booking?')}
         description={
           cancelTarget
-            ? `Rezerwacja dla „${cancelTarget.participant_name}” na zajęcia „${cancelTarget.activity_title}” (${formatDatetimeLocalPl(cancelTarget.session_starts_at)}) zostanie anulowana, a miejsce wróci do puli.`
+            ? tr(
+                `Rezerwacja dla „${cancelTarget.participant_name}” na zajęcia „${cancelTarget.activity_title}” (${formatDatetimeLocalPl(cancelTarget.session_starts_at, locale)}) zostanie anulowana, a miejsce wróci do puli.`,
+                `The booking for "${cancelTarget.participant_name}" in "${cancelTarget.activity_title}" (${formatDatetimeLocalPl(cancelTarget.session_starts_at, locale)}) will be cancelled and the spot will be released.`,
+              )
             : ''
         }
-        confirmLabel={cancelling ? 'Anulowanie...' : 'Tak, anuluj rezerwację'}
-        cancelLabel="Zostaw rezerwację"
+        confirmLabel={
+          cancelling
+            ? tr('Anulowanie...', 'Cancelling...')
+            : tr('Tak, anuluj rezerwację', 'Yes, cancel booking')
+        }
+        cancelLabel={tr('Zostaw rezerwację', 'Keep booking')}
         tone="danger"
         busy={cancelling}
       />

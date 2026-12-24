@@ -5,24 +5,13 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 
 import { ChatBadge } from '@/components/ChatBadge';
+import { LanguageToggle } from '@/components/LanguageToggle';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { composeButtonClasses } from '@/components/design-system/Button';
 import { BrandMark, IconMenu, IconX } from '@/components/design-system/icons';
 import { initialOf } from '@/lib/format';
 import { modeNavFadeClass, useAuth } from '@/providers/AuthProvider';
-
-const CLIENT_NAV_LINKS = [
-  { href: '/#kategorie', label: 'Kategorie' },
-  { href: '/#jak-to-dziala', label: 'Jak to działa' },
-  { href: '/dla-organizatorow', label: 'Dla organizatorów' },
-];
-
-const ORGANIZER_NAV_LINKS = [
-  { href: '/', label: 'Start' },
-  { href: '/organizer', label: 'Studio' },
-  { href: '/organizer?tab=roster', label: 'Zapisy' },
-  { href: '/szukaj', label: 'Katalog' },
-];
+import { useLocale } from '@/providers/LocaleProvider';
 
 function NavAvatar() {
   const { user } = useAuth();
@@ -45,13 +34,27 @@ function NavAvatar() {
 
 export function Navbar() {
   const auth = useAuth();
+  const { tr } = useLocale();
   const pathname = usePathname();
   const router = useRouter();
   const [menuOpen, setMenuOpen] = useState(false);
 
+  const clientNavLinks = [
+    { href: '/#kategorie', label: tr('Kategorie', 'Categories') },
+    { href: '/#jak-to-dziala', label: tr('Jak to działa', 'How it works') },
+    { href: '/dla-organizatorow', label: tr('Dla organizatorów', 'For organizers') },
+  ];
+
+  const organizerNavLinks = [
+    { href: '/', label: tr('Start', 'Home') },
+    { href: '/organizer', label: tr('Studio', 'Studio') },
+    { href: '/organizer?tab=roster', label: tr('Zapisy', 'Bookings') },
+    { href: '/szukaj', label: tr('Katalog', 'Catalog') },
+  ];
+
   const isOrganizerActive =
     auth.isLoggedIn && auth.isOrganizerMode && auth.hasOrganizerAccess;
-  const navLinks = isOrganizerActive ? ORGANIZER_NAV_LINKS : CLIENT_NAV_LINKS;
+  const navLinks = isOrganizerActive ? organizerNavLinks : clientNavLinks;
   const accountHref = isOrganizerActive ? '/organizer' : '/konto';
 
   const handleLogout = async () => {
@@ -73,7 +76,7 @@ export function Navbar() {
         </Link>
 
         <nav
-          aria-label="Nawigacja główna"
+          aria-label={tr('Nawigacja główna', 'Main navigation')}
           className={`hidden md:flex items-center justify-self-center gap-7 text-sm font-medium text-ink-secondary whitespace-nowrap ${modeNavFadeClass(auth.modeMotion, pathname)}`}
         >
           {navLinks.map((link) => (
@@ -89,6 +92,7 @@ export function Navbar() {
 
         <div className="hidden md:flex items-center justify-self-end gap-2.5">
           <ChatBadge />
+          <LanguageToggle />
           <ThemeToggle />
           {auth.isLoggedIn ? (
             <>
@@ -114,7 +118,7 @@ export function Navbar() {
                 onClick={handleLogout}
                 className={composeButtonClasses('secondary', 'sm', false)}
               >
-                Wyloguj
+                {tr('Wyloguj', 'Log out')}
               </button>
             </>
           ) : (
@@ -123,13 +127,13 @@ export function Navbar() {
                 href="/logowanie"
                 className={composeButtonClasses('ghost', 'sm', false)}
               >
-                Zaloguj się
+                {tr('Zaloguj się', 'Log in')}
               </Link>
               <Link
                 href="/rejestracja"
                 className={composeButtonClasses('primary', 'sm', false)}
               >
-                Załóż konto
+                {tr('Załóż konto', 'Sign up')}
               </Link>
             </>
           )}
@@ -137,10 +141,15 @@ export function Navbar() {
 
         <div className="flex items-center gap-2 md:hidden">
           <ChatBadge />
+          <LanguageToggle className="h-10" />
           <ThemeToggle className="h-10 w-10" />
           <button
             type="button"
-            aria-label={menuOpen ? 'Zamknij menu' : 'Otwórz menu'}
+            aria-label={
+              menuOpen
+                ? tr('Zamknij menu', 'Close menu')
+                : tr('Otwórz menu', 'Open menu')
+            }
             aria-expanded={menuOpen}
             onClick={() => setMenuOpen((open) => !open)}
             className="inline-flex h-10 w-10 items-center justify-center rounded-[var(--radius-control)] border border-line text-ink transition-colors hover:bg-surface-subtle focus-ring"
@@ -183,7 +192,7 @@ export function Navbar() {
                     onClick={handleLogout}
                     className={composeButtonClasses('secondary', 'md', true)}
                   >
-                    Wyloguj
+                    {tr('Wyloguj', 'Log out')}
                   </button>
                 </>
               ) : (
@@ -192,13 +201,13 @@ export function Navbar() {
                     href="/logowanie"
                     className={composeButtonClasses('secondary', 'md', true)}
                   >
-                    Zaloguj się
+                    {tr('Zaloguj się', 'Log in')}
                   </Link>
                   <Link
                     href="/rejestracja"
                     className={composeButtonClasses('primary', 'md', true)}
                   >
-                    Załóż konto
+                    {tr('Załóż konto', 'Sign up')}
                   </Link>
                 </>
               )}

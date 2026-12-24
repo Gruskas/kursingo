@@ -40,6 +40,12 @@ import {
   safeWebsiteUrl,
   deliveryModeLabelPl,
 } from '@/lib/format';
+import {
+  translateCategoryName,
+  trCurrent,
+  trLocale,
+  type Locale,
+} from '@/lib/i18n';
 import type {
   ActivityDetail,
   ActivityGroupDto,
@@ -59,20 +65,37 @@ import type {
 } from '@/lib/types';
 import { useFavorites } from '@/lib/useFavorites';
 import { useAuth } from '@/providers/AuthProvider';
+import { useLocale } from '@/providers/LocaleProvider';
 
-function locationText(city: string | null, mode: DeliveryModeDto): string {
+function locationText(
+  city: string | null,
+  mode: DeliveryModeDto,
+  locale: Locale,
+): string {
   if (mode === 'online') return 'Online';
   if (city) return city;
-  return 'Do ustalenia z organizatorem';
+  return trLocale(
+    locale,
+    'Do ustalenia z organizatorem',
+    'To be arranged with organizer',
+  );
 }
 
-function groupDates(group: ActivityGroupDto): string {
+function groupDates(group: ActivityGroupDto, locale: Locale): string {
   if (group.starts_on && group.ends_on) {
-    return `${formatIsoDatePl(group.starts_on)} – ${formatIsoDatePl(group.ends_on)}`;
+    return `${formatIsoDatePl(group.starts_on, locale)} – ${formatIsoDatePl(group.ends_on, locale)}`;
   }
-  if (group.starts_on) return `od ${formatIsoDatePl(group.starts_on)}`;
-  if (group.ends_on) return `do ${formatIsoDatePl(group.ends_on)}`;
-  return 'Termin ustalany z organizatorem';
+  if (group.starts_on) {
+    return `${trLocale(locale, 'od', 'from')} ${formatIsoDatePl(group.starts_on, locale)}`;
+  }
+  if (group.ends_on) {
+    return `${trLocale(locale, 'do', 'until')} ${formatIsoDatePl(group.ends_on, locale)}`;
+  }
+  return trLocale(
+    locale,
+    'Termin ustalany z organizatorem',
+    'Schedule arranged with organizer',
+  );
 }
 
 function bookingMatchesSession(
@@ -98,8 +121,9 @@ function GroupCardView({
   group: ActivityGroupDto;
   activeBookings: BookingSummary[];
 }) {
-  const schedule = group.schedule_label ?? 'Elastyczny grafik';
-  const dates = groupDates(group);
+  const { locale, tr } = useLocale();
+  const schedule = group.schedule_label ?? tr('Elastyczny grafik', 'Flexible schedule');
+  const dates = groupDates(group, locale);
   const hasSessions = group.upcoming_sessions.length > 0;
   const groupBookings = activeBookings.filter((booking) =>
     bookingMatchesGroup(booking, group),
@@ -114,7 +138,7 @@ function GroupCardView({
           {isInGroup ? (
             <Badge tone="success">
               <IconCheckCircle className="h-3 w-3" />
-              Jesteś w tej grupie
+              {tr('Jesteś w tej grupie', 'You are in this group')}
             </Badge>
           ) : null}
         </div>
@@ -125,7 +149,7 @@ function GroupCardView({
           </span>
           <span className="inline-flex items-center gap-1.5">
             <IconUsers className="h-3.5 w-3.5 text-ink-muted" />
-            Maks. {group.capacity} osób
+            {tr(`Maks. ${group.capacity} osób`, `Max ${group.capacity} people`)}
           </span>
         </div>
         <p className="mt-1 text-xs text-ink-muted">{dates}</p>
@@ -152,10 +176,10 @@ function GroupCardView({
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="inline-flex items-center gap-1.5 text-xs font-medium text-ink">
                     <IconCalendar className="h-3.5 w-3.5 text-ink-muted" />
-                    {formatDatetimeLocalPl(session.starts_at)}
+                    {formatDatetimeLocalPl(session.starts_at, locale)}
                   </span>
                   {isBooked ? (
-                    <Badge tone="success">Zapisano</Badge>
+                    <Badge tone="success">{tr('Zapisano', 'Booked')}</Badge>
                   ) : null}
                 </div>
                 <span
@@ -166,8 +190,11 @@ function GroupCardView({
                   }
                 >
                   {full
-                    ? 'Brak wolnych miejsc'
-                    : `${session.seats_left} / ${session.capacity} miejsc wolnych`}
+                    ? tr('Brak wolnych miejsc', 'No spots left')
+                    : tr(
+                        `${session.seats_left} / ${session.capacity} miejsc wolnych`,
+                        `${session.seats_left} / ${session.capacity} spots left`,
+                      )}
                 </span>
               </div>
             );
@@ -175,7 +202,10 @@ function GroupCardView({
         </div>
       ) : (
         <p className="mt-3 text-xs text-ink-muted">
-          Brak zaplanowanych sesji — organizator poda terminy wkrótce.
+          {tr(
+            'Brak zaplanowanych sesji — organizator poda terminy wkrótce.',
+            'No scheduled sessions yet — the organizer will announce dates soon.',
+          )}
         </p>
       )}
     </Card>
@@ -195,13 +225,20 @@ function BookingSessionChoice({
   isWaitlisted: boolean;
   onSelect: (id: string) => void;
 }) {
+  const { locale, tr } = useLocale();
   const full = session.seats_left <= 0 && !isBooked;
   const inputId = `booking-session-${session.id}`;
-  const when = `${formatDatetimeLocalPl(session.starts_at)} – ${formatTimeLocalPl(session.ends_at)}`;
+  const when = `${formatDatetimeLocalPl(session.starts_at, locale)} – ${formatTimeLocalPl(session.ends_at)}`;
   const seats =
     session.seats_left <= 0
-      ? 'Brak wolnych miejsc · dostępna lista rezerwowa'
-      : `${session.seats_left} / ${session.capacity} miejsc wolnych`;
+      ? tr(
+          'Brak wolnych miejsc · dostępna lista rezerwowa',
+          'No spots left · waitlist available',
+        )
+      : tr(
+          `${session.seats_left} / ${session.capacity} miejsc wolnych`,
+          `${session.seats_left} / ${session.capacity} spots left`,
+        );
 
   return (
     <label
@@ -228,11 +265,11 @@ function BookingSessionChoice({
           <span className="text-xs font-medium text-ink">{when}</span>
           {isBooked ? (
             <span className="inline-flex items-center rounded-full bg-success-50 px-2 py-0.5 text-[10px] font-semibold text-success-600">
-              Zapisano
+              {tr('Zapisano', 'Booked')}
             </span>
           ) : isWaitlisted ? (
             <span className="inline-flex items-center rounded-full bg-brand-100 px-2 py-0.5 text-[10px] font-semibold text-brand-700">
-              Lista rezerwowa
+              {tr('Lista rezerwowa', 'Waitlist')}
             </span>
           ) : null}
         </span>
@@ -269,6 +306,7 @@ interface BookingSectionProps {
 
 function BookingSection(props: BookingSectionProps) {
   const auth = useAuth();
+  const { locale, tr } = useLocale();
   const {
     activity,
     groups,
@@ -325,37 +363,48 @@ function BookingSection(props: BookingSectionProps) {
   let body: React.ReactNode;
 
   if (!auth.loaded) {
-    body = <p className="mt-3 text-sm text-ink-secondary">Sprawdzanie sesji...</p>;
+    body = (
+      <p className="mt-3 text-sm text-ink-secondary">
+        {tr('Sprawdzanie sesji...', 'Checking session...')}
+      </p>
+    );
   } else if (!auth.isLoggedIn) {
     body = (
       <div className="mt-3 space-y-3">
         <p className="text-sm leading-relaxed text-ink-secondary">
-          Zaloguj się, aby zapisać siebie lub dziecko na wybrane zajęcia.
+          {tr(
+            'Zaloguj się, aby zapisać siebie lub dziecko na wybrane zajęcia.',
+            'Log in to book a spot for yourself or your child.',
+          )}
         </p>
         <LinkButton href="/logowanie" variant="primary" size="md" fullWidth>
-          Zaloguj się, aby zarezerwować
+          {tr('Zaloguj się, aby zarezerwować', 'Log in to book')}
         </LinkButton>
         <LinkButton href="/rejestracja" variant="secondary" size="sm" fullWidth>
-          Nie masz konta? Zarejestruj się
+          {tr('Nie masz konta? Zarejestruj się', 'No account yet? Sign up')}
         </LinkButton>
       </div>
     );
   } else if (bookingSuccess) {
+    const calendarDescription = tr(
+      `Grupa: ${bookingSuccess.group_name}, Uczestnik: ${bookingSuccess.participant_name}`,
+      `Group: ${bookingSuccess.group_name}, Participant: ${bookingSuccess.participant_name}`,
+    );
     body = (
       <div className="mt-3 space-y-3">
         <div className="rounded-[var(--radius-control)] border border-success-600/20 bg-success-50 p-4">
           <p className="inline-flex items-center gap-1.5 text-sm font-semibold text-success-600">
             <IconCheckCircle className="h-4 w-4" />
-            Rezerwacja potwierdzona
+            {tr('Rezerwacja potwierdzona', 'Booking confirmed')}
           </p>
           <p className="mt-2 text-sm font-semibold text-ink">
             {bookingSuccess.activity_title}
           </p>
           <p className="mt-1 text-xs text-ink-secondary">
-            {formatDatetimeLocalPl(bookingSuccess.session_starts_at)}
+            {formatDatetimeLocalPl(bookingSuccess.session_starts_at, locale)}
           </p>
           <p className="mt-1 text-xs text-ink-secondary">
-            Uczestnik: {bookingSuccess.participant_name}
+            {tr('Uczestnik:', 'Participant:')} {bookingSuccess.participant_name}
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             <button
@@ -366,14 +415,14 @@ function BookingSection(props: BookingSectionProps) {
                   title: bookingSuccess.activity_title,
                   startsAt: bookingSuccess.session_starts_at,
                   endsAt: bookingSuccess.session_ends_at,
-                  description: `Grupa: ${bookingSuccess.group_name}, Uczestnik: ${bookingSuccess.participant_name}`,
+                  description: calendarDescription,
                   location: locationStr,
                 })
               }
               className={composeButtonClasses('secondary', 'sm', false, 'h-8 px-2.5 text-xs')}
             >
               <IconDownload className="h-3.5 w-3.5" />
-              Pobierz .ics
+              {tr('Pobierz .ics', 'Download .ics')}
             </button>
             <a
               href={googleCalendarUrl({
@@ -381,7 +430,7 @@ function BookingSection(props: BookingSectionProps) {
                 title: bookingSuccess.activity_title,
                 startsAt: bookingSuccess.session_starts_at,
                 endsAt: bookingSuccess.session_ends_at,
-                description: `Grupa: ${bookingSuccess.group_name}, Uczestnik: ${bookingSuccess.participant_name}`,
+                description: calendarDescription,
                 location: locationStr,
               })}
               target="_blank"
@@ -396,7 +445,10 @@ function BookingSection(props: BookingSectionProps) {
         {bookingSuccess.group_chat_thread_id || bookingSuccess.chat_thread_id ? (
           <div className="space-y-2 rounded-[var(--radius-control)] border border-brand-500/20 bg-brand-50 p-4">
             <p className="text-xs leading-relaxed text-ink-secondary">
-              Dołączono Cię automatycznie do czatu Twojej grupy oraz czatu ogólnego zajęć.
+              {tr(
+                'Dołączono Cię automatycznie do czatu Twojej grupy oraz czatu ogólnego zajęć.',
+                'You have been automatically added to your group chat and the general activity chat.',
+              )}
             </p>
             {bookingSuccess.group_chat_thread_id ? (
               <LinkButton
@@ -406,7 +458,7 @@ function BookingSection(props: BookingSectionProps) {
                 fullWidth
               >
                 <IconMessage className="h-4 w-4" />
-                Otwórz czat grupy
+                {tr('Otwórz czat grupy', 'Open group chat')}
               </LinkButton>
             ) : null}
             {bookingSuccess.chat_thread_id ? (
@@ -417,7 +469,7 @@ function BookingSection(props: BookingSectionProps) {
                 fullWidth
               >
                 <IconMessage className="h-4 w-4" />
-                Czat ogólny zajęć
+                {tr('Czat ogólny zajęć', 'General activity chat')}
               </LinkButton>
             ) : null}
           </div>
@@ -427,18 +479,22 @@ function BookingSection(props: BookingSectionProps) {
           onClick={onResetSuccess}
           className={composeButtonClasses('secondary', 'sm', true)}
         >
-          Zarezerwuj kolejne miejsce
+          {tr('Zarezerwuj kolejne miejsce', 'Book another spot')}
         </button>
         <Link
           href="/konto"
           className="block text-center text-xs font-medium text-brand-600 hover:text-brand-700"
         >
-          Przejdź do mojego konta
+          {tr('Przejdź do mojego konta', 'Go to my account')}
         </Link>
       </div>
     );
   } else if (participantsLoading) {
-    body = <p className="mt-3 text-sm text-ink-secondary">Pobieranie listy uczestników...</p>;
+    body = (
+      <p className="mt-3 text-sm text-ink-secondary">
+        {tr('Pobieranie listy uczestników...', 'Loading participants...')}
+      </p>
+    );
   } else if (participantsError) {
     body = (
       <div className="mt-3 space-y-3">
@@ -449,20 +505,27 @@ function BookingSection(props: BookingSectionProps) {
           {participantsError}
         </p>
         <LinkButton href="/konto" variant="secondary" size="sm" fullWidth>
-          Przejdź do konta
+          {tr('Przejdź do konta', 'Go to account')}
         </LinkButton>
       </div>
     );
   } else if (!participants) {
-    body = <p className="mt-3 text-sm text-ink-secondary">Pobieranie listy uczestników...</p>;
+    body = (
+      <p className="mt-3 text-sm text-ink-secondary">
+        {tr('Pobieranie listy uczestników...', 'Loading participants...')}
+      </p>
+    );
   } else if (participants.length === 0) {
     body = (
       <div className="mt-3 space-y-3">
         <p className="text-sm leading-relaxed text-ink-secondary">
-          Aby zarezerwować miejsce, dodaj najpierw uczestnika w swoim koncie.
+          {tr(
+            'Aby zarezerwować miejsce, dodaj najpierw uczestnika w swoim koncie.',
+            'To book a spot, first add a participant in your account.',
+          )}
         </p>
         <LinkButton href="/konto" variant="primary" size="md" fullWidth>
-          Dodaj uczestnika
+          {tr('Dodaj uczestnika', 'Add participant')}
         </LinkButton>
       </div>
     );
@@ -475,10 +538,10 @@ function BookingSection(props: BookingSectionProps) {
               htmlFor="booking-participant"
               className="text-xs font-medium text-ink-secondary"
             >
-              Uczestnik
+              {tr('Uczestnik', 'Participant')}
             </label>
             <Link href="/konto" className="text-xs font-medium text-brand-600 hover:text-brand-700">
-              Dodaj uczestnika
+              {tr('Dodaj uczestnika', 'Add participant')}
             </Link>
           </div>
           <select
@@ -496,7 +559,9 @@ function BookingSection(props: BookingSectionProps) {
         </div>
 
         <div>
-          <p className="text-xs font-medium text-ink-secondary">Termin</p>
+          <p className="text-xs font-medium text-ink-secondary">
+            {tr('Termin', 'Session')}
+          </p>
           {hasSessions ? (
             <div className="mt-1.5 space-y-3">
               {groups
@@ -535,7 +600,10 @@ function BookingSection(props: BookingSectionProps) {
             </div>
           ) : (
             <p className="mt-1.5 text-xs text-ink-muted">
-              Organizator nie ogłosił jeszcze terminów.
+              {tr(
+                'Organizator nie ogłosił jeszcze terminów.',
+                'The organizer has not announced any dates yet.',
+              )}
             </p>
           )}
         </div>
@@ -578,14 +646,17 @@ function BookingSection(props: BookingSectionProps) {
                     title: selectedExistingBooking.activity_title,
                     startsAt: selectedExistingBooking.session_starts_at,
                     endsAt: selectedExistingBooking.session_ends_at,
-                    description: `Grupa: ${selectedExistingBooking.group_name}, Uczestnik: ${selectedExistingBooking.participant_name}`,
+                    description: tr(
+                      `Grupa: ${selectedExistingBooking.group_name}, Uczestnik: ${selectedExistingBooking.participant_name}`,
+                      `Group: ${selectedExistingBooking.group_name}, Participant: ${selectedExistingBooking.participant_name}`,
+                    ),
                     location: locationStr,
                   })
                 }
                 className={composeButtonClasses('secondary', 'sm', true, 'text-xs')}
               >
                 <IconDownload className="h-3.5 w-3.5" />
-                Kalendarz .ics
+                {tr('Kalendarz .ics', 'Calendar .ics')}
               </button>
               <a
                 href={googleCalendarUrl({
@@ -593,7 +664,10 @@ function BookingSection(props: BookingSectionProps) {
                   title: selectedExistingBooking.activity_title,
                   startsAt: selectedExistingBooking.session_starts_at,
                   endsAt: selectedExistingBooking.session_ends_at,
-                  description: `Grupa: ${selectedExistingBooking.group_name}, Uczestnik: ${selectedExistingBooking.participant_name}`,
+                  description: tr(
+                    `Grupa: ${selectedExistingBooking.group_name}, Uczestnik: ${selectedExistingBooking.participant_name}`,
+                    `Group: ${selectedExistingBooking.group_name}, Participant: ${selectedExistingBooking.participant_name}`,
+                  ),
                   location: locationStr,
                 })}
                 target="_blank"
@@ -610,11 +684,11 @@ function BookingSection(props: BookingSectionProps) {
                 onClick={() => onRequestCancel(selectedExistingBooking)}
                 className="inline-flex h-10 w-full items-center justify-center rounded-[var(--radius-control)] border border-danger-600/35 bg-danger-50/40 px-4 text-sm font-semibold text-danger-600 transition-colors hover:bg-danger-50 focus-ring cursor-pointer"
               >
-                Anuluj rezerwację
+                {tr('Anuluj rezerwację', 'Cancel booking')}
               </button>
             ) : (
               <p className="text-center text-xs font-medium text-success-600">
-                Jesteś zapisany na ten termin
+                {tr('Jesteś zapisany na ten termin', 'You are booked for this session')}
               </p>
             )}
             {selectedExistingBooking.group_chat_thread_id ? (
@@ -625,7 +699,7 @@ function BookingSection(props: BookingSectionProps) {
                 fullWidth
               >
                 <IconMessage className="h-3.5 w-3.5" />
-                Otwórz czat grupy
+                {tr('Otwórz czat grupy', 'Open group chat')}
               </LinkButton>
             ) : null}
           </div>
@@ -637,7 +711,9 @@ function BookingSection(props: BookingSectionProps) {
               onClick={() => onLeaveWaitlist(selectedWaitlistEntry.id)}
               className={composeButtonClasses('secondary', 'md', true)}
             >
-              {waitlistBusy ? 'Aktualizowanie...' : 'Wypisz z listy rezerwowej'}
+              {waitlistBusy
+                ? tr('Aktualizowanie...', 'Updating...')
+                : tr('Wypisz z listy rezerwowej', 'Leave waitlist')}
             </button>
           ) : (
             <button
@@ -646,7 +722,9 @@ function BookingSection(props: BookingSectionProps) {
               onClick={onJoinWaitlist}
               className={composeButtonClasses('soft', 'md', true)}
             >
-              {waitlistBusy ? 'Zapisywanie...' : 'Dołącz do listy rezerwowej'}
+              {waitlistBusy
+                ? tr('Zapisywanie...', 'Joining...')
+                : tr('Dołącz do listy rezerwowej', 'Join waitlist')}
             </button>
           )
         ) : (
@@ -661,12 +739,17 @@ function BookingSection(props: BookingSectionProps) {
             onClick={onBook}
             className={composeButtonClasses('primary', 'md', true)}
           >
-            {bookingBusy ? 'Rezerwowanie...' : 'Zarezerwuj miejsce'}
+            {bookingBusy
+              ? tr('Rezerwowanie...', 'Booking...')
+              : tr('Zarezerwuj miejsce', 'Book a spot')}
           </button>
         )}
 
         <p className="text-[11px] leading-relaxed text-ink-muted">
-          Rezerwacja jest bezpłatna — płatność ustalasz bezpośrednio z organizatorem.
+          {tr(
+            'Rezerwacja jest bezpłatna — płatność ustalasz bezpośrednio z organizatorem.',
+            'Booking is free — you arrange payment directly with the organizer.',
+          )}
         </p>
       </div>
     );
@@ -674,7 +757,9 @@ function BookingSection(props: BookingSectionProps) {
 
   return (
     <Card padding="lg">
-      <h2 className="font-display text-lg font-semibold text-ink">Zarezerwuj miejsce</h2>
+      <h2 className="font-display text-lg font-semibold text-ink">
+        {tr('Zarezerwuj miejsce', 'Book a spot')}
+      </h2>
       {body}
     </Card>
   );
@@ -682,6 +767,7 @@ function BookingSection(props: BookingSectionProps) {
 
 export default function ActivityDetailPage() {
   const auth = useAuth();
+  const { tr } = useLocale();
   const router = useRouter();
   const params = useParams<{ slug: string }>();
   const slug = params?.slug ?? '';
@@ -721,7 +807,7 @@ export default function ActivityDetailPage() {
 
   useEffect(() => {
     if (!isValidSlug(slug)) {
-      setLoadError('Nie znaleziono takich zajęć.');
+      setLoadError(trCurrent('Nie znaleziono takich zajęć.', 'Activity not found.'));
       return;
     }
 
@@ -736,13 +822,29 @@ export default function ActivityDetailPage() {
       })
       .catch((error: unknown) => {
         if (!active) return;
-        setLoadError(errorMessage(error, 'Nie znaleziono takich zajęć.'));
+        setLoadError(
+          errorMessage(
+            error,
+            trCurrent('Nie znaleziono takich zajęć.', 'Activity not found.'),
+          ),
+        );
       });
 
     return () => {
       active = false;
     };
   }, [slug, reloadToken]);
+
+  useEffect(() => {
+    if (detail?.title) {
+      document.title = `${detail.title} — Kursingo`;
+    } else if (loadError) {
+      document.title = tr(
+        'Nie znaleziono zajęć — Kursingo',
+        'Activity not found — Kursingo',
+      );
+    }
+  }, [detail?.title, loadError, tr]);
 
   useEffect(() => {
     if (!auth.user) {
@@ -836,11 +938,11 @@ export default function ActivityDetailPage() {
     setCancelNotice(null);
     setCancelError(null);
     if (!selectedSession) {
-      setBookingError('Wybierz termin zajęć.');
+      setBookingError(tr('Wybierz termin zajęć.', 'Select a session.'));
       return;
     }
     if (!selectedParticipant) {
-      setBookingError('Wybierz uczestnika.');
+      setBookingError(tr('Wybierz uczestnika.', 'Select a participant.'));
       return;
     }
 
@@ -877,7 +979,10 @@ export default function ActivityDetailPage() {
       setBookingError(null);
       setCancelTarget(null);
       setCancelNotice(
-        `Rezerwacja dla „${updated.participant_name}” została anulowana.`,
+        tr(
+          `Rezerwacja dla „${updated.participant_name}” została anulowana.`,
+          `Booking for "${updated.participant_name}" has been cancelled.`,
+        ),
       );
       setReloadToken((token) => token + 1);
     } catch (error) {
@@ -899,7 +1004,12 @@ export default function ActivityDetailPage() {
     })
       .then((res) => {
         setWaitlistEntries(res.items);
-        setCancelNotice('Dodano uczestnika na listę rezerwową tego terminu.');
+        setCancelNotice(
+          tr(
+            'Dodano uczestnika na listę rezerwową tego terminu.',
+            'Participant added to the waitlist for this session.',
+          ),
+        );
       })
       .catch((error: unknown) => setBookingError(errorMessage(error)))
       .finally(() => setWaitlistBusy(false));
@@ -912,7 +1022,9 @@ export default function ActivityDetailPage() {
     deleteVoid(`/api/v1/waitlist/${entryId}`)
       .then(() => {
         setWaitlistEntries((current) => current.filter((item) => item.id !== entryId));
-        setCancelNotice('Usunięto wpis z listy rezerwowej.');
+        setCancelNotice(
+          tr('Usunięto wpis z listy rezerwowej.', 'Removed from the waitlist.'),
+        );
       })
       .catch((error: unknown) => setBookingError(errorMessage(error)))
       .finally(() => setWaitlistBusy(false));
@@ -938,15 +1050,15 @@ export default function ActivityDetailPage() {
       <main className="flex-1">
         <Container className="py-8 sm:py-10">
           <nav
-            aria-label="Ścieżka nawigacji"
+            aria-label={tr('Ścieżka nawigacji', 'Breadcrumb')}
             className="flex flex-wrap items-center gap-2 text-xs text-ink-muted"
           >
             <Link href="/" className="transition-colors hover:text-ink">
-              Strona główna
+              {tr('Strona główna', 'Home')}
             </Link>
             <span aria-hidden="true">/</span>
             <Link href="/szukaj" className="transition-colors hover:text-ink">
-              Zajęcia
+              {tr('Zajęcia', 'Activities')}
             </Link>
             {detail ? (
               <span className="inline-flex items-center gap-2">
@@ -963,7 +1075,7 @@ export default function ActivityDetailPage() {
             className="mt-4 inline-flex items-center gap-1.5 text-sm font-medium text-brand-600 transition-colors hover:text-brand-700"
           >
             <IconArrowRight className="h-4 w-4 rotate-180" />
-            Wróć do wyszukiwania
+            {tr('Wróć do wyszukiwania', 'Back to search')}
           </Link>
 
           {detail ? (
@@ -1004,12 +1116,12 @@ export default function ActivityDetailPage() {
           ) : loadError ? (
             <Card padding="lg" className="mt-6 text-center">
               <p className="font-display text-lg font-semibold text-ink">
-                Nie znaleziono zajęć
+                {tr('Nie znaleziono zajęć', 'Activity not found')}
               </p>
               <p className="mt-2 text-sm text-ink-secondary">{loadError}</p>
               <div className="mt-5 flex justify-center">
                 <LinkButton href="/szukaj" variant="primary" size="md">
-                  Wróć do wyszukiwania
+                  {tr('Wróć do wyszukiwania', 'Back to search')}
                 </LinkButton>
               </div>
             </Card>
@@ -1032,14 +1144,21 @@ export default function ActivityDetailPage() {
         open={Boolean(cancelTarget)}
         onClose={() => setCancelTarget(null)}
         onConfirm={() => void confirmCancelBooking()}
-        title="Wypisać się z terminu?"
+        title={tr('Wypisać się z terminu?', 'Cancel this booking?')}
         description={
           cancelTarget
-            ? `Rezerwacja dla „${cancelTarget.participant_name}” w grupie „${cancelTarget.group_name}” (${formatDatetimeLocalPl(cancelTarget.session_starts_at)}) zostanie anulowana, a miejsce wróci do puli.`
+            ? tr(
+                `Rezerwacja dla „${cancelTarget.participant_name}” w grupie „${cancelTarget.group_name}” (${formatDatetimeLocalPl(cancelTarget.session_starts_at, 'pl')}) zostanie anulowana, a miejsce wróci do puli.`,
+                `The booking for "${cancelTarget.participant_name}" in group "${cancelTarget.group_name}" (${formatDatetimeLocalPl(cancelTarget.session_starts_at, 'en')}) will be cancelled and the spot will be released.`,
+              )
             : ''
         }
-        confirmLabel={cancelling ? 'Anulowanie...' : 'Tak, anuluj rezerwację'}
-        cancelLabel="Zostaw rezerwację"
+        confirmLabel={
+          cancelling
+            ? tr('Anulowanie...', 'Cancelling...')
+            : tr('Tak, anuluj rezerwację', 'Yes, cancel booking')
+        }
+        cancelLabel={tr('Zostaw rezerwację', 'Keep booking')}
         tone="danger"
         busy={cancelling}
       />
@@ -1105,6 +1224,7 @@ function ActivityDetailContent({
   onReviewsChanged,
 }: ActivityDetailContentProps) {
   const auth = useAuth();
+  const { locale, tr } = useLocale();
   const router = useRouter();
   const { isFavorite, toggleFavorite } = useFavorites();
   const fav = isFavorite(activity.id);
@@ -1130,11 +1250,16 @@ function ActivityDetailContent({
 
   const activePhoto = allPhotos[activePhotoIndex] ?? allPhotos[0] ?? null;
 
-  const deliveryLabel = deliveryModeLabelPl(activity.delivery_mode);
-  const price = formatPriceMinor(activity.price_minor, activity.currency);
-  const priceSuffix = priceUnitSuffixPl(activity.price_unit);
-  const age = formatAgeRangeOr(activity.min_age_years, activity.max_age_years);
-  const location = locationText(activity.city, activity.delivery_mode);
+  const categoryLabel = translateCategoryName(
+    activity.category_slug,
+    activity.category_name,
+    locale,
+  );
+  const deliveryLabel = deliveryModeLabelPl(activity.delivery_mode, locale);
+  const price = formatPriceMinor(activity.price_minor, activity.currency, locale);
+  const priceSuffix = priceUnitSuffixPl(activity.price_unit, locale);
+  const age = formatAgeRangeOr(activity.min_age_years, activity.max_age_years, locale);
+  const location = locationText(activity.city, activity.delivery_mode, locale);
   const organizer = activity.organizer;
   const website = safeWebsiteUrl(organizer.website_url);
   const isSelf =
@@ -1151,7 +1276,12 @@ function ActivityDetailContent({
       });
       setReportOpen(false);
       setReportReason('');
-      setReportNotice('Dziękujemy za zgłoszenie. Moderator zweryfikuje ofertę.');
+      setReportNotice(
+        tr(
+          'Dziękujemy za zgłoszenie. Moderator zweryfikuje ofertę.',
+          'Thank you for your report. A moderator will review this listing.',
+        ),
+      );
     } catch (err) {
       setReportNotice(errorMessage(err));
     } finally {
@@ -1177,7 +1307,7 @@ function ActivityDetailContent({
                   <IconSparkles className="h-6 w-6" />
                 </span>
                 <span className="text-xs font-semibold uppercase tracking-[0.08em] text-brand-700">
-                  {activity.category_name}
+                  {categoryLabel}
                 </span>
               </div>
             )}
@@ -1206,18 +1336,18 @@ function ActivityDetailContent({
         <div>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
-              <Badge tone="brand">{activity.category_name}</Badge>
+              <Badge tone="brand">{categoryLabel}</Badge>
               <Badge tone="neutral">{deliveryLabel}</Badge>
               {activeBookings.length > 0 ? (
                 <Badge tone="success">
                   <IconCheckCircle className="h-3 w-3" />
-                  Jesteś zapisany
+                  {tr('Jesteś zapisany', 'You are booked')}
                 </Badge>
               ) : null}
               {activity.is_featured ? (
                 <Badge tone="brand" className="border-brand-500 bg-brand-500 text-white">
                   <IconStar className="h-3 w-3" />
-                  Wyróżnione
+                  {tr('Wyróżnione', 'Featured')}
                 </Badge>
               ) : null}
               {(activity.reviews_count ?? 0) > 0 && activity.average_rating != null ? (
@@ -1250,7 +1380,7 @@ function ActivityDetailContent({
                 <IconHeart
                   className={`h-4 w-4 ${fav ? 'fill-danger-600 text-danger-600' : ''}`}
                 />
-                {fav ? 'W ulubionych' : 'Zapisz'}
+                {fav ? tr('W ulubionych', 'Saved') : tr('Zapisz', 'Save')}
               </button>
               {auth.isLoggedIn && !isSelf ? (
                 <button
@@ -1258,7 +1388,7 @@ function ActivityDetailContent({
                   onClick={() => setReportOpen(true)}
                   className="text-xs font-medium text-ink-muted hover:text-danger-600 cursor-pointer px-2 py-1"
                 >
-                  Zgłoś
+                  {tr('Zgłoś', 'Report')}
                 </button>
               ) : null}
             </div>
@@ -1290,7 +1420,7 @@ function ActivityDetailContent({
                 {organizer.verified ? (
                   <Badge tone="success">
                     <IconShieldCheck className="h-3 w-3" />
-                    Zweryfikowany
+                    {tr('Zweryfikowany', 'Verified')}
                   </Badge>
                 ) : null}
               </div>
@@ -1320,7 +1450,7 @@ function ActivityDetailContent({
                   href={`/organizator/${organizer.slug}`}
                   className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand-600 hover:text-brand-700"
                 >
-                  Zobacz profil i inne zajęcia
+                  {tr('Zobacz profil i inne zajęcia', 'View profile & other activities')}
                   <IconArrowRight className="h-3.5 w-3.5" />
                 </Link>
                 {website ? (
@@ -1330,7 +1460,7 @@ function ActivityDetailContent({
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1 text-xs font-medium text-ink-secondary hover:text-brand-600"
                   >
-                    Strona www
+                    {tr('Strona www', 'Website')}
                     <IconExternalLink className="h-3 w-3" />
                   </a>
                 ) : null}
@@ -1344,7 +1474,10 @@ function ActivityDetailContent({
                 className="inline-flex items-center gap-1.5 text-xs font-medium text-brand-600 transition-colors hover:text-brand-700"
               >
                 <IconMessage className="h-3.5 w-3.5" />
-                Zaloguj się, aby napisać do organizatora
+                {tr(
+                  'Zaloguj się, aby napisać do organizatora',
+                  'Log in to message the organizer',
+                )}
               </Link>
             ) : isSelf ? (
               <Link
@@ -1352,7 +1485,10 @@ function ActivityDetailContent({
                 className="inline-flex items-center gap-1.5 text-xs font-medium text-brand-600 transition-colors hover:text-brand-700"
               >
                 <IconMessage className="h-3.5 w-3.5" />
-                Otwórz wiadomości do tych zajęć
+                {tr(
+                  'Otwórz wiadomości do tych zajęć',
+                  'Open messages for this activity',
+                )}
               </Link>
             ) : (
               <div className="flex flex-col items-start gap-2">
@@ -1363,7 +1499,9 @@ function ActivityDetailContent({
                   className={composeButtonClasses('soft', 'sm', false)}
                 >
                   <IconMessage className="h-4 w-4" />
-                  {dmBusy ? 'Otwieranie rozmowy...' : 'Napisz wiadomość prywatną'}
+                  {dmBusy
+                    ? tr('Otwieranie rozmowy...', 'Opening conversation...')
+                    : tr('Napisz wiadomość prywatną', 'Send private message')}
                 </button>
                 {dmError ? (
                   <p role="alert" className="text-xs font-medium text-danger-600">
@@ -1376,7 +1514,9 @@ function ActivityDetailContent({
         </Card>
 
         <section className="rounded-[var(--radius-panel)] border border-line bg-surface p-6 shadow-card sm:p-7">
-          <h2 className="font-display text-lg font-semibold text-ink">O zajęciach</h2>
+          <h2 className="font-display text-lg font-semibold text-ink">
+            {tr('O zajęciach', 'About this activity')}
+          </h2>
           <div className="mt-2 space-y-3">
             {activity.description
               .split('\n')
@@ -1390,12 +1530,16 @@ function ActivityDetailContent({
         </section>
 
         <section>
-          <h2 className="font-display text-lg font-semibold text-ink">Grupy i terminy</h2>
+          <h2 className="font-display text-lg font-semibold text-ink">
+            {tr('Grupy i terminy', 'Groups & schedule')}
+          </h2>
           {groups.length === 0 ? (
             <Card padding="md" className="mt-4">
               <p className="text-sm leading-relaxed text-ink-secondary">
-                Organizator nie ma obecnie aktywnych grup. Skontaktuj się z nim, aby
-                poznać planowane terminy.
+                {tr(
+                  'Organizator nie ma obecnie aktywnych grup. Skontaktuj się z nim, aby poznać planowane terminy.',
+                  'The organizer currently has no active groups. Contact them to learn about upcoming dates.',
+                )}
               </p>
             </Card>
           ) : (
@@ -1413,7 +1557,9 @@ function ActivityDetailContent({
         {activity.delivery_mode !== 'online' && (activity.city || activity.address_line) ? (
           <section className="space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display text-lg font-semibold text-ink">Lokalizacja</h2>
+              <h2 className="font-display text-lg font-semibold text-ink">
+                {tr('Lokalizacja', 'Location')}
+              </h2>
               <a
                 href={`https://www.openstreetmap.org/search?query=${encodeURIComponent(
                   [activity.address_line, activity.city].filter(Boolean).join(', '),
@@ -1422,7 +1568,7 @@ function ActivityDetailContent({
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1 text-xs font-semibold text-brand-600 hover:underline"
               >
-                Otwórz mapę
+                {tr('Otwórz mapę', 'Open map')}
                 <IconExternalLink className="h-3.5 w-3.5" />
               </a>
             </div>
@@ -1448,24 +1594,24 @@ function ActivityDetailContent({
           </div>
           <dl className="mt-5 space-y-2.5 border-t border-line pt-4 text-sm">
             <div className="flex items-start justify-between gap-3">
-              <dt className="text-ink-muted">Forma</dt>
+              <dt className="text-ink-muted">{tr('Forma', 'Format')}</dt>
               <dd className="text-right font-medium text-ink">{deliveryLabel}</dd>
             </div>
             <div className="flex items-start justify-between gap-3">
-              <dt className="text-ink-muted">Lokalizacja</dt>
+              <dt className="text-ink-muted">{tr('Lokalizacja', 'Location')}</dt>
               <dd className="text-right font-medium text-ink">{location}</dd>
             </div>
             <div className="flex items-start justify-between gap-3">
-              <dt className="text-ink-muted">Wiek</dt>
+              <dt className="text-ink-muted">{tr('Wiek', 'Age')}</dt>
               <dd className="text-right font-medium text-ink">{age}</dd>
             </div>
             <div className="flex items-start justify-between gap-3">
-              <dt className="text-ink-muted">Kategoria</dt>
-              <dd className="text-right font-medium text-ink">{activity.category_name}</dd>
+              <dt className="text-ink-muted">{tr('Kategoria', 'Category')}</dt>
+              <dd className="text-right font-medium text-ink">{categoryLabel}</dd>
             </div>
             {activity.address_line ? (
               <div className="flex items-start justify-between gap-3">
-                <dt className="text-ink-muted">Adres</dt>
+                <dt className="text-ink-muted">{tr('Adres', 'Address')}</dt>
                 <dd className="text-right font-medium text-ink">{activity.address_line}</dd>
               </div>
             ) : null}
@@ -1501,8 +1647,11 @@ function ActivityDetailContent({
       <Modal
         open={reportOpen}
         onClose={() => setReportOpen(false)}
-        title="Zgłoś ofertę"
-        subtitle="Opisz krótko powód zgłoszenia tej oferty moderatorowi."
+        title={tr('Zgłoś ofertę', 'Report listing')}
+        subtitle={tr(
+          'Opisz krótko powód zgłoszenia tej oferty moderatorowi.',
+          'Briefly describe why you are reporting this listing to a moderator.',
+        )}
         size="sm"
         footer={
           <>
@@ -1511,7 +1660,7 @@ function ActivityDetailContent({
               onClick={() => setReportOpen(false)}
               className={composeButtonClasses('secondary', 'sm', false)}
             >
-              Anuluj
+              {tr('Anuluj', 'Cancel')}
             </button>
             <button
               type="button"
@@ -1519,7 +1668,9 @@ function ActivityDetailContent({
               onClick={() => void submitReport()}
               className={composeButtonClasses('primary', 'sm', false)}
             >
-              {reportBusy ? 'Wysyłanie...' : 'Wyślij zgłoszenie'}
+              {reportBusy
+                ? tr('Wysyłanie...', 'Sending...')
+                : tr('Wyślij zgłoszenie', 'Submit report')}
             </button>
           </>
         }
@@ -1529,7 +1680,10 @@ function ActivityDetailContent({
           maxLength={1000}
           value={reportReason}
           onChange={(event) => setReportReason(event.target.value)}
-          placeholder="Np. nieaktualne informacje, naruszenie regulaminu, spam..."
+          placeholder={tr(
+            'Np. nieaktualne informacje, naruszenie regulaminu, spam...',
+            'E.g. outdated information, terms violation, spam...',
+          )}
           className="w-full rounded-[var(--radius-control)] border border-line-strong bg-surface px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted focus:border-brand-500 focus-ring"
         />
       </Modal>

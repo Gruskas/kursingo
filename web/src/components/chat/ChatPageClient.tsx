@@ -37,6 +37,7 @@ import {
   membersLabel,
   unreadLabel,
 } from '@/lib/format';
+import { trLocale, type Locale } from '@/lib/i18n';
 import type {
   ChatMessageDto,
   ChatMessageListResponse,
@@ -54,9 +55,10 @@ import type {
 } from '@/lib/types';
 import { MAX_CHAT_MESSAGE_CHARS, normalizeChatMessage } from '@/lib/validation';
 import { useAuth } from '@/providers/AuthProvider';
+import { useLocale } from '@/providers/LocaleProvider';
 
-function threadTimeLabel(thread: ChatThreadSummary): string {
-  return formatDatetimeLocalPl(thread.last_message_at ?? thread.created_at);
+function threadTimeLabel(thread: ChatThreadSummary, locale: Locale): string {
+  return formatDatetimeLocalPl(thread.last_message_at ?? thread.created_at, locale);
 }
 
 function threadCover(thread: ChatThreadSummary) {
@@ -98,10 +100,12 @@ function threadDisplayTitle(thread: ChatThreadSummary): string {
   return thread.direct_peer_name ?? thread.organizer_name;
 }
 
-function threadDisplaySubtitle(thread: ChatThreadSummary): string {
-  if (thread.kind === 'activity_general') return `Czat ogólny · ${thread.organizer_name}`;
+function threadDisplaySubtitle(thread: ChatThreadSummary, locale: Locale): string {
+  if (thread.kind === 'activity_general') {
+    return `${trLocale(locale, 'Czat ogólny', 'General chat')} · ${thread.organizer_name}`;
+  }
   if (thread.kind === 'group') return `${thread.activity_title} · ${thread.organizer_name}`;
-  return `Wiadomość prywatna · ${thread.activity_title}`;
+  return `${trLocale(locale, 'Wiadomość prywatna', 'Direct message')} · ${thread.activity_title}`;
 }
 
 function threadKindBadgeClass(kind: ChatThreadKind): string {
@@ -116,11 +120,11 @@ function threadKindBadgeClass(kind: ChatThreadKind): string {
 
 type ThreadFilter = 'all' | 'group' | 'general' | 'direct';
 
-const FILTERS: Array<[ThreadFilter, string]> = [
-  ['all', 'Wszystkie'],
-  ['group', 'Grupy'],
-  ['general', 'Ogólne'],
-  ['direct', 'Prywatne'],
+const FILTERS: Array<[ThreadFilter, string, string]> = [
+  ['all', 'Wszystkie', 'All'],
+  ['group', 'Grupy', 'Groups'],
+  ['general', 'Ogólne', 'General'],
+  ['direct', 'Prywatne', 'Direct'],
 ];
 
 function matchesFilter(filter: ThreadFilter, kind: ChatThreadKind): boolean {
@@ -145,7 +149,8 @@ function MessageRow({
   onDelete: (message: ChatMessageDto) => void;
   onReport: (message: ChatMessageDto) => void;
 }) {
-  const time = formatDatetimeLocalPl(message.created_at);
+  const { locale, tr } = useLocale();
+  const time = formatDatetimeLocalPl(message.created_at, locale);
   const isDeleted = Boolean(message.deleted_at);
 
   if (message.is_system || message.author_user_id === null) {
@@ -164,16 +169,16 @@ function MessageRow({
   const actions = !isDeleted ? (
     <div className="mt-1 flex items-center gap-2 text-[10px] text-ink-muted">
       <span>{time}</span>
-      {message.edited_at ? <span>(edytowano)</span> : null}
+      {message.edited_at ? <span>{tr('(edytowano)', '(edited)')}</span> : null}
       {isOwn ? (
         <button
           type="button"
           onClick={() => onStartEdit(message)}
           className="inline-flex items-center gap-0.5 hover:text-brand-600 cursor-pointer"
-          title="Edytuj wiadomość"
+          title={tr('Edytuj wiadomość', 'Edit message')}
         >
           <IconEdit className="h-3 w-3" />
-          Edytuj
+          {tr('Edytuj', 'Edit')}
         </button>
       ) : null}
       {isOwn || canModerate ? (
@@ -181,10 +186,10 @@ function MessageRow({
           type="button"
           onClick={() => onDelete(message)}
           className="inline-flex items-center gap-0.5 hover:text-danger-600 cursor-pointer"
-          title="Usuń wiadomość"
+          title={tr('Usuń wiadomość', 'Delete message')}
         >
           <IconTrash className="h-3 w-3" />
-          Usuń
+          {tr('Usuń', 'Delete')}
         </button>
       ) : null}
       {!isOwn ? (
@@ -193,7 +198,7 @@ function MessageRow({
           onClick={() => onReport(message)}
           className="hover:text-danger-600 cursor-pointer"
         >
-          Zgłoś
+          {tr('Zgłoś', 'Report')}
         </button>
       ) : null}
     </div>
@@ -212,7 +217,7 @@ function MessageRow({
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src={message.attachment_url}
-          alt={message.attachment_name ?? 'Załącznik'}
+          alt={message.attachment_name ?? tr('Załącznik', 'Attachment')}
           loading="lazy"
           className="max-h-60 w-auto max-w-full object-contain"
         />
@@ -282,6 +287,7 @@ function Conversation({
   sseTick: number;
 }) {
   const auth = useAuth();
+  const { locale, tr } = useLocale();
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -335,11 +341,16 @@ function Conversation({
       if (error instanceof ApiError && (error.status === 403 || error.status === 404)) {
         setMessages(null);
         setDetail(null);
-        setLoadError('Nie masz już dostępu do tej rozmowy.');
+        setLoadError(
+          tr(
+            'Nie masz już dostępu do tej rozmowy.',
+            'You no longer have access to this conversation.',
+          ),
+        );
         onRefreshThreads();
       }
     }
-  }, [threadId, onRefreshThreads]);
+  }, [threadId, onRefreshThreads, tr]);
 
   useEffect(() => {
     let active = true;
@@ -423,7 +434,7 @@ function Conversation({
       const uploaded = await uploadRawImage<UploadedImageResponse>(
         '/api/v1/chat/uploads',
         file,
-        'Nie udało się przesłać obrazu.',
+        tr('Nie udało się przesłać obrazu.', 'Failed to upload image.'),
       );
       setAttachment({ url: uploaded.url, name: file.name });
     } catch (err) {
@@ -526,7 +537,12 @@ function Conversation({
       });
       setReportTarget(null);
       setReportReason('');
-      setNotice('Wiadomość została zgłoszona do moderacji.');
+      setNotice(
+        tr(
+          'Wiadomość została zgłoszona do moderacji.',
+          'Message reported for moderation.',
+        ),
+      );
     } catch (err) {
       setSendError(errorMessage(err));
     } finally {
@@ -577,7 +593,7 @@ function Conversation({
       {loadError ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 py-10 text-center">
           <p className="font-display text-base font-semibold text-ink">
-            Nie udało się wczytać rozmowy.
+            {tr('Nie udało się wczytać rozmowy.', 'Failed to load conversation.')}
           </p>
           <p role="alert" className="text-xs text-danger-600">
             {loadError}
@@ -588,10 +604,10 @@ function Conversation({
               onClick={() => setReload((value) => value + 1)}
               className={composeButtonClasses('primary', 'sm', false)}
             >
-              Spróbuj ponownie
+              {tr('Spróbuj ponownie', 'Try again')}
             </button>
             <Link href="/wiadomosci" className={composeButtonClasses('secondary', 'sm', false)}>
-              Wróć do listy czatów
+              {tr('Wróć do listy czatów', 'Back to chats')}
             </Link>
           </div>
         </div>
@@ -610,7 +626,7 @@ function Conversation({
                     className="mb-2 inline-flex items-center gap-1.5 text-xs font-medium text-brand-600 transition-colors hover:text-brand-700 md:hidden"
                   >
                     <IconArrowLeft className="h-3.5 w-3.5" />
-                    Wszystkie czaty
+                    {tr('Wszystkie czaty', 'All chats')}
                   </Link>
                   <div className="flex items-center gap-3">
                     {threadCover(thread)}
@@ -620,13 +636,13 @@ function Conversation({
                           {threadDisplayTitle(thread)}
                         </h2>
                         <span className={threadKindBadgeClass(thread.kind)}>
-                          {chatThreadKindLabelPl(thread.kind)}
+                          {chatThreadKindLabelPl(thread.kind, locale)}
                         </span>
                       </div>
                       <p className="truncate text-xs text-ink-secondary">
                         {isDirect
-                          ? threadDisplaySubtitle(thread)
-                          : `${threadDisplaySubtitle(thread)} · ${membersLabel(thread.member_count)}`}
+                          ? threadDisplaySubtitle(thread, locale)
+                          : `${threadDisplaySubtitle(thread, locale)} · ${membersLabel(thread.member_count, locale)}`}
                       </p>
                     </div>
                     <div className="flex shrink-0 items-center gap-2">
@@ -638,14 +654,14 @@ function Conversation({
                           className="inline-flex shrink-0 items-center gap-1 rounded-[var(--radius-control)] border border-brand-200 bg-brand-50 px-2.5 py-1 text-[11px] font-medium text-brand-700 transition-colors hover:bg-brand-100 cursor-pointer focus-ring disabled:opacity-50"
                         >
                           <IconMessage className="h-3 w-3" />
-                          Napisz prywatnie
+                          {tr('Napisz prywatnie', 'Message privately')}
                         </button>
                       ) : null}
                       <Link
                         href={`/zajecia/${thread.activity_slug}`}
                         className="inline-flex shrink-0 items-center gap-1 rounded-[var(--radius-control)] border border-line px-2.5 py-1 text-[11px] font-medium text-ink-secondary transition-colors hover:border-brand-300 hover:text-brand-600"
                       >
-                        Zajęcia
+                        {tr('Zajęcia', 'Activity')}
                         <IconArrowRight className="h-3 w-3" />
                       </Link>
                     </div>
@@ -655,7 +671,9 @@ function Conversation({
             })()
           ) : (
             <div className="border-b border-line px-4 py-3">
-              <p className="text-sm text-ink-secondary">Wczytywanie rozmowy...</p>
+              <p className="text-sm text-ink-secondary">
+                {tr('Wczytywanie rozmowy...', 'Loading conversation...')}
+              </p>
             </div>
           )}
 
@@ -666,6 +684,7 @@ function Conversation({
                 <button
                   type="button"
                   onClick={() => setNotice(null)}
+                  aria-label={tr('Zamknij powiadomienie', 'Dismiss notice')}
                   className="ml-2 cursor-pointer"
                 >
                   <IconX className="h-3.5 w-3.5" />
@@ -681,7 +700,9 @@ function Conversation({
                   onClick={() => void loadOlder()}
                   className={composeButtonClasses('secondary', 'sm', false, 'h-8 px-3 text-xs')}
                 >
-                  {loadingOlder ? 'Ładowanie...' : 'Załaduj starsze wiadomości'}
+                  {loadingOlder
+                    ? tr('Ładowanie...', 'Loading...')
+                    : tr('Załaduj starsze wiadomości', 'Load older messages')}
                 </button>
               </div>
             ) : null}
@@ -690,16 +711,23 @@ function Conversation({
               <div className="space-y-2">
                 <div className="h-3 w-1/2 animate-pulse rounded bg-surface-subtle" />
                 <div className="h-3 w-2/3 animate-pulse rounded bg-surface-subtle" />
-                <p className="pt-2 text-xs text-ink-secondary">Ładowanie wiadomości...</p>
+                <p className="pt-2 text-xs text-ink-secondary">
+                  {tr('Ładowanie wiadomości...', 'Loading messages...')}
+                </p>
               </div>
             ) : messages.length === 0 ? (
               <div className="flex h-full flex-col items-center justify-center gap-2 py-10 text-center">
                 <span className="flex h-11 w-11 items-center justify-center rounded-full bg-brand-100 text-brand-600">
                   <IconSparkles className="h-5 w-5" />
                 </span>
-                <p className="text-sm font-medium text-ink">Brak wiadomości</p>
+                <p className="text-sm font-medium text-ink">
+                  {tr('Brak wiadomości', 'No messages yet')}
+                </p>
                 <p className="max-w-xs text-xs leading-relaxed text-ink-secondary">
-                  Napisz pierwszą wiadomość do organizatora.
+                  {tr(
+                    'Napisz pierwszą wiadomość do organizatora.',
+                    'Send the first message to the organizer.',
+                  )}
                 </p>
               </div>
             ) : (
@@ -726,7 +754,7 @@ function Conversation({
           <div className="border-t border-line bg-surface px-4 py-3">
             {editingMsg ? (
               <div className="mb-2 flex items-center justify-between rounded-lg bg-brand-50 px-3 py-1.5 text-xs text-brand-700">
-                <span>Edytujesz swoją wiadomość</span>
+                <span>{tr('Edytujesz swoją wiadomość', 'Editing your message')}</span>
                 <button
                   type="button"
                   onClick={() => {
@@ -735,7 +763,7 @@ function Conversation({
                   }}
                   className="font-semibold hover:underline cursor-pointer"
                 >
-                  Anuluj
+                  {tr('Anuluj', 'Cancel')}
                 </button>
               </div>
             ) : null}
@@ -755,7 +783,7 @@ function Conversation({
                   type="button"
                   onClick={() => setAttachment(null)}
                   className="rounded p-1 text-ink-muted hover:text-danger-600 cursor-pointer"
-                  aria-label="Usuń załącznik"
+                  aria-label={tr('Usuń załącznik', 'Remove attachment')}
                 >
                   <IconX className="h-4 w-4" />
                 </button>
@@ -789,8 +817,8 @@ function Conversation({
                     type="button"
                     disabled={uploading}
                     onClick={() => fileInputRef.current?.click()}
-                    aria-label="Dodaj zdjęcie"
-                    title="Dodaj zdjęcie"
+                    aria-label={tr('Dodaj zdjęcie', 'Add image')}
+                    title={tr('Dodaj zdjęcie', 'Add image')}
                     className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--radius-control)] border border-line bg-canvas text-ink-secondary transition-colors hover:border-brand-300 hover:text-brand-600 focus-ring disabled:opacity-50 cursor-pointer"
                   >
                     <IconCamera className="h-4 w-4" />
@@ -815,16 +843,24 @@ function Conversation({
                 rows={2}
                 placeholder={
                   editingMsg
-                    ? 'Zmień treść wiadomości...'
-                    : 'Napisz wiadomość...'
+                    ? tr('Zmień treść wiadomości...', 'Edit message...')
+                    : tr('Napisz wiadomość...', 'Write a message...')
                 }
-                aria-label="Treść wiadomości"
+                aria-label={tr('Treść wiadomości', 'Message text')}
                 className="min-h-[2.75rem] flex-1 resize-none rounded-[var(--radius-control)] border border-line bg-surface px-3 py-2 text-sm leading-relaxed text-ink placeholder:text-ink-muted focus-ring"
               />
               <button
                 type="button"
-                aria-label={editingMsg ? 'Zapisz zmianę' : 'Wyślij wiadomość'}
-                title={editingMsg ? 'Zapisz zmianę' : 'Wyślij wiadomość'}
+                aria-label={
+                  editingMsg
+                    ? tr('Zapisz zmianę', 'Save edit')
+                    : tr('Wyślij wiadomość', 'Send message')
+                }
+                title={
+                  editingMsg
+                    ? tr('Zapisz zmianę', 'Save edit')
+                    : tr('Wyślij wiadomość', 'Send message')
+                }
                 disabled={!canSend}
                 onClick={() => void send()}
                 className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--radius-control)] bg-brand-500 text-white shadow-xs transition-colors hover:bg-brand-600 focus-ring disabled:pointer-events-none disabled:opacity-40 cursor-pointer"
@@ -834,7 +870,10 @@ function Conversation({
             </div>
             <div className="mt-1 flex items-center justify-between gap-2">
               <p className="text-[10px] text-ink-muted">
-                Enter wysyła · Shift+Enter nowa linia · Live SSE
+                {tr(
+                  'Enter wysyła · Shift+Enter nowa linia · Live SSE',
+                  'Enter to send · Shift+Enter for new line · Live SSE',
+                )}
               </p>
               {Array.from(draft).length > 1800 ? (
                 <span
@@ -855,8 +894,11 @@ function Conversation({
       <Modal
         open={Boolean(reportTarget)}
         onClose={() => setReportTarget(null)}
-        title="Zgłoś wiadomość"
-        subtitle="Opisz krótko powód zgłoszenia tej wiadomości moderatorowi."
+        title={tr('Zgłoś wiadomość', 'Report message')}
+        subtitle={tr(
+          'Opisz krótko powód zgłoszenia tej wiadomości moderatorowi.',
+          'Briefly describe why you are reporting this message to a moderator.',
+        )}
         size="sm"
         footer={
           <>
@@ -865,7 +907,7 @@ function Conversation({
               onClick={() => setReportTarget(null)}
               className={composeButtonClasses('secondary', 'sm', false)}
             >
-              Anuluj
+              {tr('Anuluj', 'Cancel')}
             </button>
             <button
               type="button"
@@ -873,7 +915,9 @@ function Conversation({
               onClick={() => void submitReport()}
               className={composeButtonClasses('primary', 'sm', false)}
             >
-              {reportBusy ? 'Wysyłanie...' : 'Wyślij zgłoszenie'}
+              {reportBusy
+                ? tr('Wysyłanie...', 'Sending...')
+                : tr('Wyślij zgłoszenie', 'Submit report')}
             </button>
           </>
         }
@@ -883,7 +927,10 @@ function Conversation({
           maxLength={1000}
           value={reportReason}
           onChange={(event) => setReportReason(event.target.value)}
-          placeholder="Np. spam, obraźliwa treść, próba oszustwa..."
+          placeholder={tr(
+            'Np. spam, obraźliwa treść, próba oszustwa...',
+            'E.g. spam, abusive content, scam attempt...',
+          )}
           className="w-full rounded-[var(--radius-control)] border border-line-strong bg-surface px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted focus:border-brand-500 focus-ring"
         />
       </Modal>
@@ -892,6 +939,7 @@ function Conversation({
 }
 
 function ChatWorkspace({ selected }: { selected: string | null }) {
+  const { locale, tr } = useLocale();
   const [threads, setThreads] = useState<ChatThreadSummary[] | null>(null);
   const [threadsError, setThreadsError] = useState<string | null>(null);
   const [threadsToken, setThreadsToken] = useState(0);
@@ -967,13 +1015,20 @@ function ChatWorkspace({ selected }: { selected: string | null }) {
         <Card padding="none" className="overflow-hidden">
           <div className="border-b border-line px-4 py-3">
             <h1 className="font-display text-lg font-semibold tracking-[-0.02em] text-ink">
-              Wiadomości
+              {tr('Wiadomości', 'Messages')}
             </h1>
             <p className="mt-0.5 text-xs text-ink-secondary">
-              Grupy, czaty ogólne i wiadomości prywatne
+              {tr(
+                'Grupy, czaty ogólne i wiadomości prywatne',
+                'Groups, general chats and direct messages',
+              )}
             </p>
-            <div className="mt-3 flex flex-wrap gap-1.5" role="tablist" aria-label="Filtr rozmów">
-              {FILTERS.map(([value, label]) => {
+            <div
+              className="mt-3 flex flex-wrap gap-1.5"
+              role="tablist"
+              aria-label={tr('Filtr rozmów', 'Conversation filter')}
+            >
+              {FILTERS.map(([value, labelPl, labelEn]) => {
                 const isActive = filter === value;
                 return (
                   <button
@@ -988,7 +1043,7 @@ function ChatWorkspace({ selected }: { selected: string | null }) {
                         : 'rounded-full border border-line bg-canvas px-2.5 py-1 text-[11px] font-medium text-ink-secondary transition-colors hover:border-brand-300 hover:text-ink cursor-pointer focus-ring'
                     }
                   >
-                    {label}
+                    {tr(labelPl, labelEn)}
                   </button>
                 );
               })}
@@ -997,14 +1052,16 @@ function ChatWorkspace({ selected }: { selected: string | null }) {
 
           {threadsError ? (
             <div className="space-y-3 p-4 text-center">
-              <p className="text-sm font-medium text-ink">Nie udało się wczytać czatów.</p>
+              <p className="text-sm font-medium text-ink">
+                {tr('Nie udało się wczytać czatów.', 'Failed to load chats.')}
+              </p>
               <p className="text-xs text-ink-secondary">{threadsError}</p>
               <button
                 type="button"
                 onClick={() => setThreadsToken((value) => value + 1)}
                 className={composeButtonClasses('secondary', 'sm', false)}
               >
-                Spróbuj ponownie
+                {tr('Spróbuj ponownie', 'Try again')}
               </button>
             </div>
           ) : threads === null ? (
@@ -1016,7 +1073,9 @@ function ChatWorkspace({ selected }: { selected: string | null }) {
                   <div className="h-3 w-full animate-pulse rounded bg-surface-subtle" />
                 </div>
               </div>
-              <p className="pt-2 text-xs text-ink-secondary">Ładowanie czatów...</p>
+              <p className="pt-2 text-xs text-ink-secondary">
+                {tr('Ładowanie czatów...', 'Loading chats...')}
+              </p>
             </div>
           ) : threads.length === 0 ? (
             <div className="px-4 py-8 text-center">
@@ -1024,21 +1083,27 @@ function ChatWorkspace({ selected }: { selected: string | null }) {
                 <IconMessage className="h-5 w-5" />
               </div>
               <p className="mt-3 text-sm leading-relaxed text-ink-secondary">
-                Brak czatów. Zapisz się na zajęcia, aby dołączyć do czatu grupy.
+                {tr(
+                  'Brak czatów. Zapisz się na zajęcia, aby dołączyć do czatu grupy.',
+                  'No chats yet. Book an activity to join its group chat.',
+                )}
               </p>
               <LinkButton href="/szukaj" variant="primary" size="sm" className="mt-4">
-                Przeglądaj zajęcia
+                {tr('Przeglądaj zajęcia', 'Browse activities')}
               </LinkButton>
             </div>
           ) : filtered.length === 0 ? (
             <div className="px-4 py-8 text-center">
-              <p className="text-sm text-ink-secondary">Brak rozmów w tej kategorii.</p>
+              <p className="text-sm text-ink-secondary">
+                {tr('Brak rozmów w tej kategorii.', 'No conversations in this category.')}
+              </p>
             </div>
           ) : (
             <ul className="divide-y divide-line">
               {filtered.map((thread) => {
                 const active = selected === thread.id;
-                const preview = thread.last_message?.body ?? 'Brak wiadomości';
+                const preview =
+                  thread.last_message?.body ?? tr('Brak wiadomości', 'No messages yet');
                 return (
                   <li key={thread.id}>
                     <Link
@@ -1056,15 +1121,15 @@ function ChatWorkspace({ selected }: { selected: string | null }) {
                             {threadDisplayTitle(thread)}
                           </p>
                           <span className="shrink-0 text-[10px] text-ink-muted">
-                            {threadTimeLabel(thread)}
+                            {threadTimeLabel(thread, locale)}
                           </span>
                         </div>
                         <div className="mt-0.5 flex items-center gap-1.5">
                           <span className={threadKindBadgeClass(thread.kind)}>
-                            {chatThreadKindLabelPl(thread.kind)}
+                            {chatThreadKindLabelPl(thread.kind, locale)}
                           </span>
                           <p className="truncate text-[11px] text-ink-secondary">
-                            {threadDisplaySubtitle(thread)}
+                            {threadDisplaySubtitle(thread, locale)}
                           </p>
                         </div>
                         <div className="mt-0.5 flex items-center justify-between gap-2">
@@ -1098,10 +1163,13 @@ function ChatWorkspace({ selected }: { selected: string | null }) {
               <IconMessage className="h-6 w-6" />
             </div>
             <p className="mt-4 font-display text-lg font-semibold text-ink">
-              Wybierz rozmowę
+              {tr('Wybierz rozmowę', 'Select a conversation')}
             </p>
             <p className="mt-1 max-w-xs text-sm leading-relaxed text-ink-secondary">
-              Wybierz czat z listy, aby zobaczyć wiadomości i napisać do grupy.
+              {tr(
+                'Wybierz czat z listy, aby zobaczyć wiadomości i napisać do grupy.',
+                'Pick a chat from the list to view messages and write to the group.',
+              )}
             </p>
           </Card>
         )}
@@ -1112,6 +1180,7 @@ function ChatWorkspace({ selected }: { selected: string | null }) {
 
 function ChatPageContent() {
   const auth = useAuth();
+  const { tr } = useLocale();
   const searchParams = useSearchParams();
   const selected = searchParams.get('watek')?.trim() || null;
 
@@ -1126,7 +1195,9 @@ function ChatPageContent() {
                 <div className="h-5 w-40 animate-pulse rounded bg-surface-subtle" />
                 <div className="h-4 w-64 animate-pulse rounded bg-surface-subtle" />
               </div>
-              <p className="mt-4 text-sm text-ink-secondary">Sprawdzanie sesji...</p>
+              <p className="mt-4 text-sm text-ink-secondary">
+                {tr('Sprawdzanie sesji...', 'Checking session...')}
+              </p>
             </Card>
           ) : !auth.user ? (
             <Card padding="lg" className="mx-auto max-w-xl text-center">
@@ -1134,17 +1205,20 @@ function ChatPageContent() {
                 <IconMessage className="h-6 w-6" />
               </div>
               <h1 className="mt-4 font-display text-2xl font-bold tracking-[-0.02em] text-ink">
-                Wiadomości
+                {tr('Wiadomości', 'Messages')}
               </h1>
               <p className="mt-2 text-sm leading-relaxed text-ink-secondary">
-                Zaloguj się, aby pisać do organizatorów i uczestników swoich zajęć.
+                {tr(
+                  'Zaloguj się, aby pisać do organizatorów i uczestników swoich zajęć.',
+                  'Log in to message organizers and participants of your activities.',
+                )}
               </p>
               <div className="mt-6 flex flex-col gap-2.5">
                 <LinkButton href="/logowanie" variant="primary" size="lg" fullWidth>
-                  Zaloguj się
+                  {tr('Zaloguj się', 'Log in')}
                 </LinkButton>
                 <LinkButton href="/rejestracja" variant="secondary" size="md" fullWidth>
-                  Załóż darmowe konto
+                  {tr('Załóż darmowe konto', 'Create a free account')}
                 </LinkButton>
               </div>
             </Card>

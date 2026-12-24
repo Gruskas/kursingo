@@ -101,6 +101,7 @@ html.dark {
 
 @layer base {
   html {
+    color-scheme: light;
     font-family: var(--font-sans);
     background-color: var(--color-canvas);
     color: var(--color-ink);

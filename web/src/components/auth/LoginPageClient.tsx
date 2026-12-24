@@ -15,9 +15,11 @@ import { errorMessage, postJson } from '@/lib/api';
 import { normalizeAndValidateEmail } from '@/lib/validation';
 import type { AuthUserResponse, LoginRequest } from '@/lib/types';
 import { useAuth } from '@/providers/AuthProvider';
+import { useLocale } from '@/providers/LocaleProvider';
 
 export default function LoginPage() {
   const auth = useAuth();
+  const { tr } = useLocale();
   const router = useRouter();
   const emailRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
@@ -47,7 +49,8 @@ export default function LoginPage() {
     const password = passwordRef.current?.value ?? '';
 
     const emailResult = normalizeAndValidateEmail(rawEmail);
-    const passwordResult = password === '' ? 'Wpisz swoje hasło.' : null;
+    const passwordResult =
+      password === '' ? tr('Wpisz swoje hasło.', 'Enter your password.') : null;
 
     if (!emailResult.ok) setEmailError(emailResult.error);
     if (passwordResult) setPasswordError(passwordResult);
@@ -79,8 +82,11 @@ export default function LoginPage() {
 
   return (
     <AuthShell
-      heading="Witaj z powrotem"
-      subtitle="Zaloguj się, aby zarządzać zapisami lub swoimi grupami zajęć."
+      heading={tr('Witaj z powrotem', 'Welcome back')}
+      subtitle={tr(
+        'Zaloguj się, aby zarządzać zapisami lub swoimi grupami zajęć.',
+        'Log in to manage your bookings or your activity groups.',
+      )}
     >
       {auth.isLoggedIn && successName === null ? (
         <AlreadyLoggedInPanel />
@@ -89,7 +95,7 @@ export default function LoginPage() {
           <form onSubmit={onSubmit} noValidate className="space-y-4">
             <div className="flex flex-col gap-1.5">
               <label htmlFor="login-email" className="text-xs font-medium text-ink-secondary">
-                Adres e-mail
+                {tr('Adres e-mail', 'Email address')}
               </label>
               <input
                 ref={emailRef}
@@ -105,7 +111,7 @@ export default function LoginPage() {
                   setEmailError(null);
                   setErrorMsg(null);
                 }}
-                placeholder="anna@example.pl"
+                placeholder={tr('anna@example.pl', 'anna@example.com')}
                 className={inputClasses(Boolean(emailError), 'px-3.5')}
               />
               {emailError ? (
@@ -117,7 +123,7 @@ export default function LoginPage() {
 
             <div className="flex flex-col gap-1.5">
               <label htmlFor="login-password" className="text-xs font-medium text-ink-secondary">
-                Hasło
+                {tr('Hasło', 'Password')}
               </label>
               <div className="relative">
                 <input
@@ -133,7 +139,7 @@ export default function LoginPage() {
                     setPasswordError(null);
                     setErrorMsg(null);
                   }}
-                  placeholder="Minimum 8 znaków"
+                  placeholder={tr('Minimum 8 znaków', 'At least 8 characters')}
                   className={inputClasses(Boolean(passwordError), 'pl-3.5 pr-16')}
                 />
                 <button
@@ -141,7 +147,7 @@ export default function LoginPage() {
                   onClick={() => setShowPassword((value) => !value)}
                   className="absolute right-2 top-1/2 -translate-y-1/2 rounded px-2 py-1 text-xs font-medium text-ink-secondary hover:text-ink cursor-pointer focus-ring"
                 >
-                  {showPassword ? 'Ukryj' : 'Pokaż'}
+                  {showPassword ? tr('Ukryj', 'Hide') : tr('Pokaż', 'Show')}
                 </button>
               </div>
               {passwordError ? (
@@ -167,9 +173,9 @@ export default function LoginPage() {
               >
                 <IconCheckCircle className="h-4 w-4 shrink-0 mt-0.5" />
                 <span>
-                  Zalogowano pomyślnie jako {successName}.{' '}
+                  {tr('Zalogowano pomyślnie jako', 'Successfully logged in as')} {successName}.{' '}
                   <Link href="/" className="font-semibold underline hover:text-ink">
-                    Przejdź na stronę główną
+                    {tr('Przejdź na stronę główną', 'Go to home page')}
                   </Link>
                 </span>
               </div>
@@ -180,17 +186,17 @@ export default function LoginPage() {
               disabled={submitting}
               className={composeButtonClasses('primary', 'lg', true)}
             >
-              {submitting ? 'Logowanie...' : 'Zaloguj się'}
+              {submitting ? tr('Logowanie...', 'Logging in...') : tr('Zaloguj się', 'Log in')}
             </button>
           </form>
 
           <p className="mt-6 border-t border-line pt-5 text-center text-sm text-ink-secondary">
-            Nie masz jeszcze konta?{' '}
+            {tr('Nie masz jeszcze konta?', "Don't have an account yet?")}{' '}
             <Link
               href={nextOrganizer ? '/rejestracja?next=organizer' : '/rejestracja'}
               className="font-semibold text-brand-600 hover:text-brand-700"
             >
-              Załóż konto
+              {tr('Załóż konto', 'Sign up')}
             </Link>
           </p>
         </>

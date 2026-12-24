@@ -40,6 +40,7 @@ import {
   modeStageClass,
   useAuth,
 } from '@/providers/AuthProvider';
+import { useLocale } from '@/providers/LocaleProvider';
 
 type AccountTab = 'bookings' | 'favorites' | 'participants' | 'profile';
 
@@ -68,23 +69,27 @@ function hashForTab(tab: AccountTab): string {
 }
 
 function GuestPanel() {
+  const { tr } = useLocale();
   return (
     <Card padding="lg" className="mx-auto max-w-lg text-center">
       <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-100 text-brand-600">
         <IconSparkles className="h-6 w-6" />
       </div>
       <h1 className="mt-4 font-display text-2xl font-bold tracking-[-0.02em] text-ink">
-        Zaloguj się na swoje konto
+        {tr('Zaloguj się na swoje konto', 'Log in to your account')}
       </h1>
       <p className="mt-2 text-sm leading-relaxed text-ink-secondary">
-        Sprawdzaj swoje rezerwacje, zarządzaj profilami uczestników i przechodź szybko do czatu z organizatorami.
+        {tr(
+          'Sprawdzaj swoje rezerwacje, zarządzaj profilami uczestników i przechodź szybko do czatu z organizatorami.',
+          'View your bookings, manage participant profiles, and jump straight into chats with organizers.',
+        )}
       </p>
       <div className="mt-6 flex flex-col gap-2.5 sm:flex-row sm:justify-center">
         <LinkButton href="/logowanie" variant="primary" size="md">
-          Zaloguj się
+          {tr('Zaloguj się', 'Log in')}
         </LinkButton>
         <LinkButton href="/rejestracja" variant="secondary" size="md">
-          Załóż darmowe konto
+          {tr('Załóż darmowe konto', 'Create a free account')}
         </LinkButton>
       </div>
     </Card>
@@ -93,6 +98,7 @@ function GuestPanel() {
 
 export default function AccountPage() {
   const auth = useAuth();
+  const { tr } = useLocale();
   const router = useRouter();
 
   const cachedForUser =
@@ -234,28 +240,28 @@ export default function AccountPage() {
   }> = [
     {
       id: 'bookings',
-      label: 'Rezerwacje',
-      shortLabel: 'Rezerwacje',
+      label: tr('Rezerwacje', 'Bookings'),
+      shortLabel: tr('Rezerwacje', 'Bookings'),
       icon: <IconCalendar className="h-4 w-4" />,
       badge: activeBookingsCount,
     },
     {
       id: 'favorites',
-      label: 'Ulubione i kolejka',
-      shortLabel: 'Ulubione',
+      label: tr('Ulubione i kolejka', 'Favorites & waitlist'),
+      shortLabel: tr('Ulubione', 'Favorites'),
       icon: <IconHeart className="h-4 w-4" />,
     },
     {
       id: 'participants',
-      label: 'Uczestnicy',
-      shortLabel: 'Uczestnicy',
+      label: tr('Uczestnicy', 'Participants'),
+      shortLabel: tr('Uczestnicy', 'Participants'),
       icon: <IconUsers className="h-4 w-4" />,
       badge: participants.length,
     },
     {
       id: 'profile',
-      label: 'Profil i ustawienia',
-      shortLabel: 'Profil',
+      label: tr('Profil i ustawienia', 'Profile & settings'),
+      shortLabel: tr('Profil', 'Profile'),
       icon: <IconUser className="h-4 w-4" />,
     },
   ];
@@ -284,7 +290,7 @@ export default function AccountPage() {
                     <button
                       type="button"
                       onClick={() => selectTab('profile')}
-                      title="Edytuj zdjęcie profilowe"
+                      title={tr('Edytuj zdjęcie profilowe', 'Edit profile photo')}
                       className="relative shrink-0 rounded-full focus-ring cursor-pointer"
                     >
                       {auth.user.avatar_url ? (
@@ -323,7 +329,7 @@ export default function AccountPage() {
                   <div className={modeNavFadeClass(auth.modeMotion, '/konto')}>
                     {/* Desktop sidebar nav */}
                     <nav
-                      aria-label="Nawigacja konta"
+                      aria-label={tr('Nawigacja konta', 'Account navigation')}
                       className="mt-4 hidden space-y-1 lg:block"
                     >
                       {navItems.map((item) => {
@@ -366,7 +372,7 @@ export default function AccountPage() {
                           className="flex items-center gap-2.5 rounded-[var(--radius-control)] px-3 py-2 text-xs font-semibold text-brand-600 transition-colors hover:bg-brand-50"
                         >
                           <IconShieldCheck className="h-4 w-4" />
-                          Panel administratora
+                          {tr('Panel administratora', 'Admin panel')}
                         </Link>
                       ) : null}
                       <Link
@@ -374,14 +380,14 @@ export default function AccountPage() {
                         className="flex items-center gap-2.5 rounded-[var(--radius-control)] px-3 py-2 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-subtle hover:text-ink"
                       >
                         <IconMessage className="h-4 w-4" />
-                        Wiadomości
+                        {tr('Wiadomości', 'Messages')}
                       </Link>
                       <Link
                         href="/szukaj"
                         className="flex items-center gap-2.5 rounded-[var(--radius-control)] px-3 py-2 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-subtle hover:text-ink"
                       >
                         <IconSearch className="h-4 w-4" />
-                        Przeglądaj zajęcia
+                        {tr('Przeglądaj zajęcia', 'Browse activities')}
                       </Link>
                       <button
                         type="button"
@@ -390,7 +396,9 @@ export default function AccountPage() {
                         className="flex w-full items-center gap-2.5 rounded-[var(--radius-control)] px-3 py-2 text-xs font-medium text-ink-secondary transition-colors hover:bg-danger-50 hover:text-danger-600 focus-ring cursor-pointer"
                       >
                         <IconLogOut className="h-4 w-4" />
-                        {loggingOut ? 'Wylogowywanie...' : 'Wyloguj się'}
+                        {loggingOut
+                          ? tr('Wylogowywanie...', 'Logging out...')
+                          : tr('Wyloguj się', 'Log out')}
                       </button>
                     </div>
                   </div>
@@ -399,10 +407,13 @@ export default function AccountPage() {
                 {!auth.hasOrganizerAccess ? (
                   <div className="hidden rounded-[var(--radius-card)] border border-brand-200/80 bg-gradient-to-br from-brand-50 via-surface to-surface p-4 shadow-xs lg:block">
                     <p className="font-display text-sm font-semibold text-ink">
-                      Prowadzisz zajęcia?
+                      {tr('Prowadzisz zajęcia?', 'Do you run classes?')}
                     </p>
                     <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
-                      Dodawaj oferty, grupy i przyjmuj zapisy online w jednym miejscu.
+                      {tr(
+                        'Dodawaj oferty, grupy i przyjmuj zapisy online w jednym miejscu.',
+                        'Publish offers, manage groups, and accept online bookings in one place.',
+                      )}
                     </p>
                     <button
                       type="button"
@@ -411,8 +422,8 @@ export default function AccountPage() {
                       className={composeButtonClasses('soft', 'sm', true, 'mt-3 text-xs')}
                     >
                       {auth.switchingMode
-                        ? 'Aktywowanie...'
-                        : 'Utwórz konto organizatora'}
+                        ? tr('Aktywowanie...', 'Activating...')
+                        : tr('Utwórz konto organizatora', 'Create an organizer account')}
                     </button>
                   </div>
                 ) : null}
@@ -459,7 +470,7 @@ export default function AccountPage() {
                     </span>
                     <button
                       type="button"
-                      aria-label="Zamknij komunikat"
+                      aria-label={tr('Zamknij komunikat', 'Dismiss notice')}
                       onClick={() => setNotice(null)}
                       className="rounded p-0.5 transition-opacity hover:opacity-70 focus-ring"
                     >

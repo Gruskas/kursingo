@@ -27,139 +27,253 @@ import {
 import { Container, Section, SectionHeading } from '@/components/design-system/Layout';
 import { errorMessage } from '@/lib/api';
 import { modeNavFadeClass, modeStageClass, useAuth } from '@/providers/AuthProvider';
-
-const HIGHLIGHTS = [
-  { label: 'Koszt startu', value: '0 zł', sub: 'Darmowe konto i publikacja ofert' },
-  { label: 'Harmonogram', value: 'Do 52 tyg.', sub: 'Generator cyklicznych terminów' },
-  { label: 'Komunikacja', value: 'Czaty grup', sub: 'Automatyczne dla każdej grupy' },
-  { label: 'Dwa tryby', value: 'Jedno konto', sub: 'Klient i Organizator razem' },
-];
-
-const STEPS = [
-  {
-    number: '01',
-    title: 'Aktywuj profil organizatora',
-    summary: 'Jedno kliknięcie na istniejącym koncie lub szybka rejestracja.',
-    details: [
-      'Nie musisz zakładać drugiego konta e-mail — tryb organizatora działa obok konta klienta.',
-      'Uzupełniasz nazwę, krótki opis, miasto i stronę www — od razu powstaje Twoja publiczna wizytówka.',
-      'W każdej chwili możesz przełączyć się między widokiem klienta i organizatora.',
-    ],
-  },
-  {
-    number: '02',
-    title: 'Przygotuj ofertę zajęć',
-    summary: 'Dodajesz opis, kategorię, wiek uczestników, cenę i galerię zdjęć.',
-    details: [
-      'Wybierasz formę prowadzenia: stacjonarnie, online lub hybrydowo.',
-      'Ustalasz przejrzysty cennik — za pojedyncze zajęcia, tydzień, miesiąc, kurs lub warsztat.',
-      'Możesz zapisać ofertę jako Prywatną (szkic), dopracować szczegóły i opublikować jednym kliknięciem.',
-    ],
-  },
-  {
-    number: '03',
-    title: 'Podziel na grupy i dodaj terminy',
-    summary: 'Tworzysz grupy z limitami miejsc i generujesz plan na cały semestr.',
-    details: [
-      'Każde zajęcia mogą mieć wiele grup (np. poziom podstawowy, zaawansowany, poranny).',
-      'Dodajesz pojedyncze daty albo generujesz cykliczne spotkania na wybrane dni tygodnia.',
-      'System pilnuje limitu miejsc w każdej grupie i nie pozwala na nadkomplet.',
-    ],
-  },
-  {
-    number: '04',
-    title: 'Przyjmuj zapisy i bądź w kontakcie',
-    summary: 'Masz listę uczestników, obecność, listę rezerwową i czaty w jednym panelu.',
-    details: [
-      'Uczestnicy zapisują siebie lub swoje dzieci, a przy braku miejsc dołączają do listy rezerwowej.',
-      'W panelu Zapisy oznaczasz status obecności i masz szybki podgląd uwag od opiekunów.',
-      'Każda grupa dostaje własny czat, a zainteresowani mogą napisać do Ciebie także w wiadomości prywatnej.',
-    ],
-  },
-];
-
-const FEATURES = [
-  {
-    icon: <IconLayers className="h-5 w-5" />,
-    title: 'Elastyczny edytor ofert',
-    body: 'Okładka, galeria do 10 zdjęć, kategoria wiekowa, lokalizacja oraz pełna kontrola nad widocznością (Publiczne / Prywatne).',
-  },
-  {
-    icon: <IconCalendar className="h-5 w-5" />,
-    title: 'Terminy pojedyncze i cykliczne',
-    body: 'Utwórz do 52 przyszłych terminów naraz dla wybranej grupy i zmieniaj pojemność konkretnych spotkań, gdy tego potrzebujesz.',
-  },
-  {
-    icon: <IconUsers className="h-5 w-5" />,
-    title: 'Lista zapisów i obecności',
-    body: 'Wszystkie rezerwacje uporządkowane według zajęć, grup i dat. Oznaczaj statusy: potwierdzone, obecny, nieobecny lub anulowane.',
-  },
-  {
-    icon: <IconMessage className="h-5 w-5" />,
-    title: 'Czaty ogólne, grupowe i prywatne',
-    body: 'Bez rozrzuconych SMS-ów i grup na komunikatorach. Ogłoszenia trafiają od razu do zapisanych osób z danej grupy.',
-  },
-  {
-    icon: <IconShieldCheck className="h-5 w-5" />,
-    title: 'Publiczna wizytówka i opinie',
-    body: 'Własna strona organizatora z listą wszystkich zajęć, ocenami od uczestników i możliwością uzyskania odznaki weryfikacji.',
-  },
-  {
-    icon: <IconActivity className="h-5 w-5" />,
-    title: 'Przejrzyste centrum startowe',
-    body: 'Gdy pracujesz w trybie organizatora, Twoja strona główna pokazuje najważniejsze liczby, aktywne oferty i szybkie skróty.',
-  },
-];
-
-const AUDIENCE_TAGS = [
-  'Szkoły językowe i lektorzy',
-  'Kluby sportowe i trenerzy',
-  'Szkoły tańca i muzyki',
-  'Pracownie plastyczne i rękodzieła',
-  'Warsztaty kulinarne i weekendowe',
-  'Programowanie, robotyka i korepetycje',
-  'Zajęcia dla dzieci i rodzin',
-  'Kursy online i hybrydowe',
-];
-
-const FAQ_ITEMS = [
-  {
-    question: 'Czy muszę zakładać osobne konto, jeśli mam już konto klienta?',
-    answer:
-      'Nie. W Kursingo jedno konto obsługuje oba tryby. Jeśli masz już konto klienta, wystarczy jedno kliknięcie „Aktywuj konto organizatora” — nic nie tracisz ze swoich rezerwacji, a w panelu konta możesz swobodnie przełączać się między widokiem klienta i organizatora.',
-  },
-  {
-    question: 'Czy mogę najpierw przygotować ofertę bez publikowania jej w katalogu?',
-    answer:
-      'Tak. Nowe zajęcia możesz zapisać ze statusem „Prywatne”. Dopóki nie zmienisz statusu na „Publiczne”, oferta jest widoczna wyłącznie dla Ciebie w panelu organizatora — możesz spokojnie dodać zdjęcia, grupy i terminy.',
-  },
-  {
-    question: 'Jak działają grupy, limity miejsc i lista rezerwowa?',
-    answer:
-      'W ramach jednych zajęć możesz utworzyć dowolną liczbę grup (np. wiekowych lub poziomów) z osobnym limitem miejsc. Gdy wszystkie miejsca w danym terminie zostaną zajęte, zapis blokuje się automatycznie, a kolejni chętni mogą zapisać się na listę rezerwową.',
-  },
-  {
-    question: 'Jak wygląda kontakt z uczestnikami i rodzicami?',
-    answer:
-      'Każda grupa posiada dedykowany czat grupowy, do którego uczestnik trafia po zapisaniu się na zajęcia. Dodatkowo dostępne są czaty ogólne zajęć oraz wiadomości prywatne, dzięki czemu cała komunikacja zostaje w jednym miejscu.',
-  },
-  {
-    question: 'Jak zmienić widok między stroną główną organizatora a stroną klienta?',
-    answer:
-      'W panelu konta (/konto) oraz w panelu studia (/organizer) znajdziesz przełącznik „Klient / Organizator”. Gdy jesteś w trybie organizatora, wejście na stronę główną wyświetla Twoje centrum organizatora; w trybie klienta widzisz standardowy katalog zajęć.',
-  },
-  {
-    question: 'Czym jest odznaka zweryfikowanego organizatora?',
-    answer:
-      'Zweryfikowani organizatorzy otrzymują specjalną odznakę widoczną na kartach zajęć i na publicznej wizytówce. Pomaga ona rodzicom i uczestnikom szybciej zaufać ofercie. Weryfikację przyznaje zespół Kursingo po uzupełnieniu pełnego profilu.',
-  },
-];
+import { useLocale } from '@/providers/LocaleProvider';
 
 export function ForOrganizersPageClient() {
   const auth = useAuth();
+  const { tr } = useLocale();
   const router = useRouter();
   const [openFaq, setOpenFaq] = useState<number | null>(0);
   const [actionError, setActionError] = useState<string | null>(null);
+
+  const highlights = [
+    {
+      label: tr('Koszt startu', 'Startup cost'),
+      value: tr('0 zł', '0 PLN'),
+      sub: tr('Darmowe konto i publikacja ofert', 'Free account and listing publication'),
+    },
+    {
+      label: tr('Harmonogram', 'Schedule'),
+      value: tr('Do 52 tyg.', 'Up to 52 wks'),
+      sub: tr('Generator cyklicznych terminów', 'Recurring session generator'),
+    },
+    {
+      label: tr('Komunikacja', 'Communication'),
+      value: tr('Czaty grup', 'Group chats'),
+      sub: tr('Automatyczne dla każdej grupy', 'Automatic for every group'),
+    },
+    {
+      label: tr('Dwa tryby', 'Two modes'),
+      value: tr('Jedno konto', 'One account'),
+      sub: tr('Klient i Organizator razem', 'Customer and Organizer together'),
+    },
+  ];
+
+  const steps = [
+    {
+      number: '01',
+      title: tr('Aktywuj profil organizatora', 'Activate your organizer profile'),
+      summary: tr(
+        'Jedno kliknięcie na istniejącym koncie lub szybka rejestracja.',
+        'One click on an existing account or a quick sign-up.',
+      ),
+      details: [
+        tr(
+          'Nie musisz zakładać drugiego konta e-mail — tryb organizatora działa obok konta klienta.',
+          'You do not need a second email account — organizer mode works alongside your customer account.',
+        ),
+        tr(
+          'Uzupełniasz nazwę, krótki opis, miasto i stronę www — od razu powstaje Twoja publiczna wizytówka.',
+          'Fill in your name, short bio, city, and website — your public profile page is created right away.',
+        ),
+        tr(
+          'W każdej chwili możesz przełączyć się między widokiem klienta i organizatora.',
+          'Switch between customer and organizer views at any time.',
+        ),
+      ],
+    },
+    {
+      number: '02',
+      title: tr('Przygotuj ofertę zajęć', 'Create your activity listing'),
+      summary: tr(
+        'Dodajesz opis, kategorię, wiek uczestników, cenę i galerię zdjęć.',
+        'Add a description, category, participant age, price, and photo gallery.',
+      ),
+      details: [
+        tr(
+          'Wybierasz formę prowadzenia: stacjonarnie, online lub hybrydowo.',
+          'Choose the delivery format: in-person, online, or hybrid.',
+        ),
+        tr(
+          'Ustalasz przejrzysty cennik — za pojedyncze zajęcia, tydzień, miesiąc, kurs lub warsztat.',
+          'Set clear pricing — per session, week, month, course, or workshop.',
+        ),
+        tr(
+          'Możesz zapisać ofertę jako Prywatną (szkic), dopracować szczegóły i opublikować jednym kliknięciem.',
+          'Save a listing as Private (draft), polish the details, and publish with one click.',
+        ),
+      ],
+    },
+    {
+      number: '03',
+      title: tr('Podziel na grupy i dodaj terminy', 'Organize groups and add sessions'),
+      summary: tr(
+        'Tworzysz grupy z limitami miejsc i generujesz plan na cały semestr.',
+        'Create groups with seat limits and generate a schedule for the whole term.',
+      ),
+      details: [
+        tr(
+          'Każde zajęcia mogą mieć wiele grup (np. poziom podstawowy, zaawansowany, poranny).',
+          'Each activity can have multiple groups (e.g. beginner, advanced, morning).',
+        ),
+        tr(
+          'Dodajesz pojedyncze daty albo generujesz cykliczne spotkania na wybrane dni tygodnia.',
+          'Add single dates or generate recurring sessions on selected days of the week.',
+        ),
+        tr(
+          'System pilnuje limitu miejsc w każdej grupie i nie pozwala na nadkomplet.',
+          'The system enforces capacity limits in every group and prevents overbooking.',
+        ),
+      ],
+    },
+    {
+      number: '04',
+      title: tr('Przyjmuj zapisy i bądź w kontakcie', 'Take bookings and stay in touch'),
+      summary: tr(
+        'Masz listę uczestników, obecność, listę rezerwową i czaty w jednym panelu.',
+        'Manage participant rosters, attendance, waitlists, and chats in one studio.',
+      ),
+      details: [
+        tr(
+          'Uczestnicy zapisują siebie lub swoje dzieci, a przy braku miejsc dołączają do listy rezerwowej.',
+          'Participants enroll themselves or their children, and join the waitlist when a session is full.',
+        ),
+        tr(
+          'W panelu Zapisy oznaczasz status obecności i masz szybki podgląd uwag od opiekunów.',
+          'Mark attendance in the Bookings panel and quickly review notes from guardians.',
+        ),
+        tr(
+          'Każda grupa dostaje własny czat, a zainteresowani mogą napisać do Ciebie także w wiadomości prywatnej.',
+          'Every group gets its own chat, and prospective participants can also send you direct messages.',
+        ),
+      ],
+    },
+  ];
+
+  const features = [
+    {
+      icon: <IconLayers className="h-5 w-5" />,
+      title: tr('Elastyczny edytor ofert', 'Flexible listing editor'),
+      body: tr(
+        'Okładka, galeria do 10 zdjęć, kategoria wiekowa, lokalizacja oraz pełna kontrola nad widocznością (Publiczne / Prywatne).',
+        'Cover photo, gallery of up to 10 images, age range, location, and full visibility control (Public / Private).',
+      ),
+    },
+    {
+      icon: <IconCalendar className="h-5 w-5" />,
+      title: tr('Terminy pojedyncze i cykliczne', 'Single and recurring sessions'),
+      body: tr(
+        'Utwórz do 52 przyszłych terminów naraz dla wybranej grupy i zmieniaj pojemność konkretnych spotkań, gdy tego potrzebujesz.',
+        'Generate up to 52 upcoming sessions at once for any group and override capacity on individual dates whenever needed.',
+      ),
+    },
+    {
+      icon: <IconUsers className="h-5 w-5" />,
+      title: tr('Lista zapisów i obecności', 'Bookings and attendance roster'),
+      body: tr(
+        'Wszystkie rezerwacje uporządkowane według zajęć, grup i dat. Oznaczaj statusy: potwierdzone, obecny, nieobecny lub anulowane.',
+        'All bookings organized by activity, group, and date. Track statuses: confirmed, attended, no-show, or cancelled.',
+      ),
+    },
+    {
+      icon: <IconMessage className="h-5 w-5" />,
+      title: tr('Czaty ogólne, grupowe i prywatne', 'General, group, and direct chats'),
+      body: tr(
+        'Bez rozrzuconych SMS-ów i grup na komunikatorach. Ogłoszenia trafiają od razu do zapisanych osób z danej grupy.',
+        'No more scattered texts and external chat groups. Announcements reach everyone enrolled in the group right away.',
+      ),
+    },
+    {
+      icon: <IconShieldCheck className="h-5 w-5" />,
+      title: tr('Publiczna wizytówka i opinie', 'Public profile and reviews'),
+      body: tr(
+        'Własna strona organizatora z listą wszystkich zajęć, ocenami od uczestników i możliwością uzyskania odznaki weryfikacji.',
+        'Your own organizer page featuring all your activities, participant ratings, and eligibility for a verified badge.',
+      ),
+    },
+    {
+      icon: <IconActivity className="h-5 w-5" />,
+      title: tr('Przejrzyste centrum startowe', 'Clear starting hub'),
+      body: tr(
+        'Gdy pracujesz w trybie organizatora, Twoja strona główna pokazuje najważniejsze liczby, aktywne oferty i szybkie skróty.',
+        'While in organizer mode, your home page highlights key metrics, active listings, and quick shortcuts.',
+      ),
+    },
+  ];
+
+  const audienceTags = [
+    tr('Szkoły językowe i lektorzy', 'Language schools & tutors'),
+    tr('Kluby sportowe i trenerzy', 'Sports clubs & coaches'),
+    tr('Szkoły tańca i muzyki', 'Dance & music schools'),
+    tr('Pracownie plastyczne i rękodzieła', 'Art & craft studios'),
+    tr('Warsztaty kulinarne i weekendowe', 'Culinary & weekend workshops'),
+    tr('Programowanie, robotyka i korepetycje', 'Coding, robotics & tutoring'),
+    tr('Zajęcia dla dzieci i rodzin', 'Kids & family activities'),
+    tr('Kursy online i hybrydowe', 'Online & hybrid courses'),
+  ];
+
+  const faqItems = [
+    {
+      question: tr(
+        'Czy muszę zakładać osobne konto, jeśli mam już konto klienta?',
+        'Do I need a separate account if I already have a customer account?',
+      ),
+      answer: tr(
+        'Nie. W Kursingo jedno konto obsługuje oba tryby. Jeśli masz już konto klienta, wystarczy jedno kliknięcie „Aktywuj konto organizatora” — nic nie tracisz ze swoich rezerwacji, a w panelu konta możesz swobodnie przełączać się między widokiem klienta i organizatora.',
+        'No. On Kursingo, a single account supports both modes. If you already have a customer account, just click "Activate organizer account" — you keep all your bookings and can freely switch between customer and organizer views in your account panel.',
+      ),
+    },
+    {
+      question: tr(
+        'Czy mogę najpierw przygotować ofertę bez publikowania jej w katalogu?',
+        'Can I prepare a listing before publishing it to the catalog?',
+      ),
+      answer: tr(
+        'Tak. Nowe zajęcia możesz zapisać ze statusem „Prywatne”. Dopóki nie zmienisz statusu na „Publiczne”, oferta jest widoczna wyłącznie dla Ciebie w panelu organizatora — możesz spokojnie dodać zdjęcia, grupy i terminy.',
+        'Yes. You can save new activities as "Private". Until you change the status to "Public", the listing is visible only to you in the organizer studio — giving you time to add photos, groups, and sessions.',
+      ),
+    },
+    {
+      question: tr(
+        'Jak działają grupy, limity miejsc i lista rezerwowa?',
+        'How do groups, seat limits, and waitlists work?',
+      ),
+      answer: tr(
+        'W ramach jednych zajęć możesz utworzyć dowolną liczbę grup (np. wiekowych lub poziomów) z osobnym limitem miejsc. Gdy wszystkie miejsca w danym terminie zostaną zajęte, zapis blokuje się automatycznie, a kolejni chętni mogą zapisać się na listę rezerwową.',
+        'Within a single activity you can create any number of groups (e.g. by age or skill level) with separate seat limits. Once a session is full, booking closes automatically and additional participants can join the waitlist.',
+      ),
+    },
+    {
+      question: tr(
+        'Jak wygląda kontakt z uczestnikami i rodzicami?',
+        'How does communication with participants and parents work?',
+      ),
+      answer: tr(
+        'Każda grupa posiada dedykowany czat grupowy, do którego uczestnik trafia po zapisaniu się na zajęcia. Dodatkowo dostępne są czaty ogólne zajęć oraz wiadomości prywatne, dzięki czemu cała komunikacja zostaje w jednym miejscu.',
+        'Each group has a dedicated group chat that participants join automatically upon booking. Activity-wide general chats and direct messages are also available, keeping all communication in one place.',
+      ),
+    },
+    {
+      question: tr(
+        'Jak zmienić widok między stroną główną organizatora a stroną klienta?',
+        'How do I switch between the organizer home page and customer home page?',
+      ),
+      answer: tr(
+        'W panelu konta (/konto) oraz w panelu studia (/organizer) znajdziesz przełącznik „Klient / Organizator”. Gdy jesteś w trybie organizatora, wejście na stronę główną wyświetla Twoje centrum organizatora; w trybie klienta widzisz standardowy katalog zajęć.',
+        'In your account panel (/konto) and organizer studio (/organizer) you will find the "Customer / Organizer" mode switcher. In organizer mode, the home page displays your organizer hub; in customer mode, you see the standard activity catalog.',
+      ),
+    },
+    {
+      question: tr(
+        'Czym jest odznaka zweryfikowanego organizatora?',
+        'What is the verified organizer badge?',
+      ),
+      answer: tr(
+        'Zweryfikowani organizatorzy otrzymują specjalną odznakę widoczną na kartach zajęć i na publicznej wizytówce. Pomaga ona rodzicom i uczestnikom szybciej zaufać ofercie. Weryfikację przyznaje zespół Kursingo po uzupełnieniu pełnego profilu.',
+        'Verified organizers receive a badge displayed on activity cards and their public profile page, helping parents and participants trust listings faster. Verification is granted by the Kursingo team after your profile is complete.',
+      ),
+    },
+  ];
 
   const handleActivateOrOpen = async (destination: '/organizer' | '/') => {
     setActionError(null);
@@ -192,11 +306,11 @@ export function ForOrganizersPageClient() {
       return (
         <div className={wrapClass}>
           <LinkButton href="/rejestracja?next=organizer" variant="primary" size="lg">
-            Załóż konto i zacznij
+            {tr('Załóż konto i zacznij', 'Create an account & get started')}
             <IconArrowRight className="h-4 w-4" />
           </LinkButton>
           <LinkButton href="/logowanie?next=organizer" variant="secondary" size="lg">
-            Mam już konto — zaloguj się
+            {tr('Mam już konto — zaloguj się', 'I already have an account — log in')}
           </LinkButton>
         </div>
       );
@@ -212,7 +326,9 @@ export function ForOrganizersPageClient() {
             className={composeButtonClasses('primary', 'lg', false)}
           >
             <IconBriefcase className="h-4 w-4" />
-            {auth.switchingMode ? 'Przełączanie...' : 'Otwórz studio organizatora'}
+            {auth.switchingMode
+              ? tr('Przełączanie...', 'Switching...')
+              : tr('Otwórz studio organizatora', 'Open organizer studio')}
           </button>
           <button
             type="button"
@@ -220,7 +336,7 @@ export function ForOrganizersPageClient() {
             onClick={() => void handleActivateOrOpen('/')}
             className={composeButtonClasses('secondary', 'lg', false)}
           >
-            Przejdź na stronę główną organizatora
+            {tr('Przejdź na stronę główną organizatora', 'Go to organizer home')}
           </button>
         </div>
       );
@@ -235,10 +351,12 @@ export function ForOrganizersPageClient() {
           className={composeButtonClasses('primary', 'lg', false)}
         >
           <IconSwitchHorizontal className="h-4 w-4" />
-          {auth.switchingMode ? 'Aktywowanie...' : 'Aktywuj darmowe konto organizatora'}
+          {auth.switchingMode
+            ? tr('Aktywowanie...', 'Activating...')
+            : tr('Aktywuj darmowe konto organizatora', 'Activate free organizer account')}
         </button>
         <a href="#jak-to-dziala" className={composeButtonClasses('secondary', 'lg', false)}>
-          Zobacz, jak to działa
+          {tr('Zobacz, jak to działa', 'See how it works')}
         </a>
       </div>
     );
@@ -260,18 +378,25 @@ export function ForOrganizersPageClient() {
               <div>
                 <Badge tone="brand">
                   <IconSparkles className="h-3.5 w-3.5" />
-                  Dla organizatorów, szkół i instruktorów
+                  {tr(
+                    'Dla organizatorów, szkół i instruktorów',
+                    'For organizers, schools & instructors',
+                  )}
                 </Badge>
 
                 <h1 className="mt-5 font-display text-[2.25rem] font-bold leading-[1.08] tracking-[-0.03em] text-ink sm:text-5xl">
-                  Prowadź zajęcia.{' '}
-                  <span className="text-brand-500">Zapisy i grupy</span> miej zawsze pod kontrolą.
+                  {tr('Prowadź zajęcia.', 'Run your classes.')}{' '}
+                  <span className="text-brand-500">
+                    {tr('Zapisy i grupy', 'Bookings & groups')}
+                  </span>{' '}
+                  {tr('miej zawsze pod kontrolą.', 'always under control.')}
                 </h1>
 
                 <p className="mt-5 max-w-2xl text-base leading-relaxed text-ink-secondary sm:text-lg">
-                  Kursingo daje Ci jedno przejrzyste miejsce do publikowania ofert, układania
-                  harmonogramu, zbierania zapisów i kontaktu z uczestnikami — bez arkuszy i
-                  dziesiątek wiadomości rozsianych po komunikatorach.
+                  {tr(
+                    'Kursingo daje Ci jedno przejrzyste miejsce do publikowania ofert, układania harmonogramu, zbierania zapisów i kontaktu z uczestnikami — bez arkuszy i dziesiątek wiadomości rozsianych po komunikatorach.',
+                    'Kursingo gives you one clear place to publish listings, build schedules, collect bookings, and message participants — without spreadsheets or dozens of scattered chats.',
+                  )}
                 </p>
 
                 {actionError ? (
@@ -284,25 +409,28 @@ export function ForOrganizersPageClient() {
 
                 <p className="mt-4 flex items-center gap-2 text-xs text-ink-muted">
                   <IconClock className="h-3.5 w-3.5 text-brand-500" />
-                  Utworzenie pierwszej oferty i grup zajmuje mniej niż 3 minuty.
+                  {tr(
+                    'Utworzenie pierwszej oferty i grup zajmuje mniej niż 3 minuty.',
+                    'Creating your first listing and groups takes less than 3 minutes.',
+                  )}
                 </p>
               </div>
 
               {/* Studio Preview Mockup Card */}
               <Card
                 padding="lg"
-                className="bg-[#191827] text-white border-[#191827] dark:bg-[#19172c] dark:border-brand-400/25 shadow-popover"
+                className="border-brand-200/80 bg-gradient-to-br from-brand-50 via-surface to-surface text-ink shadow-popover dark:border-brand-400/25 dark:from-brand-100/60 dark:via-surface dark:to-surface"
               >
-                <div className="flex items-center justify-between gap-4 border-b border-white/10 pb-4">
+                <div className="flex items-center justify-between gap-4 border-b border-line pb-4">
                   <div>
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-brand-300">
-                      Podgląd przepływu pracy
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-brand-600">
+                      {tr('Podgląd przepływu pracy', 'Workflow preview')}
                     </p>
-                    <p className="mt-1 font-display text-lg font-bold">
-                      Studio Organizatora
+                    <p className="mt-1 font-display text-lg font-bold text-ink">
+                      {tr('Studio Organizatora', 'Organizer Studio')}
                     </p>
                   </div>
-                  <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-brand-500/25 text-brand-300">
+                  <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-brand-100 text-brand-600 dark:bg-brand-500/20 dark:text-brand-400">
                     <IconBriefcase className="h-5 w-5" />
                   </span>
                 </div>
@@ -310,35 +438,47 @@ export function ForOrganizersPageClient() {
                 <div className="mt-5 space-y-3">
                   {[
                     {
-                      title: '1. Oferta w katalogu',
-                      meta: 'Zdjęcia, opis, przedział wiekowy i cena',
-                      badge: 'Publiczne',
+                      title: tr('1. Oferta w katalogu', '1. Listing in the catalog'),
+                      meta: tr(
+                        'Zdjęcia, opis, przedział wiekowy i cena',
+                        'Photos, description, age range, and price',
+                      ),
+                      badge: tr('Publiczne', 'Public'),
                     },
                     {
-                      title: '2. Grupy i cykliczne terminy',
-                      meta: 'Wtorki i czwartki · limit 12 osób',
-                      badge: '24 terminy',
+                      title: tr('2. Grupy i cykliczne terminy', '2. Groups & recurring sessions'),
+                      meta: tr(
+                        'Wtorki i czwartki · limit 12 osób',
+                        'Tuesdays & Thursdays · limit 12 seats',
+                      ),
+                      badge: tr('24 terminy', '24 sessions'),
                     },
                     {
-                      title: '3. Lista zapisów i obecność',
-                      meta: 'Potwierdzeni uczestnicy + kolejka rezerwowa',
-                      badge: '10 / 12 miejsc',
+                      title: tr('3. Lista zapisów i obecność', '3. Bookings roster & attendance'),
+                      meta: tr(
+                        'Potwierdzeni uczestnicy + kolejka rezerwowa',
+                        'Confirmed participants + waitlist',
+                      ),
+                      badge: tr('10 / 12 miejsc', '10 / 12 seats'),
                     },
                     {
-                      title: '4. Czat grupy',
-                      meta: 'Szybkie ogłoszenia dla całej grupy',
-                      badge: 'Automatyczny',
+                      title: tr('4. Czat grupy', '4. Group chat'),
+                      meta: tr(
+                        'Szybkie ogłoszenia dla całej grupy',
+                        'Quick updates for the entire group',
+                      ),
+                      badge: tr('Automatyczny', 'Automatic'),
                     },
                   ].map((item) => (
                     <div
                       key={item.title}
-                      className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-3"
+                      className="flex items-center justify-between gap-3 rounded-xl border border-line bg-surface/90 px-3.5 py-3 shadow-xs dark:bg-surface-subtle/60"
                     >
                       <div className="min-w-0">
-                        <p className="text-sm font-semibold text-white">{item.title}</p>
-                        <p className="mt-0.5 text-xs text-white/65">{item.meta}</p>
+                        <p className="text-sm font-semibold text-ink">{item.title}</p>
+                        <p className="mt-0.5 text-xs text-ink-secondary">{item.meta}</p>
                       </div>
-                      <span className="shrink-0 rounded-full bg-brand-500/25 px-2.5 py-1 text-[11px] font-semibold text-brand-200">
+                      <span className="shrink-0 rounded-full border border-brand-200/70 bg-brand-100 px-2.5 py-1 text-[11px] font-semibold text-brand-700 dark:border-brand-400/25 dark:bg-brand-500/20 dark:text-brand-800">
                         {item.badge}
                       </span>
                     </div>
@@ -348,7 +488,7 @@ export function ForOrganizersPageClient() {
             </div>
 
             <dl className="mt-14 grid grid-cols-2 gap-6 border-t border-line pt-8 lg:grid-cols-4">
-              {HIGHLIGHTS.map((item) => (
+              {highlights.map((item) => (
                 <div key={item.label}>
                   <dt className="text-xs font-medium text-ink-muted">{item.label}</dt>
                   <dd className="mt-1 font-display text-2xl font-bold tracking-tight text-ink">
@@ -364,20 +504,29 @@ export function ForOrganizersPageClient() {
         {/* Step by step */}
         <Section id="jak-to-dziala" surface="canvas">
           <SectionHeading
-            eyebrow="Jak to działa krok po kroku"
-            title="Od uruchomienia profilu do pełnej grupy w 4 krokach"
-            subtitle="Zaprojektowaliśmy cały proces tak, abyś mógł wystartować w kilka minut i mieć pełny obraz tego, jak działają zapisy."
+            eyebrow={tr('Jak to działa krok po kroku', 'How it works step by step')}
+            title={tr(
+              'Od uruchomienia profilu do pełnej grupy w 4 krokach',
+              'From profile setup to a full group in 4 steps',
+            )}
+            subtitle={tr(
+              'Zaprojektowaliśmy cały proces tak, abyś mógł wystartować w kilka minut i mieć pełny obraz tego, jak działają zapisy.',
+              'We designed the entire workflow so you can launch in minutes and stay on top of every booking.',
+            )}
           />
 
           <div className="mt-10 grid gap-6 md:grid-cols-2">
-            {STEPS.map((step) => (
+            {steps.map((step) => (
               <Card key={step.number} padding="lg" className="h-full">
                 <div className="flex items-center justify-between gap-3">
                   <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-brand-100 font-display text-sm font-bold text-brand-700 tabular-nums">
                     {step.number}
                   </span>
                   <span className="text-xs font-medium text-ink-muted">
-                    Krok {Number(step.number)} z {STEPS.length}
+                    {tr(
+                      `Krok ${Number(step.number)} z ${steps.length}`,
+                      `Step ${Number(step.number)} of ${steps.length}`,
+                    )}
                   </span>
                 </div>
 
@@ -409,13 +558,19 @@ export function ForOrganizersPageClient() {
         {/* Features */}
         <Section id="narzedzia" surface="white" className="border-y border-line">
           <SectionHeading
-            eyebrow="Narzędzia organizatora"
-            title="Wszystko, czego potrzebujesz do prowadzenia zajęć"
-            subtitle="Bez instalowania dodatkowych aplikacji — zarządzasz ofertą, terminami i uczestnikami z przeglądarki na komputerze lub telefonie."
+            eyebrow={tr('Narzędzia organizatora', 'Organizer tools')}
+            title={tr(
+              'Wszystko, czego potrzebujesz do prowadzenia zajęć',
+              'Everything you need to run your classes',
+            )}
+            subtitle={tr(
+              'Bez instalowania dodatkowych aplikacji — zarządzasz ofertą, terminami i uczestnikami z przeglądarki na komputerze lub telefonie.',
+              'No extra apps to install — manage listings, schedules, and participants right from your desktop or mobile browser.',
+            )}
           />
 
           <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {FEATURES.map((feature) => (
+            {features.map((feature) => (
               <Card key={feature.title} padding="md" className="h-full">
                 <span className="inline-flex h-10 w-10 items-center justify-center rounded-[var(--radius-control)] bg-brand-100 text-brand-600">
                   {feature.icon}
@@ -435,13 +590,19 @@ export function ForOrganizersPageClient() {
         <Section surface="tint">
           <div className="mx-auto max-w-4xl text-center">
             <SectionHeading
-              eyebrow="Dla kogo"
-              title="Sprawdza się u solowych instruktorów i większych szkół"
-              subtitle="Niezależnie od tego, czy prowadzisz jedną grupę raz w tygodniu, czy kilkadziesiąt terminów w różnych lokalizacjach."
+              eyebrow={tr('Dla kogo', 'Who it is for')}
+              title={tr(
+                'Sprawdza się u solowych instruktorów i większych szkół',
+                'Built for solo instructors and larger schools alike',
+              )}
+              subtitle={tr(
+                'Niezależnie od tego, czy prowadzisz jedną grupę raz w tygodniu, czy kilkadziesiąt terminów w różnych lokalizacjach.',
+                'Whether you teach one weekly group or dozens of sessions across multiple venues.',
+              )}
               align="center"
             />
             <div className="mt-8 flex flex-wrap items-center justify-center gap-2.5">
-              {AUDIENCE_TAGS.map((tag) => (
+              {audienceTags.map((tag) => (
                 <span
                   key={tag}
                   className="rounded-full border border-brand-200 bg-surface px-4 py-2 text-sm font-medium text-ink shadow-xs"
@@ -457,14 +618,20 @@ export function ForOrganizersPageClient() {
         <Section id="faq" surface="white" className="border-t border-line">
           <div className="mx-auto max-w-3xl">
             <SectionHeading
-              eyebrow="Pytania i odpowiedzi"
-              title="Najczęstsze pytania przed startem"
-              subtitle="Krótkie konkrety o tym, jak działa konto organizatora na Kursingo."
+              eyebrow={tr('Pytania i odpowiedzi', 'Questions & answers')}
+              title={tr(
+                'Najczęstsze pytania przed startem',
+                'Frequently asked questions',
+              )}
+              subtitle={tr(
+                'Krótkie konkrety o tym, jak działa konto organizatora na Kursingo.',
+                'Quick answers about how an organizer account works on Kursingo.',
+              )}
               align="center"
             />
 
             <div className="mt-10 divide-y divide-line rounded-[var(--radius-card)] border border-line bg-surface">
-              {FAQ_ITEMS.map((item, index) => {
+              {faqItems.map((item, index) => {
                 const isOpen = openFaq === index;
                 return (
                   <div key={item.question}>
@@ -500,17 +667,25 @@ export function ForOrganizersPageClient() {
           <div className="relative overflow-hidden rounded-[var(--radius-panel)] border border-brand-200 bg-brand-100/90 px-6 py-12 text-center sm:px-12 sm:py-16">
             <div className="mx-auto max-w-2xl">
               <h2 className="font-display text-2xl font-bold tracking-[-0.02em] text-ink sm:text-3xl">
-                Gotowy, żeby uruchomić swoje zajęcia na Kursingo?
+                {tr(
+                  'Gotowy, żeby uruchomić swoje zajęcia na Kursingo?',
+                  'Ready to launch your classes on Kursingo?',
+                )}
               </h2>
               <p className="mt-3 text-base leading-relaxed text-ink-secondary">
-                Aktywuj bezpłatny profil organizatora i dodaj swoją pierwszą ofertę — na start
-                możesz zapisać ją jako szkic i opublikować, gdy będzie gotowa.
+                {tr(
+                  'Aktywuj bezpłatny profil organizatora i dodaj swoją pierwszą ofertę — na start możesz zapisać ją jako szkic i opublikować, gdy będzie gotowa.',
+                  'Activate a free organizer profile and add your first listing — save it as a private draft at first and publish whenever you are ready.',
+                )}
               </p>
               <div className="mt-8">{renderPrimaryActions(true)}</div>
               <p className="mt-5 text-xs text-ink-muted">
-                Szukasz zajęć dla siebie lub dziecka?{' '}
+                {tr(
+                  'Szukasz zajęć dla siebie lub dziecka?',
+                  'Looking for classes for yourself or your child?',
+                )}{' '}
                 <Link href="/" className="font-semibold text-brand-600 hover:text-brand-700">
-                  Wróć na stronę główną klienta
+                  {tr('Wróć na stronę główną klienta', 'Back to customer home')}
                 </Link>
               </p>
             </div>

@@ -1,6 +1,8 @@
 export const THEME_BOOTSTRAP_SCRIPT = String.raw`(function(){
   var KEY='kurs_theme';
+  var LOCALE_KEY='kurs_locale';
   var root=document.documentElement;
+  try{var loc=localStorage.getItem(LOCALE_KEY);if(loc==='en'||loc==='pl')root.lang=loc;}catch(_){}
   function readStored(){
     try{var v=localStorage.getItem(KEY);if(v==='dark'||v==='light')return v;}catch(_){}
     return null;

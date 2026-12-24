@@ -21,8 +21,10 @@ import { Container } from '@/components/design-system/Layout';
 import { errorMessage, getJson } from '@/lib/api';
 import { initialOf, isValidSlug, resultsCountLabel, safeWebsiteUrl } from '@/lib/format';
 import type { PublicOrganizerProfile } from '@/lib/types';
+import { useLocale } from '@/providers/LocaleProvider';
 
 export default function OrganizerPublicProfileClient() {
+  const { locale, tr } = useLocale();
   const params = useParams<{ slug: string }>();
   const slug = params?.slug ?? '';
 
@@ -32,7 +34,7 @@ export default function OrganizerPublicProfileClient() {
 
   useEffect(() => {
     if (!isValidSlug(slug)) {
-      setError('Nie znaleziono takiego organizatora.');
+      setError(tr('Nie znaleziono takiego organizatora.', 'Organizer not found.'));
       setLoading(false);
       return;
     }
@@ -46,7 +48,14 @@ export default function OrganizerPublicProfileClient() {
         if (active) setProfile(res);
       })
       .catch((err: unknown) => {
-        if (active) setError(errorMessage(err, 'Nie znaleziono takiego organizatora.'));
+        if (active) {
+          setError(
+            errorMessage(
+              err,
+              tr('Nie znaleziono takiego organizatora.', 'Organizer not found.'),
+            ),
+          );
+        }
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -55,7 +64,7 @@ export default function OrganizerPublicProfileClient() {
     return () => {
       active = false;
     };
-  }, [slug]);
+  }, [slug, tr]);
 
   const website = profile ? safeWebsiteUrl(profile.website_url) : null;
 
@@ -69,7 +78,7 @@ export default function OrganizerPublicProfileClient() {
             className="inline-flex items-center gap-1.5 text-sm font-medium text-brand-600 transition-colors hover:text-brand-700"
           >
             <IconArrowRight className="h-4 w-4 rotate-180" />
-            Wróć do wyszukiwania
+            {tr('Wróć do wyszukiwania', 'Back to search')}
           </Link>
 
           {loading ? (
@@ -87,14 +96,18 @@ export default function OrganizerPublicProfileClient() {
           ) : error || !profile ? (
             <Card padding="lg" className="mt-6 text-center">
               <h1 className="font-display text-xl font-bold text-ink">
-                Nie znaleziono organizatora
+                {tr('Nie znaleziono organizatora', 'Organizer not found')}
               </h1>
               <p className="mt-2 text-sm text-ink-secondary">
-                {error ?? 'Ten profil nie istnieje lub jest nieaktywny.'}
+                {error ??
+                  tr(
+                    'Ten profil nie istnieje lub jest nieaktywny.',
+                    'This profile does not exist or is inactive.',
+                  )}
               </p>
               <div className="mt-5 flex justify-center">
                 <LinkButton href="/szukaj" variant="primary" size="md">
-                  Przeglądaj zajęcia
+                  {tr('Przeglądaj zajęcia', 'Browse activities')}
                 </LinkButton>
               </div>
             </Card>
@@ -123,7 +136,7 @@ export default function OrganizerPublicProfileClient() {
                       {profile.verified ? (
                         <Badge tone="success">
                           <IconShieldCheck className="h-3.5 w-3.5" />
-                          Zweryfikowany organizator
+                          {tr('Zweryfikowany organizator', 'Verified organizer')}
                         </Badge>
                       ) : null}
                     </div>
@@ -135,13 +148,19 @@ export default function OrganizerPublicProfileClient() {
                           {profile.city}
                         </span>
                       ) : null}
-                      <span>{resultsCountLabel(profile.activities.length)}</span>
+                      <span>{resultsCountLabel(profile.activities.length, locale)}</span>
                       {profile.reviews_count > 0 && profile.average_rating !== null ? (
                         <span className="inline-flex items-center gap-1 font-semibold text-ink">
                           <IconStar className="h-4 w-4 text-amber-500" />
                           {profile.average_rating.toFixed(1)}
                           <span className="font-normal text-ink-muted">
-                            ({profile.reviews_count} opinii)
+                            (
+                            {locale === 'en'
+                              ? profile.reviews_count === 1
+                                ? '1 review'
+                                : `${profile.reviews_count} reviews`
+                              : `${profile.reviews_count} opinii`}
+                            )
                           </span>
                         </span>
                       ) : null}
@@ -152,7 +171,7 @@ export default function OrganizerPublicProfileClient() {
                           rel="noopener noreferrer"
                           className="inline-flex items-center gap-1 font-medium text-brand-600 hover:underline"
                         >
-                          Strona www
+                          {tr('Strona www', 'Website')}
                           <IconExternalLink className="h-3.5 w-3.5" />
                         </a>
                       ) : null}
@@ -169,12 +188,15 @@ export default function OrganizerPublicProfileClient() {
 
               <section>
                 <h2 className="font-display text-xl font-bold text-ink">
-                  Oferta zajęć ({profile.activities.length})
+                  {tr('Oferta zajęć', 'Activities')} ({profile.activities.length})
                 </h2>
                 {profile.activities.length === 0 ? (
                   <Card padding="lg" className="mt-4 text-center">
                     <p className="text-sm text-ink-secondary">
-                      Ten organizator nie ma obecnie opublikowanych zajęć.
+                      {tr(
+                        'Ten organizator nie ma obecnie opublikowanych zajęć.',
+                        'This organizer currently has no published activities.',
+                      )}
                     </p>
                   </Card>
                 ) : (

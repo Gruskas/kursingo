@@ -7,6 +7,7 @@ import { LinkButton, composeButtonClasses } from '@/components/design-system/But
 import { Card } from '@/components/design-system/Card';
 import { BrandMark, IconCheckCircle, IconShieldCheck } from '@/components/design-system/icons';
 import { useAuth } from '@/providers/AuthProvider';
+import { useLocale } from '@/providers/LocaleProvider';
 
 export function inputClasses(hasError: boolean, extraPadding: string): string {
   const border = hasError
@@ -24,6 +25,8 @@ export function AuthShell({
   subtitle: string;
   children: React.ReactNode;
 }) {
+  const { tr } = useLocale();
+
   return (
     <div className="relative min-h-screen flex flex-col bg-canvas">
       <div
@@ -43,7 +46,7 @@ export function AuthShell({
             href="/"
             className="text-sm font-medium text-ink-secondary transition-colors hover:text-ink"
           >
-            Wróć na stronę główną
+            {tr('Wróć na stronę główną', 'Back to home')}
           </Link>
         </div>
       </header>
@@ -63,7 +66,10 @@ export function AuthShell({
 
           <p className="mt-5 flex items-center justify-center gap-1.5 text-center text-xs text-ink-muted">
             <IconShieldCheck className="h-3.5 w-3.5 text-brand-500" />
-            Hasła zabezpieczamy algorytmem Argon2id i sesjami HttpOnly.
+            {tr(
+              'Hasła zabezpieczamy algorytmem Argon2id i sesjami HttpOnly.',
+              'Passwords are secured with Argon2id and HttpOnly sessions.',
+            )}
           </p>
         </div>
       </main>
@@ -73,6 +79,7 @@ export function AuthShell({
 
 export function AlreadyLoggedInPanel() {
   const auth = useAuth();
+  const { tr } = useLocale();
   const [loggingOut, setLoggingOut] = useState(false);
 
   const onLogout = async () => {
@@ -91,16 +98,17 @@ export function AlreadyLoggedInPanel() {
       </div>
       <div>
         <p className="text-sm font-semibold text-ink">
-          Jesteś już zalogowany jako {auth.user?.display_name ?? ''}
+          {tr('Jesteś już zalogowany jako', 'You are already logged in as')}{' '}
+          {auth.user?.display_name ?? ''}
         </p>
         <p className="mt-1 text-xs text-ink-secondary">{auth.user?.email ?? ''}</p>
       </div>
       <div className="flex flex-col gap-2.5">
         <LinkButton href="/" variant="primary" size="lg" fullWidth>
-          Przejdź na stronę główną
+          {tr('Przejdź na stronę główną', 'Go to home page')}
         </LinkButton>
         <LinkButton href="/konto" variant="secondary" size="md" fullWidth>
-          Moje konto
+          {tr('Moje konto', 'My account')}
         </LinkButton>
         <button
           type="button"
@@ -108,7 +116,9 @@ export function AlreadyLoggedInPanel() {
           onClick={onLogout}
           className={composeButtonClasses('ghost', 'sm', true)}
         >
-          {loggingOut ? 'Wylogowywanie...' : 'Wyloguj się i użyj innego konta'}
+          {loggingOut
+            ? tr('Wylogowywanie...', 'Logging out...')
+            : tr('Wyloguj się i użyj innego konta', 'Log out and use another account')}
         </button>
       </div>
     </div>

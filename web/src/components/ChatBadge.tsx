@@ -8,9 +8,11 @@ import { getJson } from '@/lib/api';
 import { unreadLabel } from '@/lib/format';
 import type { ChatUnreadResponse } from '@/lib/types';
 import { useAuth } from '@/providers/AuthProvider';
+import { useLocale } from '@/providers/LocaleProvider';
 
 export function ChatBadge({ className = '' }: { className?: string }) {
   const { isLoggedIn } = useAuth();
+  const { tr } = useLocale();
   const [unread, setUnread] = useState(0);
 
   useEffect(() => {
@@ -57,8 +59,8 @@ export function ChatBadge({ className = '' }: { className?: string }) {
   return (
     <Link
       href="/wiadomosci"
-      aria-label="Wiadomości"
-      title="Wiadomości"
+      aria-label={tr('Wiadomości', 'Messages')}
+      title={tr('Wiadomości', 'Messages')}
       className={`${base} ${className}`.trim()}
     >
       <IconMessage className="h-5 w-5" />

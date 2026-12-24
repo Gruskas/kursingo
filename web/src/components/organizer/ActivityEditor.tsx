@@ -18,6 +18,7 @@ import {
   parsePriceMinorInput,
   priceUnitSuffixPl,
 } from '@/lib/format';
+import { translateCategoryName } from '@/lib/i18n';
 import type {
   ActivityUpsertRequest,
   CategorySummary,
@@ -26,18 +27,19 @@ import type {
   UploadedImageResponse,
 } from '@/lib/types';
 import {
-  AGE_CATEGORY_PRESETS,
-  DELIVERY_OPTIONS,
   INPUT_CLASS,
   LABEL_CLASS,
-  PRICE_UNIT_OPTIONS,
-  PUBLICATION_OPTIONS,
   SELECT_CLASS,
   TEXTAREA_CLASS,
   activityFormIntoRequest,
+  getAgeCategoryPresets,
+  getDeliveryOptions,
+  getPriceUnitOptions,
+  getPublicationOptions,
   parseAgeCategoryInput,
   type ActivityForm,
 } from '@/components/organizer/shared';
+import { useLocale } from '@/providers/LocaleProvider';
 
 type EditorTab = 'basic' | 'content' | 'pricing' | 'groups';
 
@@ -83,10 +85,16 @@ export function ActivityEditor({
   onSaved: (detail: OrganizerActivityDetail) => void;
   onCancel: () => void;
 }) {
+  const { locale, tr } = useLocale();
   const isEditing = draft.id !== null;
   const editingId = draft.id;
   const coverInputRef = useRef<HTMLInputElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
+
+  const deliveryOptions = getDeliveryOptions(locale);
+  const priceUnitOptions = getPriceUnitOptions(locale);
+  const ageCategoryPresets = getAgeCategoryPresets(locale);
+  const publicationOptions = getPublicationOptions(locale);
 
   const [activeTab, setActiveTab] = useState<EditorTab>('basic');
   const [form, setForm] = useState<ActivityForm>(draft);
@@ -106,10 +114,10 @@ export function ActivityEditor({
 
   const agePreview = useMemo(() => {
     try {
-      const { minAge, maxAge } = parseAgeCategoryInput(form.ageCategory);
+      const { minAge, maxAge } = parseAgeCategoryInput(form.ageCategory, locale);
       return {
         ok: true as const,
-        label: formatAgeRangeOr(minAge, maxAge),
+        label: formatAgeRangeOr(minAge, maxAge, locale),
       };
     } catch (error) {
       return {
@@ -117,48 +125,52 @@ export function ActivityEditor({
         error: errorMessage(error),
       };
     }
-  }, [form.ageCategory]);
+  }, [form.ageCategory, locale]);
 
   const pricePreview = useMemo(() => {
     if (form.priceZloty.trim() === '') return null;
     try {
-      const minor = parsePriceMinorInput(form.priceZloty);
+      const minor = parsePriceMinorInput(form.priceZloty, locale);
       if (minor < 0) return null;
-      return `${formatPriceMinor(minor, 'PLN')} ${priceUnitSuffixPl(form.priceUnit as PriceUnitDto)}`;
+      return `${formatPriceMinor(minor, 'PLN', locale)} ${priceUnitSuffixPl(form.priceUnit as PriceUnitDto, locale)}`;
     } catch {
       return null;
     }
-  }, [form.priceZloty, form.priceUnit]);
+  }, [form.priceZloty, form.priceUnit, locale]);
 
   const tabs = useMemo(() => {
     const base: Array<{ id: EditorTab; label: string; badge?: string }> = [
-      { id: 'basic', label: 'Podstawowe' },
-      { id: 'content', label: 'Opis i zdjęcie' },
-      { id: 'pricing', label: 'Cena', badge: pricePreview ?? undefined },
+      { id: 'basic', label: tr('Podstawowe', 'Basic') },
+      { id: 'content', label: tr('Opis i zdjęcie', 'Description & photos') },
+      { id: 'pricing', label: tr('Cena', 'Pricing'), badge: pricePreview ?? undefined },
     ];
     if (!isEditing) {
       base.push({
         id: 'groups',
-        label: 'Grupy',
+        label: tr('Grupy', 'Groups'),
         badge: String(form.initialGroups.length),
       });
     }
     return base;
-  }, [isEditing, pricePreview, form.initialGroups.length]);
+  }, [isEditing, pricePreview, form.initialGroups.length, tr]);
 
   const uploadCover = async (file: File | undefined | null) => {
     if (!file || uploadingCover) return;
     setUploadError(null);
     setUploadingCover(true);
+    const fallbackErr = tr(
+      'Nie udało się przesłać zdjęcia. Spróbuj ponownie.',
+      'Failed to upload image. Please try again.',
+    );
     try {
       const uploaded = await uploadRawImage<UploadedImageResponse>(
         '/api/v1/organizer/uploads',
         file,
-        'Nie udało się przesłać zdjęcia. Spróbuj ponownie.',
+        fallbackErr,
       );
       updateField('coverImageUrl', uploaded.url);
     } catch (error) {
-      setUploadError(errorMessage(error, 'Nie udało się przesłać zdjęcia. Spróbuj ponownie.'));
+      setUploadError(errorMessage(error, fallbackErr));
     } finally {
       setUploadingCover(false);
     }
@@ -168,11 +180,20 @@ export function ActivityEditor({
     if (!files || files.length === 0 || uploadingGallery) return;
     const remaining = Math.max(0, 10 - form.galleryImages.length);
     if (remaining === 0) {
-      setUploadError('Galeria może zawierać maksymalnie 10 zdjęć.');
+      setUploadError(
+        tr(
+          'Galeria może zawierać maksymalnie 10 zdjęć.',
+          'The gallery can contain at most 10 images.',
+        ),
+      );
       return;
     }
     setUploadError(null);
     setUploadingGallery(true);
+    const fallbackErr = tr(
+      'Nie udało się przesłać zdjęcia do galerii.',
+      'Failed to upload gallery image.',
+    );
     try {
       const selected = Array.from(files).slice(0, remaining);
       const urls: string[] = [];
@@ -180,7 +201,7 @@ export function ActivityEditor({
         const uploaded = await uploadRawImage<UploadedImageResponse>(
           '/api/v1/organizer/uploads',
           file,
-          'Nie udało się przesłać zdjęcia do galerii.',
+          fallbackErr,
         );
         urls.push(uploaded.url);
       }
@@ -189,7 +210,7 @@ export function ActivityEditor({
         galleryImages: [...current.galleryImages, ...urls].slice(0, 10),
       }));
     } catch (error) {
-      setUploadError(errorMessage(error, 'Nie udało się przesłać zdjęcia do galerii.'));
+      setUploadError(errorMessage(error, fallbackErr));
     } finally {
       setUploadingGallery(false);
     }
@@ -201,7 +222,7 @@ export function ActivityEditor({
 
     let payload: ActivityUpsertRequest;
     try {
-      payload = activityFormIntoRequest(form);
+      payload = activityFormIntoRequest(form, locale);
     } catch (error) {
       const errorTab = detectErrorTab(form, isEditing);
       if (errorTab) setActiveTab(errorTab);
@@ -235,11 +256,17 @@ export function ActivityEditor({
     <Modal
       open
       onClose={saving ? () => {} : onCancel}
-      title={isEditing ? 'Edytuj zajęcia' : 'Nowe zajęcia'}
+      title={isEditing ? tr('Edytuj zajęcia', 'Edit activity') : tr('Nowe zajęcia', 'New activity')}
       subtitle={
         isEditing
-          ? 'Zaktualizuj ofertę — zmiany będą natychmiast widoczne dla uczestników.'
-          : 'Uzupełnij informacje o zajęciach, kategorię wiekową, cenę oraz grupy początkowe.'
+          ? tr(
+              'Zaktualizuj ofertę — zmiany będą natychmiast widoczne dla uczestników.',
+              'Update your listing — changes will be visible to participants immediately.',
+            )
+          : tr(
+              'Uzupełnij informacje o zajęciach, kategorię wiekową, cenę oraz grupy początkowe.',
+              'Fill in activity details, age category, pricing, and initial groups.',
+            )
       }
       size="xl"
       footer={
@@ -250,7 +277,7 @@ export function ActivityEditor({
             onClick={onCancel}
             className={composeButtonClasses('secondary', 'sm', false)}
           >
-            Anuluj
+            {tr('Anuluj', 'Cancel')}
           </button>
           <button
             type="submit"
@@ -259,10 +286,10 @@ export function ActivityEditor({
             className={composeButtonClasses('primary', 'sm', false)}
           >
             {saving
-              ? 'Zapisywanie...'
+              ? tr('Zapisywanie...', 'Saving...')
               : isEditing
-                ? 'Zapisz zmiany'
-                : 'Utwórz zajęcia'}
+                ? tr('Zapisz zmiany', 'Save changes')
+                : tr('Utwórz zajęcia', 'Create activity')}
           </button>
         </>
       }
@@ -276,7 +303,7 @@ export function ActivityEditor({
         {/* Editor Tabs */}
         <div
           role="tablist"
-          aria-label="Sekcje formularza zajęć"
+          aria-label={tr('Sekcje formularza zajęć', 'Activity form sections')}
           className="flex flex-wrap gap-1.5 rounded-xl border border-line bg-surface-subtle/60 p-1.5"
         >
           {tabs.map((tab) => {
@@ -316,12 +343,12 @@ export function ActivityEditor({
           <div className="space-y-6">
             <section className="space-y-4">
               <h3 className="text-xs font-semibold uppercase tracking-[0.08em] text-ink-muted">
-                Podstawowe informacje
+                {tr('Podstawowe informacje', 'Basic information')}
               </h3>
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="flex flex-col gap-1.5 sm:col-span-2">
                   <label htmlFor="activity-title" className={LABEL_CLASS}>
-                    Tytuł zajęć *
+                    {tr('Tytuł zajęć *', 'Activity title *')}
                   </label>
                   <input
                     id="activity-title"
@@ -329,14 +356,17 @@ export function ActivityEditor({
                     required
                     value={form.title}
                     onChange={(event) => updateField('title', event.target.value)}
-                    placeholder="np. Warsztaty ceramiczne — grupa początkująca"
+                    placeholder={tr(
+                      'np. Warsztaty ceramiczne — grupa początkująca',
+                      'e.g. Ceramics workshop — beginner group',
+                    )}
                     className={INPUT_CLASS}
                   />
                 </div>
 
                 <div className="flex flex-col gap-1.5">
                   <label htmlFor="activity-category" className={LABEL_CLASS}>
-                    Kategoria *
+                    {tr('Kategoria *', 'Category *')}
                   </label>
                   <div className="relative">
                     <select
@@ -347,7 +377,7 @@ export function ActivityEditor({
                     >
                       {categories.map((cat) => (
                         <option key={cat.slug} value={cat.slug}>
-                          {cat.name}
+                          {translateCategoryName(cat.slug, cat.name, locale)}
                         </option>
                       ))}
                     </select>
@@ -359,7 +389,7 @@ export function ActivityEditor({
 
                 <div className="flex flex-col gap-1.5">
                   <label htmlFor="activity-delivery" className={LABEL_CLASS}>
-                    Forma realizacji *
+                    {tr('Forma realizacji *', 'Delivery mode *')}
                   </label>
                   <div className="relative">
                     <select
@@ -368,7 +398,7 @@ export function ActivityEditor({
                       onChange={(event) => updateField('deliveryMode', event.target.value)}
                       className={SELECT_CLASS}
                     >
-                      {DELIVERY_OPTIONS.map(([value, label]) => (
+                      {deliveryOptions.map(([value, label]) => (
                         <option key={value} value={value}>
                           {label}
                         </option>
@@ -382,7 +412,7 @@ export function ActivityEditor({
 
                 <div className="flex flex-col gap-1.5">
                   <label htmlFor="activity-visibility" className={LABEL_CLASS}>
-                    Opublikuj jako
+                    {tr('Opublikuj jako', 'Publish as')}
                   </label>
                   <div className="relative">
                     <select
@@ -391,7 +421,7 @@ export function ActivityEditor({
                       onChange={(event) => updateField('status', event.target.value)}
                       className={SELECT_CLASS}
                     >
-                      {PUBLICATION_OPTIONS.map(([value, label]) => (
+                      {publicationOptions.map(([value, label]) => (
                         <option key={value} value={value}>
                           {label}
                         </option>
@@ -405,14 +435,17 @@ export function ActivityEditor({
 
                 <div className="flex flex-col gap-1.5">
                   <label htmlFor="activity-slug" className={LABEL_CLASS}>
-                    Adres URL / slug (opcjonalnie)
+                    {tr('Adres URL / slug (opcjonalnie)', 'URL slug (optional)')}
                   </label>
                   <input
                     id="activity-slug"
                     type="text"
                     value={form.slug}
                     onChange={(event) => updateField('slug', event.target.value)}
-                    placeholder="generowany automatycznie z tytułu"
+                    placeholder={tr(
+                      'generowany automatycznie z tytułu',
+                      'auto-generated from the title',
+                    )}
                     className={INPUT_CLASS}
                   />
                 </div>
@@ -424,29 +457,35 @@ export function ActivityEditor({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="text-xs font-semibold uppercase tracking-[0.08em] text-ink-muted">
-                    Kategoria wiekowa
+                    {tr('Kategoria wiekowa', 'Age category')}
                   </h3>
                   <p className="mt-0.5 text-xs text-ink-secondary">
-                    Określ grupę wiekową uczestników zamiast osobnej kategorii ogólnej.
+                    {tr(
+                      'Określ grupę wiekową uczestników zamiast osobnej kategorii ogólnej.',
+                      'Specify the participant age group instead of a separate general category.',
+                    )}
                   </p>
                 </div>
                 {agePreview.ok ? (
                   <Badge tone="brand">{agePreview.label}</Badge>
                 ) : (
-                  <Badge tone="warning">Sprawdź format</Badge>
+                  <Badge tone="warning">{tr('Sprawdź format', 'Check format')}</Badge>
                 )}
               </div>
 
               <div className="flex flex-col gap-1.5">
                 <label htmlFor="activity-age-category" className={LABEL_CLASS}>
-                  Zakres wieku uczestników
+                  {tr('Zakres wieku uczestników', 'Participant age range')}
                 </label>
                 <input
                   id="activity-age-category"
                   type="text"
                   value={form.ageCategory}
                   onChange={(event) => updateField('ageCategory', event.target.value)}
-                  placeholder="np. 8-17 lat, 18+, do 12 lat (puste = dla każdego)"
+                  placeholder={tr(
+                    'np. 8-17 lat, 18+, do 12 lat (puste = dla każdego)',
+                    'e.g. 8-17 yrs, 18+, up to 12 yrs (empty = all ages)',
+                  )}
                   className={INPUT_CLASS}
                 />
                 {!agePreview.ok ? (
@@ -456,9 +495,9 @@ export function ActivityEditor({
 
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="mr-1 text-[11px] font-medium text-ink-muted">
-                  Szybki wybór:
+                  {tr('Szybki wybór:', 'Quick select:')}
                 </span>
-                {AGE_CATEGORY_PRESETS.map(([presetValue, presetLabel]) => {
+                {ageCategoryPresets.map(([presetValue, presetLabel]) => {
                   const selected =
                     form.ageCategory.trim().toLowerCase() === presetValue.toLowerCase();
                   return (
@@ -483,32 +522,32 @@ export function ActivityEditor({
             {form.deliveryMode !== 'online' ? (
               <section className="space-y-4 border-t border-line pt-5">
                 <h3 className="text-xs font-semibold uppercase tracking-[0.08em] text-ink-muted">
-                  Lokalizacja
+                  {tr('Lokalizacja', 'Location')}
                 </h3>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="flex flex-col gap-1.5">
                     <label htmlFor="activity-city" className={LABEL_CLASS}>
-                      Miasto
+                      {tr('Miasto', 'City')}
                     </label>
                     <input
                       id="activity-city"
                       type="text"
                       value={form.city}
                       onChange={(event) => updateField('city', event.target.value)}
-                      placeholder="np. Warszawa"
+                      placeholder={tr('np. Warszawa', 'e.g. Warsaw')}
                       className={INPUT_CLASS}
                     />
                   </div>
                   <div className="flex flex-col gap-1.5">
                     <label htmlFor="activity-address" className={LABEL_CLASS}>
-                      Adres
+                      {tr('Adres', 'Address')}
                     </label>
                     <input
                       id="activity-address"
                       type="text"
                       value={form.addressLine}
                       onChange={(event) => updateField('addressLine', event.target.value)}
-                      placeholder="np. ul. Kwiatowa 12"
+                      placeholder={tr('np. ul. Kwiatowa 12', 'e.g. 12 Kwiatowa St')}
                       className={INPUT_CLASS}
                     />
                   </div>
@@ -523,13 +562,13 @@ export function ActivityEditor({
           <div className="space-y-6">
             <section className="space-y-4">
               <h3 className="text-xs font-semibold uppercase tracking-[0.08em] text-ink-muted">
-                Opis oferty
+                {tr('Opis oferty', 'Listing description')}
               </h3>
               <div className="space-y-4">
                 <div className="flex flex-col gap-1.5">
                   <div className="flex items-center justify-between">
                     <label htmlFor="activity-summary" className={LABEL_CLASS}>
-                      Krótki opis na liście *
+                      {tr('Krótki opis na liście *', 'Short summary for listings *')}
                     </label>
                     <span
                       className={`text-[11px] tabular-nums ${
@@ -545,14 +584,17 @@ export function ActivityEditor({
                     required
                     value={form.summary}
                     onChange={(event) => updateField('summary', event.target.value)}
-                    placeholder="Jedno lub dwa zdania, które zachęcą uczestników na liście wyników."
+                    placeholder={tr(
+                      'Jedno lub dwa zdania, które zachęcą uczestników na liście wyników.',
+                      'One or two sentences that highlight your activity in search results.',
+                    )}
                     className={TEXTAREA_CLASS}
                   />
                 </div>
 
                 <div className="flex flex-col gap-1.5">
                   <label htmlFor="activity-description" className={LABEL_CLASS}>
-                    Pełny opis zajęć *
+                    {tr('Pełny opis zajęć *', 'Full activity description *')}
                   </label>
                   <textarea
                     id="activity-description"
@@ -560,7 +602,10 @@ export function ActivityEditor({
                     required
                     value={form.description}
                     onChange={(event) => updateField('description', event.target.value)}
-                    placeholder="Program zajęć, dla kogo są przeznaczone, czego uczestnik się nauczy i co zabrać."
+                    placeholder={tr(
+                      'Program zajęć, dla kogo są przeznaczone, czego uczestnik się nauczy i co zabrać.',
+                      'Curriculum, who it is for, what participants will learn, and what to bring.',
+                    )}
                     className={TEXTAREA_CLASS}
                   />
                 </div>
@@ -569,7 +614,7 @@ export function ActivityEditor({
 
             <section className="space-y-3 border-t border-line pt-5">
               <h3 className="text-xs font-semibold uppercase tracking-[0.08em] text-ink-muted">
-                Zdjęcie okładkowe
+                {tr('Zdjęcie okładkowe', 'Cover photo')}
               </h3>
               <input
                 ref={coverInputRef}
@@ -606,7 +651,7 @@ export function ActivityEditor({
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
                         src={form.coverImageUrl}
-                        alt="Podgląd okładki"
+                        alt={tr('Podgląd okładki', 'Cover preview')}
                         className="h-full w-full object-cover"
                       />
                     </div>
@@ -618,7 +663,9 @@ export function ActivityEditor({
                         className={composeButtonClasses('secondary', 'sm', false)}
                       >
                         <IconUpload className="h-4 w-4" />
-                        {uploadingCover ? 'Przesyłanie...' : 'Zmień okładkę'}
+                        {uploadingCover
+                          ? tr('Przesyłanie...', 'Uploading...')
+                          : tr('Zmień okładkę', 'Change cover')}
                       </button>
                       <button
                         type="button"
@@ -626,7 +673,7 @@ export function ActivityEditor({
                         className="inline-flex h-9 items-center gap-1.5 rounded-[var(--radius-control)] px-3 text-sm font-medium text-danger-600 transition-colors hover:bg-danger-50 cursor-pointer"
                       >
                         <IconTrash className="h-4 w-4" />
-                        Usuń
+                        {tr('Usuń', 'Remove')}
                       </button>
                     </div>
                   </div>
@@ -636,10 +683,16 @@ export function ActivityEditor({
                       <IconUpload className="h-5 w-5" />
                     </div>
                     <p className="mt-2.5 text-sm font-medium text-ink">
-                      Przeciągnij zdjęcie tutaj lub wybierz plik
+                      {tr(
+                        'Przeciągnij zdjęcie tutaj lub wybierz plik',
+                        'Drag an image here or choose a file',
+                      )}
                     </p>
                     <p className="mt-0.5 text-xs text-ink-muted">
-                      JPG, PNG, WebP lub GIF (maks. 5 MB), rekomendowane proporcje 16:9
+                      {tr(
+                        'JPG, PNG, WebP lub GIF (maks. 5 MB), rekomendowane proporcje 16:9',
+                        'JPG, PNG, WebP, or GIF (max 5 MB), recommended 16:9 aspect ratio',
+                      )}
                     </p>
                     <button
                       type="button"
@@ -647,7 +700,9 @@ export function ActivityEditor({
                       onClick={() => coverInputRef.current?.click()}
                       className={composeButtonClasses('secondary', 'sm', false, 'mt-3')}
                     >
-                      {uploadingCover ? 'Przesyłanie...' : 'Wybierz zdjęcie'}
+                      {uploadingCover
+                        ? tr('Przesyłanie...', 'Uploading...')
+                        : tr('Wybierz zdjęcie', 'Choose image')}
                     </button>
                   </div>
                 )}
@@ -664,10 +719,16 @@ export function ActivityEditor({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="text-xs font-semibold uppercase tracking-[0.08em] text-ink-muted">
-                    Galeria zdjęć ({form.galleryImages.length}/10)
+                    {tr(
+                      `Galeria zdjęć (${form.galleryImages.length}/10)`,
+                      `Photo gallery (${form.galleryImages.length}/10)`,
+                    )}
                   </h3>
                   <p className="mt-0.5 text-xs text-ink-secondary">
-                    Dodatkowe zdjęcia sali, sprzętu lub prac uczestników wyświetlane na stronie oferty.
+                    {tr(
+                      'Dodatkowe zdjęcia sali, sprzętu lub prac uczestników wyświetlane na stronie oferty.',
+                      'Additional photos of the venue, equipment, or participant work shown on the listing page.',
+                    )}
                   </p>
                 </div>
                 <input
@@ -688,7 +749,9 @@ export function ActivityEditor({
                   className={composeButtonClasses('secondary', 'sm', false)}
                 >
                   <IconPlus className="h-4 w-4" />
-                  {uploadingGallery ? 'Przesyłanie...' : 'Dodaj zdjęcia'}
+                  {uploadingGallery
+                    ? tr('Przesyłanie...', 'Uploading...')
+                    : tr('Dodaj zdjęcia', 'Add photos')}
                 </button>
               </div>
 
@@ -703,13 +766,16 @@ export function ActivityEditor({
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img
                           src={url}
-                          alt={`Zdjęcie w galerii ${idx + 1}`}
+                          alt={tr(
+                            `Zdjęcie w galerii ${idx + 1}`,
+                            `Gallery photo ${idx + 1}`,
+                          )}
                           className="h-full w-full object-cover"
                         />
                       </div>
                       <button
                         type="button"
-                        aria-label="Usuń zdjęcie z galerii"
+                        aria-label={tr('Usuń zdjęcie z galerii', 'Remove photo from gallery')}
                         onClick={() =>
                           setForm((current) => ({
                             ...current,
@@ -725,7 +791,10 @@ export function ActivityEditor({
                 </div>
               ) : (
                 <p className="rounded-xl border border-dashed border-line bg-canvas/50 px-4 py-4 text-center text-xs text-ink-muted">
-                  Brak dodatkowych zdjęć w galerii.
+                  {tr(
+                    'Brak dodatkowych zdjęć w galerii.',
+                    'No additional photos in the gallery.',
+                  )}
                 </p>
               )}
             </section>
@@ -737,17 +806,20 @@ export function ActivityEditor({
           <section className="space-y-5">
             <div>
               <h3 className="text-xs font-semibold uppercase tracking-[0.08em] text-ink-muted">
-                Cennik i okres rozliczeniowy
+                {tr('Cennik i okres rozliczeniowy', 'Pricing & billing period')}
               </h3>
               <p className="mt-1 text-xs text-ink-secondary">
-                Wpisz kwotę w PLN oraz wybierz okres, za który obowiązuje podana cena.
+                {tr(
+                  'Wpisz kwotę w PLN oraz wybierz okres, za który obowiązuje podana cena.',
+                  'Enter the amount in PLN and choose the billing period for this price.',
+                )}
               </p>
             </div>
 
             <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:items-end">
               <div className="flex flex-col gap-1.5">
                 <label htmlFor="activity-price" className={LABEL_CLASS}>
-                  Cena (PLN) *
+                  {tr('Cena (PLN) *', 'Price (PLN) *')}
                 </label>
                 <input
                   id="activity-price"
@@ -756,7 +828,7 @@ export function ActivityEditor({
                   required
                   value={form.priceZloty}
                   onChange={(event) => updateField('priceZloty', event.target.value)}
-                  placeholder="np. 95 lub 95,50"
+                  placeholder={tr('np. 95 lub 95,50', 'e.g. 95 or 95.50')}
                   className={INPUT_CLASS}
                 />
               </div>
@@ -770,7 +842,7 @@ export function ActivityEditor({
 
               <div className="flex flex-col gap-1.5">
                 <label htmlFor="activity-price-unit" className={LABEL_CLASS}>
-                  Okres / rozliczenie *
+                  {tr('Okres / rozliczenie *', 'Billing period *')}
                 </label>
                 <div className="relative">
                   <select
@@ -779,7 +851,7 @@ export function ActivityEditor({
                     onChange={(event) => updateField('priceUnit', event.target.value)}
                     className={SELECT_CLASS}
                   >
-                    {PRICE_UNIT_OPTIONS.map(([value, label]) => (
+                    {priceUnitOptions.map(([value, label]) => (
                       <option key={value} value={value}>
                         {label}
                       </option>
@@ -794,10 +866,10 @@ export function ActivityEditor({
 
             <div className="space-y-2">
               <p className="text-xs font-medium text-ink-secondary">
-                Wybierz okres rozliczeniowy:
+                {tr('Wybierz okres rozliczeniowy:', 'Select billing period:')}
               </p>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                {PRICE_UNIT_OPTIONS.map(([value, label]) => {
+                {priceUnitOptions.map(([value, label]) => {
                   const selected = form.priceUnit === value;
                   return (
                     <button
@@ -819,10 +891,11 @@ export function ActivityEditor({
 
             <div className="rounded-xl border border-line bg-surface-subtle/60 p-4">
               <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
-                Podgląd ceny w ofercie
+                {tr('Podgląd ceny w ofercie', 'Listing price preview')}
               </p>
               <p className="mt-1.5 font-display text-2xl font-bold tracking-tight text-ink tabular-nums">
-                {pricePreview ?? `— ${priceUnitSuffixPl(form.priceUnit as PriceUnitDto)}`}
+                {pricePreview ??
+                  `— ${priceUnitSuffixPl(form.priceUnit as PriceUnitDto, locale)}`}
               </p>
             </div>
           </section>
@@ -834,10 +907,13 @@ export function ActivityEditor({
             <div className="flex items-center justify-between gap-2">
               <div>
                 <h3 className="text-xs font-semibold uppercase tracking-[0.08em] text-ink-muted">
-                  Grupy początkowe
+                  {tr('Grupy początkowe', 'Initial groups')}
                 </h3>
                 <p className="mt-0.5 text-xs text-ink-secondary">
-                  Każda grupa otrzyma własny czat grupowy i harmonogram terminów.
+                  {tr(
+                    'Każda grupa otrzyma własny czat grupowy i harmonogram terminów.',
+                    'Each group gets its own group chat and session schedule.',
+                  )}
                 </p>
               </div>
               <button
@@ -849,7 +925,10 @@ export function ActivityEditor({
                     ...form.initialGroups,
                     {
                       key,
-                      name: `Grupa ${form.initialGroups.length + 1}`,
+                      name: tr(
+                        `Grupa ${form.initialGroups.length + 1}`,
+                        `Group ${form.initialGroups.length + 1}`,
+                      ),
                       capacity: '12',
                       scheduleLabel: '',
                     },
@@ -858,7 +937,7 @@ export function ActivityEditor({
                 className={composeButtonClasses('soft', 'sm', false, 'h-8 px-3 text-xs')}
               >
                 <IconPlus className="h-3.5 w-3.5" />
-                Dodaj grupę
+                {tr('Dodaj grupę', 'Add group')}
               </button>
             </div>
 
@@ -873,7 +952,7 @@ export function ActivityEditor({
                       htmlFor={`initial-group-name-${group.key}`}
                       className={LABEL_CLASS}
                     >
-                      Nazwa grupy #{idx + 1} *
+                      {tr(`Nazwa grupy #${idx + 1} *`, `Group name #${idx + 1} *`)}
                     </label>
                     <input
                       id={`initial-group-name-${group.key}`}
@@ -885,7 +964,7 @@ export function ActivityEditor({
                         );
                         updateField('initialGroups', next);
                       }}
-                      placeholder="np. Grupa początkująca"
+                      placeholder={tr('np. Grupa początkująca', 'e.g. Beginner group')}
                       className={INPUT_CLASS}
                     />
                   </div>
@@ -894,7 +973,7 @@ export function ActivityEditor({
                       htmlFor={`initial-group-cap-${group.key}`}
                       className={LABEL_CLASS}
                     >
-                      Miejsca *
+                      {tr('Miejsca *', 'Seats *')}
                     </label>
                     <input
                       id={`initial-group-cap-${group.key}`}
@@ -917,7 +996,7 @@ export function ActivityEditor({
                       htmlFor={`initial-group-sched-${group.key}`}
                       className={LABEL_CLASS}
                     >
-                      Harmonogram
+                      {tr('Harmonogram', 'Schedule')}
                     </label>
                     <input
                       id={`initial-group-sched-${group.key}`}
@@ -931,13 +1010,13 @@ export function ActivityEditor({
                         );
                         updateField('initialGroups', next);
                       }}
-                      placeholder="np. Wt. i czw., 17:00"
+                      placeholder={tr('np. Wt. i czw., 17:00', 'e.g. Tue & Thu, 17:00')}
                       className={INPUT_CLASS}
                     />
                   </div>
                   <button
                     type="button"
-                    aria-label="Usuń grupę"
+                    aria-label={tr('Usuń grupę', 'Remove group')}
                     onClick={() =>
                       updateField(
                         'initialGroups',

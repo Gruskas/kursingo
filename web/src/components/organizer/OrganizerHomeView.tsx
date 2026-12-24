@@ -45,6 +45,7 @@ import {
   modeStageClass,
   useAuth,
 } from '@/providers/AuthProvider';
+import { useLocale } from '@/providers/LocaleProvider';
 
 interface OrganizerHomeCache {
   userId: string;
@@ -58,6 +59,7 @@ let organizerHomeCache: OrganizerHomeCache | null = null;
 
 export function OrganizerHomeView() {
   const auth = useAuth();
+  const { locale, tr } = useLocale();
   const cached =
     auth.user && organizerHomeCache?.userId === auth.user.id
       ? organizerHomeCache
@@ -151,7 +153,8 @@ export function OrganizerHomeView() {
   const hasPublished = stats.published > 0;
   const showChecklist = !loading && !loadError && (!profileComplete || !hasActivities || !hasPublished);
 
-  const displayName = profile?.display_name ?? auth.user?.display_name ?? 'Organizatorze';
+  const displayName =
+    profile?.display_name ?? auth.user?.display_name ?? tr('Organizatorze', 'Organizer');
 
   const handleSwitchToCustomer = async () => {
     setSwitchError(null);
@@ -179,35 +182,44 @@ export function OrganizerHomeView() {
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge tone="brand">
                     <IconBriefcase className="h-3.5 w-3.5" />
-                    Strona główna organizatora
+                    {tr('Strona główna organizatora', 'Organizer home')}
                   </Badge>
                   {profile?.verified ? (
                     <Badge tone="success">
                       <IconShieldCheck className="h-3.5 w-3.5" />
-                      Zweryfikowany profil
+                      {tr('Zweryfikowany profil', 'Verified profile')}
                     </Badge>
                   ) : null}
                 </div>
 
                 <h1 className="mt-4 font-display text-2xl font-bold tracking-[-0.025em] text-ink sm:text-4xl">
-                  Witaj, {displayName}
+                  {tr(`Witaj, ${displayName}`, `Welcome, ${displayName}`)}
                 </h1>
                 <p className="mt-2.5 text-sm leading-relaxed text-ink-secondary sm:text-base">
                   {loading
-                    ? 'Ładowanie podsumowania Twojego studia organizatora...'
+                    ? tr(
+                        'Ładowanie podsumowania Twojego studia organizatora...',
+                        'Loading your organizer studio summary...',
+                      )
                     : activities.length > 0
-                      ? `Masz obecnie ${stats.published} publicznych ofert, ${stats.sessions} nadchodzących terminów oraz ${stats.bookings} zapisów uczestników.`
-                      : 'Twoje centrum organizatora jest gotowe. Dodaj swoją pierwszą ofertę zajęć, utwórz grupy i zacznij przyjmować zapisy.'}
+                      ? tr(
+                          `Masz obecnie ${stats.published} publicznych ofert, ${stats.sessions} nadchodzących terminów oraz ${stats.bookings} zapisów uczestników.`,
+                          `You currently have ${stats.published} public listings, ${stats.sessions} upcoming sessions, and ${stats.bookings} participant bookings.`,
+                        )
+                      : tr(
+                          'Twoje centrum organizatora jest gotowe. Dodaj swoją pierwszą ofertę zajęć, utwórz grupy i zacznij przyjmować zapisy.',
+                          'Your organizer hub is ready. Add your first activity listing, create groups, and start taking bookings.',
+                        )}
                 </p>
               </div>
 
               <div className="flex flex-wrap items-center gap-2.5">
                 <LinkButton href="/organizer?new=1" variant="primary" size="md">
                   <IconPlus className="h-4 w-4" />
-                  Nowe zajęcia
+                  {tr('Nowe zajęcia', 'New activity')}
                 </LinkButton>
                 <LinkButton href="/organizer" variant="secondary" size="md">
-                  Otwórz pełne studio
+                  {tr('Otwórz pełne studio', 'Open full studio')}
                   <IconArrowRight className="h-4 w-4" />
                 </LinkButton>
                 {profile?.slug ? (
@@ -215,7 +227,7 @@ export function OrganizerHomeView() {
                     href={`/organizator/${profile.slug}`}
                     className={composeButtonClasses('ghost', 'md', false)}
                   >
-                    Wizytówka
+                    {tr('Wizytówka', 'Public profile')}
                     <IconExternalLink className="h-3.5 w-3.5" />
                   </Link>
                 ) : null}
@@ -238,14 +250,14 @@ export function OrganizerHomeView() {
                     className="group rounded-[var(--radius-card)] border border-line bg-canvas/70 p-4 shadow-xs transition-all hover:border-brand-300 hover:bg-surface focus-ring"
                   >
                     <div className="flex items-center justify-between text-xs font-medium text-ink-muted">
-                      <span>Publiczne zajęcia</span>
+                      <span>{tr('Publiczne zajęcia', 'Public activities')}</span>
                       <IconLayers className="h-4 w-4 text-brand-500" />
                     </div>
                     <p className="mt-2 font-display text-2xl font-bold tabular-nums text-ink group-hover:text-brand-600 transition-colors">
                       {stats.published}
                     </p>
                     <p className="mt-0.5 text-xs text-ink-secondary">
-                      Prywatne szkice: {stats.drafts}
+                      {tr(`Prywatne szkice: ${stats.drafts}`, `Private drafts: ${stats.drafts}`)}
                     </p>
                   </Link>
 
@@ -254,14 +266,14 @@ export function OrganizerHomeView() {
                     className="group rounded-[var(--radius-card)] border border-line bg-canvas/70 p-4 shadow-xs transition-all hover:border-brand-300 hover:bg-surface focus-ring"
                   >
                     <div className="flex items-center justify-between text-xs font-medium text-ink-muted">
-                      <span>Łącznie zapisów</span>
+                      <span>{tr('Łącznie zapisów', 'Total bookings')}</span>
                       <IconUsers className="h-4 w-4 text-success-600" />
                     </div>
                     <p className="mt-2 font-display text-2xl font-bold tabular-nums text-ink group-hover:text-brand-600 transition-colors">
                       {stats.bookings}
                     </p>
                     <p className="mt-0.5 text-xs text-ink-secondary">
-                      Aktywne grupy: {stats.groups}
+                      {tr(`Aktywne grupy: ${stats.groups}`, `Active groups: ${stats.groups}`)}
                     </p>
                   </Link>
 
@@ -270,14 +282,14 @@ export function OrganizerHomeView() {
                     className="group rounded-[var(--radius-card)] border border-line bg-canvas/70 p-4 shadow-xs transition-all hover:border-brand-300 hover:bg-surface focus-ring"
                   >
                     <div className="flex items-center justify-between text-xs font-medium text-ink-muted">
-                      <span>Nadchodzące terminy</span>
+                      <span>{tr('Nadchodzące terminy', 'Upcoming sessions')}</span>
                       <IconCalendar className="h-4 w-4 text-brand-500" />
                     </div>
                     <p className="mt-2 font-display text-2xl font-bold tabular-nums text-ink group-hover:text-brand-600 transition-colors">
                       {stats.sessions}
                     </p>
                     <p className="mt-0.5 text-xs text-ink-secondary">
-                      Otwarte do rezerwacji
+                      {tr('Otwarte do rezerwacji', 'Open for booking')}
                     </p>
                   </Link>
 
@@ -286,14 +298,16 @@ export function OrganizerHomeView() {
                     className="group rounded-[var(--radius-card)] border border-line bg-canvas/70 p-4 shadow-xs transition-all hover:border-brand-300 hover:bg-surface focus-ring"
                   >
                     <div className="flex items-center justify-between text-xs font-medium text-ink-muted">
-                      <span>Wiadomości</span>
+                      <span>{tr('Wiadomości', 'Messages')}</span>
                       <IconMessage className="h-4 w-4 text-brand-500" />
                     </div>
                     <p className="mt-2 font-display text-2xl font-bold tabular-nums text-ink group-hover:text-brand-600 transition-colors">
                       {unreadTotal}
                     </p>
                     <p className="mt-0.5 text-xs text-ink-secondary">
-                      {unreadTotal > 0 ? 'Nieprzeczytane w czatach' : 'Wszystkie przeczytane'}
+                      {unreadTotal > 0
+                        ? tr('Nieprzeczytane w czatach', 'Unread in chats')
+                        : tr('Wszystkie przeczytane', 'All caught up')}
                     </p>
                   </Link>
                 </>
@@ -308,7 +322,10 @@ export function OrganizerHomeView() {
             {loadError ? (
               <Card padding="lg" className="text-center">
                 <p className="font-display text-lg font-semibold text-ink">
-                  Nie udało się wczytać danych organizatora
+                  {tr(
+                    'Nie udało się wczytać danych organizatora',
+                    'Could not load organizer data',
+                  )}
                 </p>
                 <p className="mt-1 text-sm text-ink-secondary">{loadError}</p>
                 <div className="mt-5 flex justify-center gap-2">
@@ -317,10 +334,10 @@ export function OrganizerHomeView() {
                     onClick={() => setReloadTick((v) => v + 1)}
                     className={composeButtonClasses('primary', 'sm', false)}
                   >
-                    Spróbuj ponownie
+                    {tr('Spróbuj ponownie', 'Try again')}
                   </button>
                   <LinkButton href="/organizer" variant="secondary" size="sm">
-                    Przejdź do studia
+                    {tr('Przejdź do studia', 'Go to studio')}
                   </LinkButton>
                 </div>
               </Card>
@@ -335,27 +352,30 @@ export function OrganizerHomeView() {
                 <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
                   <div>
                     <p className="text-xs font-semibold uppercase tracking-[0.08em] text-brand-600">
-                      Pierwsze kroki
+                      {tr('Pierwsze kroki', 'Getting started')}
                     </p>
                     <h2 className="mt-1 font-display text-base font-bold text-ink">
-                      Dokończ konfigurację swojego konta organizatora
+                      {tr(
+                        'Dokończ konfigurację swojego konta organizatora',
+                        'Finish setting up your organizer account',
+                      )}
                     </h2>
                   </div>
                   <div className="grid gap-2.5 sm:grid-cols-3">
                     {[
                       {
                         done: profileComplete,
-                        label: 'Uzupełnij wizytówkę',
+                        label: tr('Uzupełnij wizytówkę', 'Complete public profile'),
                         href: '/organizer?tab=profile',
                       },
                       {
                         done: hasActivities,
-                        label: 'Dodaj pierwsze zajęcia',
+                        label: tr('Dodaj pierwsze zajęcia', 'Add your first activity'),
                         href: '/organizer?new=1',
                       },
                       {
                         done: hasPublished,
-                        label: 'Opublikuj ofertę',
+                        label: tr('Opublikuj ofertę', 'Publish your listing'),
                         href: '/organizer?tab=activities',
                       },
                     ].map((step) => (
@@ -387,10 +407,13 @@ export function OrganizerHomeView() {
                 <div className="flex items-center justify-between gap-3">
                   <div>
                     <h2 className="font-display text-lg font-bold text-ink">
-                      Twoje zajęcia
+                      {tr('Twoje zajęcia', 'Your activities')}
                     </h2>
                     <p className="mt-0.5 text-xs text-ink-secondary">
-                      Kliknij ofertę, aby zarządzać grupami, terminami i listą uczestników.
+                      {tr(
+                        'Kliknij ofertę, aby zarządzać grupami, terminami i listą uczestników.',
+                        'Click a listing to manage groups, sessions, and the participant roster.',
+                      )}
                     </p>
                   </div>
                   {activities.length > 0 ? (
@@ -398,7 +421,7 @@ export function OrganizerHomeView() {
                       href="/organizer?tab=activities"
                       className="inline-flex items-center gap-1 text-xs font-semibold text-brand-600 hover:text-brand-700 shrink-0"
                     >
-                      Wszystkie ({activities.length})
+                      {tr(`Wszystkie (${activities.length})`, `All (${activities.length})`)}
                       <IconArrowRight className="h-3.5 w-3.5" />
                     </Link>
                   ) : null}
@@ -419,19 +442,21 @@ export function OrganizerHomeView() {
                       <IconLayers className="h-6 w-6" />
                     </div>
                     <p className="mt-4 font-display text-base font-semibold text-ink">
-                      Nie masz jeszcze żadnych zajęć
+                      {tr('Nie masz jeszcze żadnych zajęć', 'You have no activities yet')}
                     </p>
                     <p className="mx-auto mt-1 max-w-sm text-sm text-ink-secondary">
-                      Utwórz pierwszą ofertę — możesz zapisać ją najpierw jako prywatny szkic i
-                      opublikować po dodaniu zdjęć oraz terminów.
+                      {tr(
+                        'Utwórz pierwszą ofertę — możesz zapisać ją najpierw jako prywatny szkic i opublikować po dodaniu zdjęć oraz terminów.',
+                        'Create your first listing — save it as a private draft at first and publish after adding photos and sessions.',
+                      )}
                     </p>
                     <div className="mt-5 flex flex-wrap justify-center gap-2.5">
                       <LinkButton href="/organizer?new=1" variant="primary" size="sm">
                         <IconPlus className="h-4 w-4" />
-                        Dodaj pierwsze zajęcia
+                        {tr('Dodaj pierwsze zajęcia', 'Add your first activity')}
                       </LinkButton>
                       <LinkButton href="/dla-organizatorow" variant="secondary" size="sm">
-                        Zobacz poradnik
+                        {tr('Zobacz poradnik', 'View guide')}
                       </LinkButton>
                     </div>
                   </div>
@@ -466,12 +491,15 @@ export function OrganizerHomeView() {
                                 {act.title}
                               </p>
                               <Badge tone={statusTone(act.status)}>
-                                {activityStatusLabelPl(act.status)}
+                                {activityStatusLabelPl(act.status, locale)}
                               </Badge>
                             </div>
                             <p className="mt-0.5 text-xs text-ink-secondary">
-                              {priceLabel(act)} · {act.groups_count} gr. ·{' '}
-                              {act.upcoming_sessions_count} term. · {act.bookings_count} zap.
+                              {priceLabel(act, locale)} ·{' '}
+                              {tr(
+                                `${act.groups_count} gr. · ${act.upcoming_sessions_count} term. · ${act.bookings_count} zap.`,
+                                `${act.groups_count} grp · ${act.upcoming_sessions_count} sess · ${act.bookings_count} bk`,
+                              )}
                             </p>
                           </div>
                         </Link>
@@ -480,8 +508,11 @@ export function OrganizerHomeView() {
                           {act.status === 'published' ? (
                             <Link
                               href={`/zajecia/${act.slug}`}
-                              title="Podgląd strony oferty"
-                              aria-label={`Podgląd oferty ${act.title}`}
+                              title={tr('Podgląd strony oferty', 'Preview listing page')}
+                              aria-label={tr(
+                                `Podgląd oferty ${act.title}`,
+                                `Preview listing ${act.title}`,
+                              )}
                               className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line text-ink-secondary transition-colors hover:border-brand-300 hover:text-brand-600 focus-ring"
                             >
                               <IconExternalLink className="h-3.5 w-3.5" />
@@ -489,7 +520,10 @@ export function OrganizerHomeView() {
                           ) : null}
                           <Link
                             href={`/organizer?activity=${act.id}`}
-                            aria-label={`Zarządzaj ofertą ${act.title}`}
+                            aria-label={tr(
+                              `Zarządzaj ofertą ${act.title}`,
+                              `Manage listing ${act.title}`,
+                            )}
                             className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-surface-subtle hover:text-ink focus-ring"
                           >
                             <IconChevronRight className="h-4 w-4" />
@@ -505,36 +539,36 @@ export function OrganizerHomeView() {
               <div className="space-y-6">
                 <Card padding="md" className="space-y-4">
                   <h2 className="font-display text-base font-bold text-ink">
-                    Szybkie narzędzia studia
+                    {tr('Szybkie narzędzia studia', 'Quick studio tools')}
                   </h2>
                   <div className="grid grid-cols-2 gap-2.5">
                     {[
                       {
                         href: '/organizer?tab=activities',
                         icon: <IconLayers className="h-4 w-4 text-brand-500" />,
-                        title: 'Zajęcia i grupy',
-                        sub: 'Oferty i terminy',
+                        title: tr('Zajęcia i grupy', 'Activities & groups'),
+                        sub: tr('Oferty i terminy', 'Listings & sessions'),
                       },
                       {
                         href: '/organizer?tab=roster',
                         icon: <IconUsers className="h-4 w-4 text-brand-500" />,
-                        title: 'Lista zapisów',
-                        sub: 'Obecność i statusy',
+                        title: tr('Lista zapisów', 'Bookings roster'),
+                        sub: tr('Obecność i statusy', 'Attendance & statuses'),
                       },
                       {
                         href: '/wiadomosci',
                         icon: <IconMessage className="h-4 w-4 text-brand-500" />,
-                        title: 'Czaty grup',
+                        title: tr('Czaty grup', 'Group chats'),
                         sub:
                           unreadTotal > 0
-                            ? `${unreadTotal} nieprzeczytane`
-                            : 'Kontakt z grupą',
+                            ? tr(`${unreadTotal} nieprzeczytane`, `${unreadTotal} unread`)
+                            : tr('Kontakt z grupą', 'Group messaging'),
                       },
                       {
                         href: '/organizer?tab=profile',
                         icon: <IconUser className="h-4 w-4 text-brand-500" />,
-                        title: 'Wizytówka',
-                        sub: 'Opis, miasto i link',
+                        title: tr('Wizytówka', 'Public profile'),
+                        sub: tr('Opis, miasto i link', 'Bio, city & link'),
                       },
                     ].map((tile) => (
                       <Link
@@ -561,13 +595,13 @@ export function OrganizerHomeView() {
                 <Card padding="md" className="space-y-4">
                   <div className="flex items-center justify-between gap-2">
                     <h2 className="font-display text-base font-bold text-ink">
-                      Ostatnie rozmowy
+                      {tr('Ostatnie rozmowy', 'Recent conversations')}
                     </h2>
                     <Link
                       href="/wiadomosci"
                       className="text-xs font-semibold text-brand-600 hover:text-brand-700"
                     >
-                      Otwórz czat
+                      {tr('Otwórz czat', 'Open chat')}
                     </Link>
                   </div>
 
@@ -582,8 +616,10 @@ export function OrganizerHomeView() {
                     </div>
                   ) : threads.length === 0 ? (
                     <p className="rounded-xl border border-line bg-canvas/60 px-4 py-5 text-xs leading-relaxed text-ink-secondary">
-                      Gdy uczestnicy zapiszą się na zajęcia lub wyślą wiadomość prywatną,
-                      ostatnie wątki pojawią się tutaj.
+                      {tr(
+                        'Gdy uczestnicy zapiszą się na zajęcia lub wyślą wiadomość prywatną, ostatnie wątki pojawią się tutaj.',
+                        'When participants book an activity or send a direct message, your recent threads will appear here.',
+                      )}
                     </p>
                   ) : (
                     <div className="space-y-2">
@@ -605,7 +641,11 @@ export function OrganizerHomeView() {
                                 {title}
                               </p>
                               <p className="mt-0.5 truncate text-xs text-ink-secondary">
-                                {thread.last_message?.body ?? 'Rozpocznij rozmowę z grupą'}
+                                {thread.last_message?.body ??
+                                  tr(
+                                    'Rozpocznij rozmowę z grupą',
+                                    'Start a conversation with the group',
+                                  )}
                               </p>
                             </div>
                             {thread.unread_count > 0 ? (
@@ -624,11 +664,13 @@ export function OrganizerHomeView() {
                 <Card padding="md" className="bg-surface-subtle/50 space-y-3">
                   <div className="flex items-center gap-2 text-xs font-semibold text-ink">
                     <IconActivity className="h-4 w-4 text-brand-500" />
-                    <span>Przydatne linki</span>
+                    <span>{tr('Przydatne linki', 'Useful links')}</span>
                   </div>
                   <p className="text-xs leading-relaxed text-ink-secondary">
-                    Możesz w każdej chwili sprawdzić publiczny katalog zajęć albo przełączyć
-                    się na widok klienta, aby zapisać się na inne kursy.
+                    {tr(
+                      'Możesz w każdej chwili sprawdzić publiczny katalog zajęć albo przełączyć się na widok klienta, aby zapisać się na inne kursy.',
+                      'You can browse the public activity catalog at any time or switch to customer view to book other courses.',
+                    )}
                   </p>
                   {switchError ? (
                     <p role="alert" className="text-xs font-medium text-danger-600">
@@ -638,10 +680,10 @@ export function OrganizerHomeView() {
                   <div className="flex flex-wrap gap-2 pt-1">
                     <LinkButton href="/szukaj" variant="secondary" size="sm">
                       <IconSearch className="h-3.5 w-3.5" />
-                      Podgląd katalogu
+                      {tr('Podgląd katalogu', 'Browse catalog')}
                     </LinkButton>
                     <LinkButton href="/dla-organizatorow" variant="ghost" size="sm">
-                      Jak to działa
+                      {tr('Jak to działa', 'How it works')}
                     </LinkButton>
                     <button
                       type="button"
@@ -650,7 +692,9 @@ export function OrganizerHomeView() {
                       className={composeButtonClasses('soft', 'sm', false)}
                     >
                       <IconSwitchHorizontal className="h-3.5 w-3.5" />
-                      {auth.switchingMode ? 'Przełączanie...' : 'Widok klienta'}
+                      {auth.switchingMode
+                        ? tr('Przełączanie...', 'Switching...')
+                        : tr('Widok klienta', 'Customer view')}
                     </button>
                   </div>
                 </Card>

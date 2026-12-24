@@ -19,9 +19,11 @@ import {
   validatePassword,
 } from '@/lib/validation';
 import { useAuth } from '@/providers/AuthProvider';
+import { useLocale } from '@/providers/LocaleProvider';
 
 export default function RegisterPage() {
   const auth = useAuth();
+  const { tr } = useLocale();
   const router = useRouter();
   const nameRef = useRef<HTMLInputElement>(null);
   const emailRef = useRef<HTMLInputElement>(null);
@@ -109,11 +111,21 @@ export default function RegisterPage() {
 
   return (
     <AuthShell
-      heading={wantsOrganizer ? 'Załóż konto organizatora' : 'Utwórz darmowe konto'}
+      heading={
+        wantsOrganizer
+          ? tr('Załóż konto organizatora', 'Create an organizer account')
+          : tr('Utwórz darmowe konto', 'Create a free account')
+      }
       subtitle={
         wantsOrganizer
-          ? 'Tworzysz darmowe konto z dostępem do studia organizatora. W dowolnym momencie możesz też korzystać z trybu klienta.'
-          : 'Zakładasz konto klienta do zapisów na zajęcia. Konto organizatora możesz utworzyć później w swoim profilu.'
+          ? tr(
+              'Tworzysz darmowe konto z dostępem do studia organizatora. W dowolnym momencie możesz też korzystać z trybu klienta.',
+              'You are creating a free account with access to the organizer studio. You can also use customer mode at any time.',
+            )
+          : tr(
+              'Zakładasz konto klienta do zapisów na zajęcia. Konto organizatora możesz utworzyć później w swoim profilu.',
+              'You are creating a customer account for booking activities. You can create an organizer account later in your profile.',
+            )
       }
     >
       {auth.isLoggedIn && successName === null ? (
@@ -123,7 +135,7 @@ export default function RegisterPage() {
           <form onSubmit={onSubmit} noValidate className="space-y-4">
             <div className="flex flex-col gap-1.5">
               <label htmlFor="register-name" className="text-xs font-medium text-ink-secondary">
-                Imię i nazwisko
+                {tr('Imię i nazwisko', 'Full name')}
               </label>
               <input
                 ref={nameRef}
@@ -138,7 +150,7 @@ export default function RegisterPage() {
                   setNameError(null);
                   setErrorMsg(null);
                 }}
-                placeholder="np. Anna Kowalska"
+                placeholder={tr('np. Anna Kowalska', 'e.g. Anna Smith')}
                 className={inputClasses(Boolean(nameError), 'px-3.5')}
               />
               {nameError ? (
@@ -150,7 +162,7 @@ export default function RegisterPage() {
 
             <div className="flex flex-col gap-1.5">
               <label htmlFor="register-email" className="text-xs font-medium text-ink-secondary">
-                Adres e-mail
+                {tr('Adres e-mail', 'Email address')}
               </label>
               <input
                 ref={emailRef}
@@ -166,7 +178,7 @@ export default function RegisterPage() {
                   setEmailError(null);
                   setErrorMsg(null);
                 }}
-                placeholder="anna@example.pl"
+                placeholder={tr('anna@example.pl', 'anna@example.com')}
                 className={inputClasses(Boolean(emailError), 'px-3.5')}
               />
               {emailError ? (
@@ -178,7 +190,7 @@ export default function RegisterPage() {
 
             <div className="flex flex-col gap-1.5">
               <label htmlFor="register-password" className="text-xs font-medium text-ink-secondary">
-                Hasło
+                {tr('Hasło', 'Password')}
               </label>
               <div className="relative">
                 <input
@@ -194,7 +206,7 @@ export default function RegisterPage() {
                     setPasswordError(null);
                     setErrorMsg(null);
                   }}
-                  placeholder="Minimum 8 znaków"
+                  placeholder={tr('Minimum 8 znaków', 'At least 8 characters')}
                   className={inputClasses(Boolean(passwordError), 'pl-3.5 pr-16')}
                 />
                 <button
@@ -202,7 +214,7 @@ export default function RegisterPage() {
                   onClick={() => setShowPassword((value) => !value)}
                   className="absolute right-2 top-1/2 -translate-y-1/2 rounded px-2 py-1 text-xs font-medium text-ink-secondary hover:text-ink cursor-pointer focus-ring"
                 >
-                  {showPassword ? 'Ukryj' : 'Pokaż'}
+                  {showPassword ? tr('Ukryj', 'Hide') : tr('Pokaż', 'Show')}
                 </button>
               </div>
               {passwordError ? (
@@ -211,7 +223,10 @@ export default function RegisterPage() {
                 </p>
               ) : null}
               <span className="text-[11px] text-ink-muted">
-                Użyj co najmniej 8 znaków (maks. 128).
+                {tr(
+                  'Użyj co najmniej 8 znaków (maks. 128).',
+                  'Use at least 8 characters (max. 128).',
+                )}
               </span>
             </div>
 
@@ -231,9 +246,12 @@ export default function RegisterPage() {
               >
                 <IconCheckCircle className="h-4 w-4 shrink-0 mt-0.5" />
                 <span>
-                  Konto utworzone dla {successName}. Sesja jest aktywna.{' '}
+                  {tr(
+                    `Konto utworzone dla ${successName}. Sesja jest aktywna.`,
+                    `Account created for ${successName}. Your session is active.`,
+                  )}{' '}
                   <Link href="/" className="font-semibold underline hover:text-ink">
-                    Przejdź na stronę główną
+                    {tr('Przejdź na stronę główną', 'Go to home page')}
                   </Link>
                 </span>
               </div>
@@ -244,17 +262,19 @@ export default function RegisterPage() {
               disabled={submitting}
               className={composeButtonClasses('primary', 'lg', true)}
             >
-              {submitting ? 'Tworzenie konta...' : 'Załóż konto'}
+              {submitting
+                ? tr('Tworzenie konta...', 'Creating account...')
+                : tr('Załóż konto', 'Sign up')}
             </button>
           </form>
 
           <p className="mt-6 border-t border-line pt-5 text-center text-sm text-ink-secondary">
-            Masz już konto?{' '}
+            {tr('Masz już konto?', 'Already have an account?')}{' '}
             <Link
               href={wantsOrganizer ? '/logowanie?next=organizer' : '/logowanie'}
               className="font-semibold text-brand-600 hover:text-brand-700"
             >
-              Zaloguj się
+              {tr('Zaloguj się', 'Log in')}
             </Link>
           </p>
         </>

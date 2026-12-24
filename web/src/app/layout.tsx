@@ -4,6 +4,7 @@ import { Inter, Plus_Jakarta_Sans } from 'next/font/google';
 import { THEME_BOOTSTRAP_SCRIPT } from '@/lib/theme-script';
 import { SITE_DESCRIPTION, SITE_TITLE } from '@/lib/i18n';
 import { AuthProvider } from '@/providers/AuthProvider';
+import { LocaleProvider } from '@/providers/LocaleProvider';
 import { ThemeProvider } from '@/providers/ThemeProvider';
 
 import './globals.css';
@@ -45,7 +46,9 @@ export default function RootLayout({
       </head>
       <body className="bg-canvas text-ink antialiased">
         <ThemeProvider>
-          <AuthProvider>{children}</AuthProvider>
+          <LocaleProvider>
+            <AuthProvider>{children}</AuthProvider>
+          </LocaleProvider>
         </ThemeProvider>
       </body>
     </html>

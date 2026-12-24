@@ -10,6 +10,7 @@ import { deleteJson, errorMessage, getJson, postJson } from '@/lib/api';
 import { formatDateLocalPl, initialOf } from '@/lib/format';
 import type { ActivityReviewsResponse, UpsertReviewRequest } from '@/lib/types';
 import { useAuth } from '@/providers/AuthProvider';
+import { useLocale } from '@/providers/LocaleProvider';
 
 export function ActivityReviewsSection({
   slug,
@@ -19,6 +20,7 @@ export function ActivityReviewsSection({
   onReviewsChanged?: () => void;
 }) {
   const { user, isLoggedIn } = useAuth();
+  const { locale, tr } = useLocale();
   const [data, setData] = useState<ActivityReviewsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [rating, setRating] = useState(5);
@@ -72,8 +74,8 @@ export function ActivityReviewsSection({
       setNotice({
         isError: false,
         message: ownReview
-          ? 'Twoja opinia została zaktualizowana.'
-          : 'Dziękujemy za wystawienie opinii!',
+          ? tr('Twoja opinia została zaktualizowana.', 'Your review has been updated.')
+          : tr('Dziękujemy za wystawienie opinii!', 'Thank you for leaving a review!'),
       });
       onReviewsChanged?.();
     } catch (err) {
@@ -94,7 +96,10 @@ export function ActivityReviewsSection({
       setData(updated);
       setRating(5);
       setComment('');
-      setNotice({ isError: false, message: 'Opinia została usunięta.' });
+      setNotice({
+        isError: false,
+        message: tr('Opinia została usunięta.', 'Review has been deleted.'),
+      });
       onReviewsChanged?.();
     } catch (err) {
       setNotice({ isError: true, message: errorMessage(err) });
@@ -108,7 +113,7 @@ export function ActivityReviewsSection({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="font-display text-lg font-semibold text-ink">
-            Opinie uczestników
+            {tr('Opinie uczestników', 'Participant reviews')}
           </h2>
           {data && data.reviews_count > 0 && data.average_rating !== null ? (
             <p className="mt-1 inline-flex items-center gap-1.5 text-sm text-ink-secondary">
@@ -116,11 +121,19 @@ export function ActivityReviewsSection({
               <strong className="font-semibold text-ink">
                 {data.average_rating.toFixed(1)}
               </strong>
-              <span>/ 5 ({data.reviews_count} opinii)</span>
+              <span>
+                / 5 (
+                {locale === 'en'
+                  ? data.reviews_count === 1
+                    ? '1 review'
+                    : `${data.reviews_count} reviews`
+                  : `${data.reviews_count} opinii`}
+                )
+              </span>
             </p>
           ) : (
             <p className="mt-1 text-xs text-ink-secondary">
-              Brak ocen dla tych zajęć.
+              {tr('Brak ocen dla tych zajęć.', 'No ratings for this activity yet.')}
             </p>
           )}
         </div>
@@ -131,14 +144,20 @@ export function ActivityReviewsSection({
           <form onSubmit={onSubmit} className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-sm font-semibold text-ink">
-                {ownReview ? 'Edytuj swoją opinię' : 'Oceń te zajęcia'}
+                {ownReview
+                  ? tr('Edytuj swoją opinię', 'Edit your review')
+                  : tr('Oceń te zajęcia', 'Rate this activity')}
               </p>
-              <div className="flex items-center gap-1" role="radiogroup" aria-label="Ocena w gwiazdkach">
+              <div
+                className="flex items-center gap-1"
+                role="radiogroup"
+                aria-label={tr('Ocena w gwiazdkach', 'Star rating')}
+              >
                 {[1, 2, 3, 4, 5].map((star) => (
                   <button
                     key={star}
                     type="button"
-                    aria-label={`${star} z 5`}
+                    aria-label={tr(`${star} z 5`, `${star} of 5`)}
                     aria-pressed={rating === star}
                     onClick={() => setRating(star)}
                     className="p-0.5 transition-transform hover:scale-110 cursor-pointer focus-ring rounded"
@@ -158,7 +177,10 @@ export function ActivityReviewsSection({
               maxLength={2000}
               value={comment}
               onChange={(event) => setComment(event.target.value)}
-              placeholder="Podziel się wrażeniami z zajęć, prowadzącego i organizacji (opcjonalnie)..."
+              placeholder={tr(
+                'Podziel się wrażeniami z zajęć, prowadzącego i organizacji (opcjonalnie)...',
+                'Share your impressions of the classes, instructor, and organization (optional)...',
+              )}
               className="w-full rounded-[var(--radius-control)] border border-line-strong bg-surface px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted focus:border-brand-500 focus-ring"
             />
 
@@ -181,10 +203,10 @@ export function ActivityReviewsSection({
                 className={composeButtonClasses('primary', 'sm', false)}
               >
                 {saving
-                  ? 'Zapisywanie...'
+                  ? tr('Zapisywanie...', 'Saving...')
                   : ownReview
-                    ? 'Zaktualizuj opinię'
-                    : 'Opublikuj opinię'}
+                    ? tr('Zaktualizuj opinię', 'Update review')
+                    : tr('Opublikuj opinię', 'Post review')}
               </button>
             </div>
           </form>
@@ -192,9 +214,12 @@ export function ActivityReviewsSection({
       ) : !isLoggedIn ? (
         <p className="text-xs text-ink-muted">
           <Link href="/logowanie" className="font-semibold text-brand-600 hover:underline">
-            Zaloguj się
+            {tr('Zaloguj się', 'Log in')}
           </Link>
-          , aby wystawić opinię po zapisaniu się na zajęcia.
+          {tr(
+            ', aby wystawić opinię po zapisaniu się na zajęcia.',
+            ' to leave a review after booking this activity.',
+          )}
         </p>
       ) : null}
 
@@ -241,7 +266,7 @@ export function ActivityReviewsSection({
                           ))}
                         </span>
                         <span className="text-[11px] text-ink-muted">
-                          {formatDateLocalPl(review.updated_at)}
+                          {formatDateLocalPl(review.updated_at, locale)}
                         </span>
                       </div>
                     </div>
@@ -252,7 +277,8 @@ export function ActivityReviewsSection({
                       type="button"
                       disabled={deletingId === review.id}
                       onClick={() => void onDelete(review.id)}
-                      title="Usuń opinię"
+                      title={tr('Usuń opinię', 'Delete review')}
+                      aria-label={tr('Usuń opinię', 'Delete review')}
                       className="rounded-lg p-1.5 text-ink-muted transition-colors hover:bg-danger-50 hover:text-danger-600 cursor-pointer"
                     >
                       <IconTrash className="h-4 w-4" />

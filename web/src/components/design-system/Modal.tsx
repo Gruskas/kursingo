@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 
 import { composeButtonClasses } from '@/components/design-system/Button';
 import { IconX } from '@/components/design-system/icons';
+import { useLocale } from '@/providers/LocaleProvider';
 
 interface ModalProps {
   open: boolean;
@@ -31,6 +32,7 @@ export function Modal({
   footer,
   children,
 }: ModalProps) {
+  const { tr } = useLocale();
   useEffect(() => {
     if (!open) return;
     const prevOverflow = document.body.style.overflow;
@@ -77,7 +79,7 @@ export function Modal({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Zamknij okno"
+            aria-label={tr('Zamknij okno', 'Close dialog')}
             className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-surface-subtle hover:text-ink focus-ring"
           >
             <IconX className="h-4 w-4" />
@@ -117,10 +119,12 @@ export function ConfirmDialog({
   title,
   description,
   confirmLabel,
-  cancelLabel = 'Anuluj',
+  cancelLabel,
   tone = 'danger',
   busy = false,
 }: ConfirmDialogProps) {
+  const { tr } = useLocale();
+  const effectiveCancelLabel = cancelLabel ?? tr('Anuluj', 'Cancel');
   return (
     <Modal
       open={open}
@@ -135,7 +139,7 @@ export function ConfirmDialog({
             onClick={onClose}
             className={composeButtonClasses('secondary', 'sm', false)}
           >
-            {cancelLabel}
+            {effectiveCancelLabel}
           </button>
           <button
             type="button"

@@ -1,3 +1,4 @@
+import { trCurrent } from './i18n';
 import type { ApiErrorBody } from './types';
 
 export class ApiError extends Error {
@@ -12,9 +13,26 @@ export class ApiError extends Error {
   }
 }
 
-const NETWORK_ERROR = 'Brak połączenia z serwerem. Spróbuj ponownie.';
-const INVALID_RESPONSE = 'Otrzymano nieprawidłową odpowiedź serwera.';
-const GENERIC_ERROR = 'Nie udało się wykonać operacji. Spróbuj ponownie.';
+function networkErrorMessage(): string {
+  return trCurrent(
+    'Brak połączenia z serwerem. Spróbuj ponownie.',
+    'Cannot connect to the server. Please try again.',
+  );
+}
+
+function invalidResponseMessage(): string {
+  return trCurrent(
+    'Otrzymano nieprawidłową odpowiedź serwera.',
+    'Received an invalid response from the server.',
+  );
+}
+
+function genericErrorMessage(): string {
+  return trCurrent(
+    'Nie udało się wykonać operacji. Spróbuj ponownie.',
+    'Operation failed. Please try again.',
+  );
+}
 
 export const ALLOWED_IMAGE_TYPES = [
   'image/jpeg',
@@ -50,17 +68,17 @@ export async function getJson<T>(url: string, init?: RequestInit): Promise<T> {
     if ((error as Error)?.name === 'AbortError') {
       throw error;
     }
-    throw new ApiError(0, 'network_error', NETWORK_ERROR);
+    throw new ApiError(0, 'network_error', networkErrorMessage());
   }
 
   if (!response.ok) {
-    throw await readError(response, GENERIC_ERROR);
+    throw await readError(response, genericErrorMessage());
   }
 
   try {
     return (await response.json()) as T;
   } catch {
-    throw new ApiError(response.status, 'invalid_response', INVALID_RESPONSE);
+    throw new ApiError(response.status, 'invalid_response', invalidResponseMessage());
   }
 }
 
@@ -81,11 +99,11 @@ async function sendJson<B, T>(
       body: payload === undefined ? undefined : JSON.stringify(payload),
     });
   } catch {
-    throw new ApiError(0, 'network_error', NETWORK_ERROR);
+    throw new ApiError(0, 'network_error', networkErrorMessage());
   }
 
   if (!response.ok) {
-    throw await readError(response, GENERIC_ERROR);
+    throw await readError(response, genericErrorMessage());
   }
 
   if (response.status === 204) {
@@ -95,7 +113,7 @@ async function sendJson<B, T>(
   try {
     return (await response.json()) as T;
   } catch {
-    throw new ApiError(response.status, 'invalid_response', INVALID_RESPONSE);
+    throw new ApiError(response.status, 'invalid_response', invalidResponseMessage());
   }
 }
 
@@ -118,13 +136,33 @@ export async function deleteVoid(url: string): Promise<void> {
 export async function uploadRawImage<T>(
   url: string,
   file: File,
-  fallbackMessage = 'Nie udało się zapisać zdjęcia. Spróbuj ponownie.',
+  fallbackMessage?: string,
 ): Promise<T> {
+  const effectiveFallback =
+    fallbackMessage ??
+    trCurrent(
+      'Nie udało się zapisać zdjęcia. Spróbuj ponownie.',
+      'Failed to save the image. Please try again.',
+    );
   if (file.type && !ALLOWED_IMAGE_TYPES.includes(file.type as (typeof ALLOWED_IMAGE_TYPES)[number])) {
-    throw new ApiError(0, 'invalid_file_type', 'Obsługiwane są tylko pliki graficzne JPG, PNG, WebP lub GIF.');
+    throw new ApiError(
+      0,
+      'invalid_file_type',
+      trCurrent(
+        'Obsługiwane są tylko pliki graficzne JPG, PNG, WebP lub GIF.',
+        'Only JPG, PNG, WebP, or GIF image files are supported.',
+      ),
+    );
   }
   if (file.size > MAX_UPLOAD_BYTES) {
-    throw new ApiError(0, 'file_too_large', 'Zdjęcie jest za duże. Maksymalny rozmiar pliku to 5 MB.');
+    throw new ApiError(
+      0,
+      'file_too_large',
+      trCurrent(
+        'Zdjęcie jest za duże. Maksymalny rozmiar pliku to 5 MB.',
+        'The image is too large. Maximum file size is 5 MB.',
+      ),
+    );
   }
 
   let response: Response;
@@ -136,17 +174,17 @@ export async function uploadRawImage<T>(
       body: file,
     });
   } catch {
-    throw new ApiError(0, 'network_error', NETWORK_ERROR);
+    throw new ApiError(0, 'network_error', networkErrorMessage());
   }
 
   if (!response.ok) {
-    throw await readError(response, fallbackMessage);
+    throw await readError(response, effectiveFallback);
   }
 
   try {
     return (await response.json()) as T;
   } catch {
-    throw new ApiError(response.status, 'invalid_response', INVALID_RESPONSE);
+    throw new ApiError(response.status, 'invalid_response', invalidResponseMessage());
   }
 }
 
@@ -160,9 +198,9 @@ export function encodeQuery(params: Array<[string, string]>): string {
 }
 
 /** Human-readable message for any thrown value. */
-export function errorMessage(error: unknown, fallback = GENERIC_ERROR): string {
+export function errorMessage(error: unknown, fallback?: string): string {
   if (error instanceof Error && error.message) {
     return error.message;
   }
-  return fallback;
+  return fallback ?? genericErrorMessage();
 }

@@ -60,6 +60,7 @@ import {
   modeStageClass,
   useAuth,
 } from '@/providers/AuthProvider';
+import { useLocale } from '@/providers/LocaleProvider';
 
 type OrganizerNav = 'overview' | 'activities' | 'roster' | 'profile';
 
@@ -85,23 +86,27 @@ function toLoadIssue(error: unknown): LoadIssue {
 }
 
 function GuestPanel() {
+  const { tr } = useLocale();
   return (
     <Card padding="lg" className="mx-auto max-w-lg text-center">
       <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-100 text-brand-600">
         <IconBriefcase className="h-6 w-6" />
       </div>
       <h1 className="mt-4 font-display text-2xl font-bold tracking-[-0.02em] text-ink">
-        Panel organizatora
+        {tr('Panel organizatora', 'Organizer studio')}
       </h1>
       <p className="mt-2 text-sm leading-relaxed text-ink-secondary">
-        Zaloguj się, aby publikować zajęcia, zarządzać grupami, terminami i listami zapisów.
+        {tr(
+          'Zaloguj się, aby publikować zajęcia, zarządzać grupami, terminami i listami zapisów.',
+          'Log in to publish activities, manage groups, sessions, and booking rosters.',
+        )}
       </p>
       <div className="mt-6 flex flex-col gap-2.5 sm:flex-row sm:justify-center">
         <LinkButton href="/logowanie" variant="primary" size="md">
-          Zaloguj się
+          {tr('Zaloguj się', 'Log in')}
         </LinkButton>
         <LinkButton href="/rejestracja" variant="secondary" size="md">
-          Załóż darmowe konto
+          {tr('Załóż darmowe konto', 'Create a free account')}
         </LinkButton>
       </div>
     </Card>
@@ -110,6 +115,7 @@ function GuestPanel() {
 
 function ActivateOrganizerPanel() {
   const auth = useAuth();
+  const { tr } = useLocale();
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const onActivate = async () => {
@@ -131,17 +137,38 @@ function ActivateOrganizerPanel() {
           <IconSparkles className="h-7 w-7" />
         </div>
         <h1 className="mt-5 font-display text-2xl font-bold tracking-[-0.025em] text-ink sm:text-3xl">
-          Otwórz swoje studio organizatora
+          {tr('Otwórz swoje studio organizatora', 'Open your organizer studio')}
         </h1>
         <p className="mt-2 max-w-lg text-sm leading-relaxed text-ink-secondary">
-          Aktywuj bezpłatny profil organizatora na istniejącym koncie i zacznij przyjmować zapisy na swoje kursy, lekcje i warsztaty.
+          {tr(
+            'Aktywuj bezpłatny profil organizatora na istniejącym koncie i zacznij przyjmować zapisy na swoje kursy, lekcje i warsztaty.',
+            'Activate a free organizer profile on your existing account and start accepting bookings for your courses, lessons, and workshops.',
+          )}
         </p>
 
         <div className="mt-6 grid w-full gap-3 text-left sm:grid-cols-3">
           {[
-            ['Pełna kontrola', 'Twórz oferty, ustalaj limity miejsc i zarządzaj harmonogramem z jednego panelu.'],
-            ['Grupy i czaty', 'Każda grupa zajęć automatycznie otrzymuje dedykowany czat z uczestnikami.'],
-            ['Jedno konto', 'Przełączasz się między trybem klienta i organizatora w dowolnym momencie.'],
+            [
+              tr('Pełna kontrola', 'Full control'),
+              tr(
+                'Twórz oferty, ustalaj limity miejsc i zarządzaj harmonogramem z jednego panelu.',
+                'Create listings, set seat limits, and manage your schedule from one panel.',
+              ),
+            ],
+            [
+              tr('Grupy i czaty', 'Groups & chats'),
+              tr(
+                'Każda grupa zajęć automatycznie otrzymuje dedykowany czat z uczestnikami.',
+                'Every activity group automatically gets a dedicated chat with participants.',
+              ),
+            ],
+            [
+              tr('Jedno konto', 'One account'),
+              tr(
+                'Przełączasz się między trybem klienta i organizatora w dowolnym momencie.',
+                'Switch between customer and organizer modes at any time.',
+              ),
+            ],
           ].map(([title, desc]) => (
             <div
               key={title}
@@ -167,10 +194,12 @@ function ActivateOrganizerPanel() {
             className={composeButtonClasses('primary', 'lg', false)}
           >
             <IconSwitchHorizontal className="h-4 w-4" />
-            {auth.switchingMode ? 'Aktywowanie...' : 'Aktywuj konto organizatora'}
+            {auth.switchingMode
+              ? tr('Aktywowanie...', 'Activating...')
+              : tr('Aktywuj konto organizatora', 'Activate organizer account')}
           </button>
           <LinkButton href="/konto" variant="secondary" size="lg">
-            Wróć do konta klienta
+            {tr('Wróć do konta klienta', 'Back to customer account')}
           </LinkButton>
         </div>
       </div>
@@ -180,6 +209,7 @@ function ActivateOrganizerPanel() {
 
 export default function OrganizerPage() {
   const auth = useAuth();
+  const { locale, tr } = useLocale();
   const router = useRouter();
 
   useEffect(() => {
@@ -327,7 +357,7 @@ export default function OrganizerPage() {
     const createNew = params.get('new') === '1';
 
     if (createNew) {
-      setEditor(newActivityForm(categories));
+      setEditor(newActivityForm(categories, locale));
       setNav('activities');
       window.history.replaceState(null, '', '/organizer');
       return;
@@ -350,18 +380,18 @@ export default function OrganizerPage() {
   }, [allowed, loading, initialIntentApplied, profile]);
 
   const startNewActivity = () => {
-    setEditor(newActivityForm(categories));
+    setEditor(newActivityForm(categories, locale));
     setNotice(null);
   };
 
   const startEditActivity = (activity: OrganizerActivitySummary) => {
     setNotice(null);
     if (selected && selected.activity.id === activity.id) {
-      setEditor(activityFormFromSummary(selected.activity));
+      setEditor(activityFormFromSummary(selected.activity, locale));
       return;
     }
     getJson<OrganizerActivityDetail>(`/api/v1/organizer/activities/${activity.id}`)
-      .then((detail) => setEditor(activityFormFromSummary(detail.activity)))
+      .then((detail) => setEditor(activityFormFromSummary(detail.activity, locale)))
       .catch((error: unknown) =>
         setNotice({ isError: true, message: errorMessage(error) }),
       );
@@ -385,14 +415,17 @@ export default function OrganizerPage() {
       const detail = await getJson<OrganizerActivityDetail>(
         `/api/v1/organizer/activities/${activity.id}`,
       );
-      const payload = activityRequestFromSummary(detail.activity, target);
+      const payload = activityRequestFromSummary(detail.activity, target, locale);
       const updated = await putJson<typeof payload, OrganizerActivityDetail>(
         `/api/v1/organizer/activities/${activity.id}`,
         payload,
       );
       setNotice({
         isError: false,
-        message: `Zmieniono status zajęć „${updated.activity.title}” na ${activityStatusLabelPl(target).toLowerCase()}.`,
+        message: tr(
+          `Zmieniono status zajęć „${updated.activity.title}” na ${activityStatusLabelPl(target, 'pl').toLowerCase()}.`,
+          `Changed status of "${updated.activity.title}" to ${activityStatusLabelPl(target, 'en').toLowerCase()}.`,
+        ),
       });
       if (selected && selected.activity.id === updated.activity.id) {
         setSelected(updated);
@@ -428,28 +461,28 @@ export default function OrganizerPage() {
   }> = [
     {
       id: 'overview',
-      label: 'Przegląd',
-      shortLabel: 'Przegląd',
+      label: tr('Przegląd', 'Overview'),
+      shortLabel: tr('Przegląd', 'Overview'),
       icon: <IconActivity className="h-4 w-4" />,
     },
     {
       id: 'activities',
-      label: 'Zajęcia',
-      shortLabel: 'Zajęcia',
+      label: tr('Zajęcia', 'Activities'),
+      shortLabel: tr('Zajęcia', 'Activities'),
       icon: <IconLayers className="h-4 w-4" />,
       badge: activities.length,
     },
     {
       id: 'roster',
-      label: 'Zapisy',
-      shortLabel: 'Zapisy',
+      label: tr('Zapisy', 'Bookings'),
+      shortLabel: tr('Zapisy', 'Bookings'),
       icon: <IconUsers className="h-4 w-4" />,
       badge: stats.bookings,
     },
     {
       id: 'profile',
-      label: 'Profil organizatora',
-      shortLabel: 'Profil',
+      label: tr('Profil organizatora', 'Organizer profile'),
+      shortLabel: tr('Profil', 'Profile'),
       icon: <IconUser className="h-4 w-4" />,
     },
   ];
@@ -487,8 +520,14 @@ export default function OrganizerPage() {
             <Card padding="lg" className="mx-auto max-w-xl text-center">
               <h1 className="font-display text-xl font-bold text-ink">
                 {loadError.unavailable
-                  ? 'Panel wymaga bazy PostgreSQL'
-                  : 'Nie udało się wczytać panelu organizatora'}
+                  ? tr(
+                      'Panel wymaga bazy PostgreSQL',
+                      'This panel requires a PostgreSQL database',
+                    )
+                  : tr(
+                      'Nie udało się wczytać panelu organizatora',
+                      'Could not load the organizer studio',
+                    )}
               </h1>
               <p className="mt-2 text-sm text-ink-secondary">{loadError.message}</p>
               <div className="mt-5 flex justify-center gap-2">
@@ -497,10 +536,10 @@ export default function OrganizerPage() {
                   onClick={() => setReload((v) => v + 1)}
                   className={composeButtonClasses('primary', 'sm', false)}
                 >
-                  Spróbuj ponownie
+                  {tr('Spróbuj ponownie', 'Try again')}
                 </button>
                 <LinkButton href="/konto" variant="secondary" size="sm">
-                  Wróć do konta
+                  {tr('Wróć do konta', 'Back to account')}
                 </LinkButton>
               </div>
             </Card>
@@ -513,7 +552,7 @@ export default function OrganizerPage() {
                     <button
                       type="button"
                       onClick={() => handleNavClick('profile')}
-                      title="Profil organizatora"
+                      title={tr('Profil organizatora', 'Organizer profile')}
                       className="relative shrink-0 rounded-full focus-ring cursor-pointer"
                     >
                       {auth.user.avatar_url ? (
@@ -562,12 +601,15 @@ export default function OrganizerPage() {
                       className={composeButtonClasses('primary', 'sm', true, 'mt-3')}
                     >
                       <IconPlus className="h-4 w-4" />
-                      Nowe zajęcia
+                      {tr('Nowe zajęcia', 'New activity')}
                     </button>
 
                     {/* Desktop Nav */}
                     <nav
-                      aria-label="Nawigacja panelu organizatora"
+                      aria-label={tr(
+                        'Nawigacja panelu organizatora',
+                        'Organizer studio navigation',
+                      )}
                       className="mt-4 hidden space-y-1 lg:block"
                     >
                       {navItems.map((item) => {
@@ -609,7 +651,7 @@ export default function OrganizerPage() {
                         className="flex items-center gap-2.5 rounded-[var(--radius-control)] px-3 py-2 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-subtle hover:text-ink"
                       >
                         <IconMessage className="h-4 w-4" />
-                        Wiadomości i czaty grup
+                        {tr('Wiadomości i czaty grup', 'Messages & group chats')}
                       </Link>
                     </div>
                   </div>
@@ -657,7 +699,7 @@ export default function OrganizerPage() {
                     </span>
                     <button
                       type="button"
-                      aria-label="Zamknij komunikat"
+                      aria-label={tr('Zamknij komunikat', 'Dismiss notification')}
                       onClick={() => setNotice(null)}
                       className="rounded p-0.5 transition-opacity hover:opacity-70 focus-ring"
                     >
@@ -676,16 +718,19 @@ export default function OrganizerPage() {
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
                       <div>
                         <h1 className="font-display text-2xl font-bold tracking-[-0.025em] text-ink">
-                          Witaj, {profile.display_name}
+                          {tr(`Witaj, ${profile.display_name}`, `Welcome, ${profile.display_name}`)}
                         </h1>
                         <p className="mt-1 text-sm text-ink-secondary">
-                          Przegląd Twojej oferty, nadchodzących terminów i zapisów uczestników.
+                          {tr(
+                            'Przegląd Twojej oferty, nadchodzących terminów i zapisów uczestników.',
+                            'Overview of your listings, upcoming sessions, and participant bookings.',
+                          )}
                         </p>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
                         <LinkButton href="/wiadomosci" variant="secondary" size="sm">
                           <IconMessage className="h-4 w-4" />
-                          Wiadomości
+                          {tr('Wiadomości', 'Messages')}
                         </LinkButton>
                         <button
                           type="button"
@@ -693,7 +738,7 @@ export default function OrganizerPage() {
                           className={composeButtonClasses('primary', 'sm', false)}
                         >
                           <IconPlus className="h-4 w-4" />
-                          Nowe zajęcia
+                          {tr('Nowe zajęcia', 'New activity')}
                         </button>
                       </div>
                     </div>
@@ -702,27 +747,27 @@ export default function OrganizerPage() {
                     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                       {[
                         {
-                          label: 'Publiczne',
+                          label: tr('Publiczne', 'Public'),
                           value: stats.published,
-                          sub: `Prywatne: ${stats.drafts}`,
+                          sub: tr(`Prywatne: ${stats.drafts}`, `Private: ${stats.drafts}`),
                           icon: <IconLayers className="h-4 w-4 text-brand-500" />,
                         },
                         {
-                          label: 'Łącznie zapisów',
+                          label: tr('Łącznie zapisów', 'Total bookings'),
                           value: stats.bookings,
-                          sub: 'Na wszystkie zajęcia',
+                          sub: tr('Na wszystkie zajęcia', 'Across all activities'),
                           icon: <IconUsers className="h-4 w-4 text-success-600" />,
                         },
                         {
-                          label: 'Nadchodzące terminy',
+                          label: tr('Nadchodzące terminy', 'Upcoming sessions'),
                           value: stats.sessions,
-                          sub: 'Otwarte do zapisu',
+                          sub: tr('Otwarte do zapisu', 'Open for booking'),
                           icon: <IconCalendar className="h-4 w-4 text-brand-500" />,
                         },
                         {
-                          label: 'Aktywne grupy',
+                          label: tr('Aktywne grupy', 'Active groups'),
                           value: stats.groups,
-                          sub: 'Z dedykowanym czatem',
+                          sub: tr('Z dedykowanym czatem', 'With dedicated chat'),
                           icon: <IconMessage className="h-4 w-4 text-ink-muted" />,
                         },
                       ].map((kpi) => (
@@ -750,10 +795,16 @@ export default function OrganizerPage() {
                         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                           <div>
                             <p className="font-display text-sm font-bold text-ink">
-                              Uzupełnij wizytówkę organizatora
+                              {tr(
+                                'Uzupełnij wizytówkę organizatora',
+                                'Complete your organizer profile',
+                              )}
                             </p>
                             <p className="mt-0.5 text-xs text-ink-secondary">
-                              Dodaj opis działalności i miasto — profile z pełnym opisem budują większe zaufanie uczestników.
+                              {tr(
+                                'Dodaj opis działalności i miasto — profile z pełnym opisem budują większe zaufanie uczestników.',
+                                'Add a bio and city — complete profiles build stronger trust with participants.',
+                              )}
                             </p>
                           </div>
                           <button
@@ -761,7 +812,7 @@ export default function OrganizerPage() {
                             onClick={() => setNav('profile')}
                             className={composeButtonClasses('soft', 'sm', false, 'shrink-0')}
                           >
-                            Uzupełnij profil
+                            {tr('Uzupełnij profil', 'Complete profile')}
                           </button>
                         </div>
                       </Card>
@@ -770,7 +821,7 @@ export default function OrganizerPage() {
                     <Card padding="md" className="space-y-4">
                       <div className="flex items-center justify-between gap-2">
                         <h2 className="font-display text-base font-bold text-ink">
-                          Twoje zajęcia
+                          {tr('Twoje zajęcia', 'Your activities')}
                         </h2>
                         {activities.length > 0 ? (
                           <button
@@ -778,7 +829,10 @@ export default function OrganizerPage() {
                             onClick={() => setNav('activities')}
                             className="text-xs font-semibold text-brand-600 hover:text-brand-700 cursor-pointer"
                           >
-                            Zobacz wszystkie ({activities.length})
+                            {tr(
+                              `Zobacz wszystkie (${activities.length})`,
+                              `View all (${activities.length})`,
+                            )}
                           </button>
                         ) : null}
                       </div>
@@ -786,10 +840,13 @@ export default function OrganizerPage() {
                       {activities.length === 0 ? (
                         <div className="rounded-xl border border-dashed border-line-strong bg-canvas/60 px-6 py-8 text-center">
                           <p className="text-sm font-medium text-ink">
-                            Nie masz jeszcze żadnych zajęć
+                            {tr('Nie masz jeszcze żadnych zajęć', 'You have no activities yet')}
                           </p>
                           <p className="mt-1 text-xs text-ink-secondary">
-                            Utwórz swoją pierwszą ofertę w mniej niż 2 minuty.
+                            {tr(
+                              'Utwórz swoją pierwszą ofertę w mniej niż 2 minuty.',
+                              'Create your first listing in under 2 minutes.',
+                            )}
                           </p>
                           <button
                             type="button"
@@ -797,7 +854,7 @@ export default function OrganizerPage() {
                             className={composeButtonClasses('primary', 'sm', false, 'mt-4')}
                           >
                             <IconPlus className="h-4 w-4" />
-                            Dodaj pierwsze zajęcia
+                            {tr('Dodaj pierwsze zajęcia', 'Add your first activity')}
                           </button>
                         </div>
                       ) : (
@@ -830,13 +887,15 @@ export default function OrganizerPage() {
                                       {act.title}
                                     </p>
                                     <Badge tone={statusTone(act.status)}>
-                                      {activityStatusLabelPl(act.status)}
+                                      {activityStatusLabelPl(act.status, locale)}
                                     </Badge>
                                   </div>
                                   <p className="mt-0.5 text-xs text-ink-secondary">
-                                    {priceLabel(act)} · {act.groups_count} gr. ·{' '}
-                                    {act.upcoming_sessions_count} term. ·{' '}
-                                    {act.bookings_count} zap.
+                                    {priceLabel(act, locale)} ·{' '}
+                                    {tr(
+                                      `${act.groups_count} gr. · ${act.upcoming_sessions_count} term. · ${act.bookings_count} zap.`,
+                                      `${act.groups_count} grp · ${act.upcoming_sessions_count} sess · ${act.bookings_count} bk`,
+                                    )}
                                   </p>
                                 </div>
                               </div>
@@ -867,7 +926,10 @@ export default function OrganizerPage() {
                       onActivityDeleted={() => {
                         setSelected(null);
                         setReload((v) => v + 1);
-                        setNotice({ isError: false, message: 'Zajęcia zostały usunięte.' });
+                        setNotice({
+                          isError: false,
+                          message: tr('Zajęcia zostały usunięte.', 'Activity has been deleted.'),
+                        });
                       }}
                       onRosterUpdated={(updated) => {
                         setRoster(updated);
@@ -914,7 +976,10 @@ export default function OrganizerPage() {
                       setProfile(updated);
                       setNotice({
                         isError: false,
-                        message: 'Profil organizatora został zapisany.',
+                        message: tr(
+                          'Profil organizatora został zapisany.',
+                          'Organizer profile saved.',
+                        ),
                       });
                     }}
                   />
@@ -938,8 +1003,8 @@ export default function OrganizerPage() {
             setNotice({
               isError: false,
               message: editor.id
-                ? 'Zapisano zmiany w zajęciach.'
-                : 'Utworzono nowe zajęcia.',
+                ? tr('Zapisano zmiany w zajęciach.', 'Activity changes saved.')
+                : tr('Utworzono nowe zajęcia.', 'New activity created.'),
             });
             setNav('activities');
             onDetailUpdated(detail);

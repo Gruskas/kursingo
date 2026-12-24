@@ -21,38 +21,19 @@ import {
   deliveryModeLabelPl,
   resultsCountLabel,
 } from '@/lib/format';
+import { translateCategoryName } from '@/lib/i18n';
 import type {
   ActivityListResponse,
   CategorySummary,
   DeliveryModeDto,
 } from '@/lib/types';
+import { useLocale } from '@/providers/LocaleProvider';
 
 const PER_PAGE = 12;
 
-const SORT_OPTIONS = [
-  ['featured', 'Polecane'],
-  ['newest', 'Najnowsze'],
-  ['price_asc', 'Cena: od najniższej'],
-  ['price_desc', 'Cena: od najwyższej'],
-] as const;
-
-const DELIVERY_OPTIONS: Array<[string, string]> = [
-  ['', 'Wszystkie formy'],
-  ['in_person', 'Stacjonarnie'],
-  ['online', 'Online'],
-  ['hybrid', 'Hybrydowo'],
-];
-
-const WEEKDAY_OPTIONS: Array<[string, string]> = [
-  ['', 'Dowolny dzień'],
-  ['1', 'Poniedziałek'],
-  ['2', 'Wtorek'],
-  ['3', 'Środa'],
-  ['4', 'Czwartek'],
-  ['5', 'Piątek'],
-  ['6', 'Sobota'],
-  ['7', 'Niedziela'],
-];
+const SORT_SLUGS = ['featured', 'newest', 'price_asc', 'price_desc'] as const;
+const DELIVERY_SLUGS = ['', 'in_person', 'online', 'hybrid'] as const;
+const WEEKDAY_SLUGS = ['', '1', '2', '3', '4', '5', '6', '7'] as const;
 
 const DEFAULT_SORT = 'featured';
 
@@ -73,18 +54,22 @@ interface Filters {
 
 function readFilters(params: URLSearchParams): Filters {
   const sortRaw = params.get('sort') ?? '';
-  const sort = SORT_OPTIONS.some(([slug]) => slug === sortRaw) ? sortRaw : DEFAULT_SORT;
+  const sort = (SORT_SLUGS as readonly string[]).includes(sortRaw)
+    ? sortRaw
+    : DEFAULT_SORT;
   const ageRaw = params.get('age');
   const ageNum = ageRaw === null ? Number.NaN : Number(ageRaw);
   const age =
     Number.isInteger(ageNum) && ageNum >= 0 && ageNum <= 120 ? ageNum : null;
 
   const deliveryRaw = params.get('delivery_mode') ?? '';
-  const deliveryMode = DELIVERY_OPTIONS.some(([v]) => v === deliveryRaw)
+  const deliveryMode = (DELIVERY_SLUGS as readonly string[]).includes(deliveryRaw)
     ? deliveryRaw
     : '';
   const dowRaw = params.get('day_of_week') ?? '';
-  const dayOfWeek = WEEKDAY_OPTIONS.some(([v]) => v === dowRaw) ? dowRaw : '';
+  const dayOfWeek = (WEEKDAY_SLUGS as readonly string[]).includes(dowRaw)
+    ? dowRaw
+    : '';
 
   return {
     q: params.get('q') ?? '',
@@ -159,8 +144,34 @@ function readPage(params: URLSearchParams): number {
 function SearchContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { locale, tr } = useLocale();
   const urlKey = searchParams.toString();
   const filters = readFilters(new URLSearchParams(urlKey));
+
+  const sortOptions: Array<[string, string]> = [
+    ['featured', tr('Polecane', 'Featured')],
+    ['newest', tr('Najnowsze', 'Newest')],
+    ['price_asc', tr('Cena: od najniższej', 'Price: low to high')],
+    ['price_desc', tr('Cena: od najwyższej', 'Price: high to low')],
+  ];
+
+  const deliveryOptions: Array<[string, string]> = [
+    ['', tr('Wszystkie formy', 'All modes')],
+    ['in_person', tr('Stacjonarnie', 'In-person')],
+    ['online', 'Online'],
+    ['hybrid', tr('Hybrydowo', 'Hybrid')],
+  ];
+
+  const weekdayOptions: Array<[string, string]> = [
+    ['', tr('Dowolny dzień', 'Any day')],
+    ['1', tr('Poniedziałek', 'Monday')],
+    ['2', tr('Wtorek', 'Tuesday')],
+    ['3', tr('Środa', 'Wednesday')],
+    ['4', tr('Czwartek', 'Thursday')],
+    ['5', tr('Piątek', 'Friday')],
+    ['6', tr('Sobota', 'Saturday')],
+    ['7', tr('Niedziela', 'Sunday')],
+  ];
 
   const [query, setQuery] = useState(filters.q);
   const [city, setCity] = useState(filters.city);
@@ -225,14 +236,19 @@ function SearchContent() {
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === 'AbortError') return;
         setItems(null);
-        setLoadError(errorMessage(error, 'Nie udało się pobrać wyników.'));
+        setLoadError(
+          errorMessage(
+            error,
+            tr('Nie udało się pobrać wyników.', 'Failed to load results.'),
+          ),
+        );
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
       });
 
     return () => controller.abort();
-  }, [urlKey, reload]);
+  }, [urlKey, reload, tr]);
 
   const parseAgeFilter = (raw: string): number | null => {
     const trimmed = raw.trim();
@@ -292,19 +308,19 @@ function SearchContent() {
             <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-[0.08em] text-brand-600">
-                  Wyszukiwarka
+                  {tr('Wyszukiwarka', 'Search')}
                 </p>
                 <h1 className="mt-2 font-display text-2xl font-bold tracking-[-0.02em] text-ink sm:text-3xl">
-                  Zajęcia, kursy i warsztaty
+                  {tr('Zajęcia, kursy i warsztaty', 'Classes, courses & workshops')}
                 </h1>
               </div>
               <p className="text-sm font-medium text-ink-secondary" aria-live="polite">
                 {loading
-                  ? 'Pobieranie wyników...'
+                  ? tr('Pobieranie wyników...', 'Loading results...')
                   : loadError
-                    ? 'Nie udało się pobrać wyników.'
+                    ? tr('Nie udało się pobrać wyników.', 'Failed to load results.')
                     : items
-                      ? resultsCountLabel(items.total)
+                      ? resultsCountLabel(items.total, locale)
                       : ''}
               </p>
             </div>
@@ -320,12 +336,15 @@ function SearchContent() {
                     <IconSearch className="h-4 w-4" />
                   </span>
                   <label htmlFor="search-q" className="sr-only">
-                    Szukana fraza
+                    {tr('Szukana fraza', 'Search query')}
                   </label>
                   <input
                     id="search-q"
                     type="search"
-                    placeholder="Czego szukasz? np. tenis, pianino"
+                    placeholder={tr(
+                      'Czego szukasz? np. tenis, pianino',
+                      'What are you looking for? e.g. tennis, piano',
+                    )}
                     value={query}
                     onChange={(event) => setQuery(event.target.value)}
                     className="h-11 w-full rounded-[var(--radius-control)] border border-line-strong bg-surface pl-9 pr-3 text-sm text-ink placeholder:text-ink-muted focus:border-brand-500 focus-ring"
@@ -337,13 +356,13 @@ function SearchContent() {
                     <IconMapPin className="h-4 w-4" />
                   </span>
                   <label htmlFor="search-city" className="sr-only">
-                    Miasto
+                    {tr('Miasto', 'City')}
                   </label>
                   <input
                     id="search-city"
                     type="text"
                     list="search-cities"
-                    placeholder="Miasto lub online"
+                    placeholder={tr('Miasto lub online', 'City or online')}
                     value={city}
                     onChange={(event) => setCity(event.target.value)}
                     className="h-11 w-full rounded-[var(--radius-control)] border border-line-strong bg-surface pl-9 pr-3 text-sm text-ink placeholder:text-ink-muted focus:border-brand-500 focus-ring"
@@ -352,7 +371,7 @@ function SearchContent() {
 
                 <div className="relative flex items-center">
                   <label htmlFor="search-category" className="sr-only">
-                    Kategoria
+                    {tr('Kategoria', 'Category')}
                   </label>
                   <select
                     id="search-category"
@@ -364,10 +383,10 @@ function SearchContent() {
                     }}
                     className="h-11 w-full cursor-pointer appearance-none rounded-[var(--radius-control)] border border-line-strong bg-surface px-3.5 pr-9 text-sm text-ink shadow-xs focus:border-brand-500 focus-ring"
                   >
-                    <option value="">Wszystkie kategorie</option>
+                    <option value="">{tr('Wszystkie kategorie', 'All categories')}</option>
                     {categories.map((cat) => (
                       <option key={cat.slug} value={cat.slug}>
-                        {cat.name}
+                        {translateCategoryName(cat.slug, cat.name, locale)}
                       </option>
                     ))}
                   </select>
@@ -378,14 +397,14 @@ function SearchContent() {
 
                 <div className="relative flex items-center">
                   <label htmlFor="search-age" className="sr-only">
-                    Wiek uczestnika (lata)
+                    {tr('Wiek uczestnika (lata)', 'Participant age (years)')}
                   </label>
                   <input
                     id="search-age"
                     type="number"
                     min={0}
                     max={120}
-                    placeholder="Wiek"
+                    placeholder={tr('Wiek', 'Age')}
                     value={ageInput}
                     onChange={(event) => setAgeInput(event.target.value)}
                     className="h-11 w-full rounded-[var(--radius-control)] border border-line-strong bg-surface px-3 text-sm text-ink placeholder:text-ink-muted focus:border-brand-500 focus-ring"
@@ -394,7 +413,7 @@ function SearchContent() {
 
                 <div className="relative flex items-center">
                   <label htmlFor="search-sort" className="sr-only">
-                    Sortowanie
+                    {tr('Sortowanie', 'Sort by')}
                   </label>
                   <select
                     id="search-sort"
@@ -406,7 +425,7 @@ function SearchContent() {
                     }}
                     className="h-11 w-full cursor-pointer appearance-none rounded-[var(--radius-control)] border border-line-strong bg-surface px-3.5 pr-9 text-sm text-ink shadow-xs focus:border-brand-500 focus-ring"
                   >
-                    {SORT_OPTIONS.map(([slug, label]) => (
+                    {sortOptions.map(([slug, label]) => (
                       <option key={slug} value={slug}>
                         {label}
                       </option>
@@ -419,7 +438,7 @@ function SearchContent() {
 
                 <div className="lg:pl-1">
                   <Button type="submit" variant="primary" size="md" fullWidth>
-                    Szukaj
+                    {tr('Szukaj', 'Search')}
                   </Button>
                 </div>
               </div>
@@ -428,7 +447,7 @@ function SearchContent() {
               <div className="grid gap-2 border-t border-line pt-3 sm:grid-cols-2 lg:grid-cols-[0.9fr_0.65fr_0.65fr_0.85fr_0.85fr_0.85fr_auto] lg:items-center">
                 <div className="relative">
                   <label htmlFor="search-delivery" className="sr-only">
-                    Forma zajęć
+                    {tr('Forma zajęć', 'Delivery mode')}
                   </label>
                   <select
                     id="search-delivery"
@@ -440,7 +459,7 @@ function SearchContent() {
                     }}
                     className="h-9 w-full cursor-pointer appearance-none rounded-[var(--radius-control)] border border-line-strong bg-canvas px-3 pr-8 text-xs text-ink focus:border-brand-500 focus-ring"
                   >
-                    {DELIVERY_OPTIONS.map(([value, label]) => (
+                    {deliveryOptions.map(([value, label]) => (
                       <option key={value || 'all'} value={value}>
                         {label}
                       </option>
@@ -454,8 +473,8 @@ function SearchContent() {
                   type="number"
                   min={0}
                   step={1}
-                  placeholder="Cena od (zł)"
-                  aria-label="Cena minimalna w złotych"
+                  placeholder={tr('Cena od (zł)', 'Min price (PLN)')}
+                  aria-label={tr('Cena minimalna w złotych', 'Minimum price in PLN')}
                   value={minPrice}
                   onChange={(event) => setMinPrice(event.target.value)}
                   className="h-9 w-full rounded-[var(--radius-control)] border border-line-strong bg-canvas px-3 text-xs text-ink placeholder:text-ink-muted focus:border-brand-500 focus-ring"
@@ -466,8 +485,8 @@ function SearchContent() {
                   type="number"
                   min={0}
                   step={1}
-                  placeholder="Cena do (zł)"
-                  aria-label="Cena maksymalna w złotych"
+                  placeholder={tr('Cena do (zł)', 'Max price (PLN)')}
+                  aria-label={tr('Cena maksymalna w złotych', 'Maximum price in PLN')}
                   value={maxPrice}
                   onChange={(event) => setMaxPrice(event.target.value)}
                   className="h-9 w-full rounded-[var(--radius-control)] border border-line-strong bg-canvas px-3 text-xs text-ink placeholder:text-ink-muted focus:border-brand-500 focus-ring"
@@ -475,7 +494,7 @@ function SearchContent() {
 
                 <div className="relative">
                   <label htmlFor="search-weekday" className="sr-only">
-                    Dzień tygodnia
+                    {tr('Dzień tygodnia', 'Day of week')}
                   </label>
                   <select
                     id="search-weekday"
@@ -487,7 +506,7 @@ function SearchContent() {
                     }}
                     className="h-9 w-full cursor-pointer appearance-none rounded-[var(--radius-control)] border border-line-strong bg-canvas px-3 pr-8 text-xs text-ink focus:border-brand-500 focus-ring"
                   >
-                    {WEEKDAY_OPTIONS.map(([value, label]) => (
+                    {weekdayOptions.map(([value, label]) => (
                       <option key={value || 'any'} value={value}>
                         {label}
                       </option>
@@ -498,8 +517,8 @@ function SearchContent() {
 
                 <input
                   type="date"
-                  aria-label="Termin od"
-                  title="Termin od"
+                  aria-label={tr('Termin od', 'Date from')}
+                  title={tr('Termin od', 'Date from')}
                   value={dateFrom}
                   onChange={(event) => {
                     const val = event.target.value;
@@ -511,8 +530,8 @@ function SearchContent() {
 
                 <input
                   type="date"
-                  aria-label="Termin do"
-                  title="Termin do"
+                  aria-label={tr('Termin do', 'Date to')}
+                  title={tr('Termin do', 'Date to')}
                   value={dateTo}
                   onChange={(event) => {
                     const val = event.target.value;
@@ -533,7 +552,7 @@ function SearchContent() {
                     }}
                     className="h-3.5 w-3.5 accent-brand-500"
                   />
-                  Wolne miejsca
+                  {tr('Wolne miejsca', 'Available seats')}
                 </label>
               </div>
             </form>
@@ -548,30 +567,37 @@ function SearchContent() {
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 {filters.deliveryMode ? (
                   <Badge tone="outline">
-                    Forma: {deliveryModeLabelPl(filters.deliveryMode as DeliveryModeDto)}
+                    {tr('Forma:', 'Mode:')}{' '}
+                    {deliveryModeLabelPl(filters.deliveryMode as DeliveryModeDto, locale)}
                   </Badge>
                 ) : null}
                 {filters.minPrice || filters.maxPrice ? (
                   <Badge tone="outline">
-                    Cena: {filters.minPrice || '0'}–{filters.maxPrice || '∞'} zł
+                    {tr('Cena:', 'Price:')} {filters.minPrice || '0'}–{filters.maxPrice || '∞'}{' '}
+                    {tr('zł', 'PLN')}
                   </Badge>
                 ) : null}
                 {filters.age !== null ? (
-                  <Badge tone="outline">Wiek: {filters.age} lat</Badge>
+                  <Badge tone="outline">
+                    {tr(`Wiek: ${filters.age} lat`, `Age: ${filters.age} yrs`)}
+                  </Badge>
                 ) : null}
                 {filters.dayOfWeek ? (
                   <Badge tone="outline">
-                    Dzień: {WEEKDAY_OPTIONS.find(([v]) => v === filters.dayOfWeek)?.[1]}
+                    {tr('Dzień:', 'Day:')}{' '}
+                    {weekdayOptions.find(([v]) => v === filters.dayOfWeek)?.[1]}
                   </Badge>
                 ) : null}
                 {filters.onlyAvailable ? (
-                  <Badge tone="success">Tylko wolne miejsca</Badge>
+                  <Badge tone="success">
+                    {tr('Tylko wolne miejsca', 'Only available seats')}
+                  </Badge>
                 ) : null}
                 <Link
                   href="/szukaj"
                   className="text-xs font-semibold text-brand-600 hover:underline"
                 >
-                  Wyczyść filtry
+                  {tr('Wyczyść filtry', 'Clear filters')}
                 </Link>
               </div>
             ) : null}
@@ -591,7 +617,7 @@ function SearchContent() {
           ) : loadError ? (
             <Card padding="lg" className="text-center">
               <p className="font-display text-lg font-semibold text-ink">
-                Nie udało się pobrać wyników
+                {tr('Nie udało się pobrać wyników', 'Failed to load results')}
               </p>
               <p className="mt-2 text-sm text-ink-secondary">{loadError}</p>
               <div className="mt-5 flex flex-col items-center justify-center gap-2.5 sm:flex-row">
@@ -600,36 +626,43 @@ function SearchContent() {
                   onClick={() => setReload((value) => value + 1)}
                   className={composeButtonClasses('primary', 'md', false)}
                 >
-                  Spróbuj ponownie
+                  {tr('Spróbuj ponownie', 'Try again')}
                 </button>
                 <Link
                   href="/szukaj"
                   className={composeButtonClasses('secondary', 'md', false)}
                 >
-                  Wyczyść filtry
+                  {tr('Wyczyść filtry', 'Clear filters')}
                 </Link>
               </div>
             </Card>
           ) : items && items.items.length === 0 ? (
             <Card padding="lg" className="text-center">
-              <p className="font-display text-lg font-semibold text-ink">Brak wyników</p>
+              <p className="font-display text-lg font-semibold text-ink">
+                {tr('Brak wyników', 'No results')}
+              </p>
               <p className="mt-2 text-sm text-ink-secondary">
-                Nie znaleźliśmy zajęć dla podanych kryteriów. Spróbuj zmienić frazę,
-                miasto, cenę lub kategorię.
+                {tr(
+                  'Nie znaleźliśmy zajęć dla podanych kryteriów. Spróbuj zmienić frazę, miasto, cenę lub kategorię.',
+                  'We found no classes matching your criteria. Try changing the keyword, city, price, or category.',
+                )}
               </p>
               <div className="mt-5 flex justify-center">
                 <Link
                   href="/szukaj"
                   className={composeButtonClasses('primary', 'md', false)}
                 >
-                  Wyczyść filtry
+                  {tr('Wyczyść filtry', 'Clear filters')}
                 </Link>
               </div>
             </Card>
           ) : items ? (
             <div>
               <p className="text-xs font-medium uppercase tracking-[0.08em] text-ink-muted">
-                Znaleziono {items.total} · strona {items.page} z {items.total_pages}
+                {tr(
+                  `Znaleziono ${items.total} · strona ${items.page} z ${items.total_pages}`,
+                  `Found ${items.total} · page ${items.page} of ${items.total_pages}`,
+                )}
               </p>
 
               <div className="mt-4 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
@@ -640,7 +673,7 @@ function SearchContent() {
 
               {items.total_pages > 1 ? (
                 <nav
-                  aria-label="Paginacja wyników"
+                  aria-label={tr('Paginacja wyników', 'Results pagination')}
                   className="mt-10 flex flex-wrap items-center justify-center gap-3"
                 >
                   <button
@@ -649,10 +682,13 @@ function SearchContent() {
                     onClick={() => goToPage(items.page - 1)}
                     className={composeButtonClasses('secondary', 'md', false)}
                   >
-                    Poprzednia
+                    {tr('Poprzednia', 'Previous')}
                   </button>
                   <span className="text-sm font-medium text-ink-secondary tabular-nums">
-                    Strona {items.page} z {items.total_pages}
+                    {tr(
+                      `Strona ${items.page} z ${items.total_pages}`,
+                      `Page ${items.page} of ${items.total_pages}`,
+                    )}
                   </span>
                   <button
                     type="button"
@@ -660,7 +696,7 @@ function SearchContent() {
                     onClick={() => goToPage(items.page + 1)}
                     className={composeButtonClasses('secondary', 'md', false)}
                   >
-                    Następna
+                    {tr('Następna', 'Next')}
                   </button>
                 </nav>
               ) : null}

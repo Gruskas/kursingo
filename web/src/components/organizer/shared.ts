@@ -6,6 +6,7 @@ import {
   priceInputValue,
   priceUnitSuffixPl,
 } from '@/lib/format';
+import { getCurrentLocale, trLocale, type Locale } from '@/lib/i18n';
 import type { BadgeTone } from '@/components/design-system/Badge';
 import type {
   AccountRole,
@@ -29,35 +30,84 @@ export const TEXTAREA_CLASS =
   'w-full rounded-[var(--radius-control)] border border-line-strong bg-surface px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted shadow-xs transition-colors duration-150 hover:border-brand-300 focus:border-brand-500 focus-ring';
 export const LABEL_CLASS = 'text-xs font-medium text-ink-secondary';
 
-export const DELIVERY_OPTIONS: Array<[DeliveryModeDto, string]> = [
-  ['in_person', 'Stacjonarnie'],
-  ['online', 'Online'],
-  ['hybrid', 'Hybrydowo'],
-];
+export function getDeliveryOptions(
+  locale: Locale = getCurrentLocale(),
+): Array<[DeliveryModeDto, string]> {
+  if (locale === 'en') {
+    return [
+      ['in_person', 'In-person'],
+      ['online', 'Online'],
+      ['hybrid', 'Hybrid'],
+    ];
+  }
+  return [
+    ['in_person', 'Stacjonarnie'],
+    ['online', 'Online'],
+    ['hybrid', 'Hybrydowo'],
+  ];
+}
 
-export const PRICE_UNIT_OPTIONS: Array<[PriceUnitDto, string]> = [
-  ['session', 'za zajęcia'],
-  ['week', 'za tydzień'],
-  ['month', 'za miesiąc'],
-  ['year', 'za rok'],
-  ['course', 'za kurs'],
-  ['workshop', 'za warsztat'],
-];
+export function getPriceUnitOptions(
+  locale: Locale = getCurrentLocale(),
+): Array<[PriceUnitDto, string]> {
+  if (locale === 'en') {
+    return [
+      ['session', 'per session'],
+      ['week', 'per week'],
+      ['month', 'per month'],
+      ['year', 'per year'],
+      ['course', 'per course'],
+      ['workshop', 'per workshop'],
+    ];
+  }
+  return [
+    ['session', 'za zajęcia'],
+    ['week', 'za tydzień'],
+    ['month', 'za miesiąc'],
+    ['year', 'za rok'],
+    ['course', 'za kurs'],
+    ['workshop', 'za warsztat'],
+  ];
+}
 
-export const AGE_CATEGORY_PRESETS: Array<[string, string]> = [
-  ['', 'Bez ograniczeń'],
-  ['4-7 lat', '4–7 lat'],
-  ['8-12 lat', '8–12 lat'],
-  ['8-17 lat', '8–17 lat'],
-  ['13-17 lat', '13–17 lat'],
-  ['18+', 'Dorośli 18+'],
-];
+export function getAgeCategoryPresets(
+  locale: Locale = getCurrentLocale(),
+): Array<[string, string]> {
+  if (locale === 'en') {
+    return [
+      ['', 'No limit'],
+      ['4-7 yrs', '4–7 yrs'],
+      ['8-12 yrs', '8–12 yrs'],
+      ['8-17 yrs', '8–17 yrs'],
+      ['13-17 yrs', '13–17 yrs'],
+      ['18+', 'Adults 18+'],
+    ];
+  }
+  return [
+    ['', 'Bez ograniczeń'],
+    ['4-7 lat', '4–7 lat'],
+    ['8-12 lat', '8–12 lat'],
+    ['8-17 lat', '8–17 lat'],
+    ['13-17 lat', '13–17 lat'],
+    ['18+', 'Dorośli 18+'],
+  ];
+}
 
 /** Publication choice exposed to organizers: public listing or private (unpublished). */
-export const PUBLICATION_OPTIONS: Array<[ActivityStatusDto, string]> = [
-  ['published', 'Publiczne'],
-  ['draft', 'Prywatne'],
-];
+export function getPublicationOptions(
+  locale: Locale = getCurrentLocale(),
+): Array<[ActivityStatusDto, string]> {
+  if (locale === 'en') {
+    return [
+      ['published', 'Public'],
+      ['draft', 'Private'],
+    ];
+  }
+  return [
+    ['published', 'Publiczne'],
+    ['draft', 'Prywatne'],
+  ];
+}
 
 export interface InitialGroupDraft {
   key: number;
@@ -88,7 +138,16 @@ export interface ActivityForm {
 export function formatAgeCategoryInput(
   minAge: number | null,
   maxAge: number | null,
+  locale: Locale = getCurrentLocale(),
 ): string {
+  if (locale === 'en') {
+    if (minAge !== null && maxAge !== null) {
+      return minAge === maxAge ? `${minAge} yrs` : `${minAge}-${maxAge} yrs`;
+    }
+    if (minAge !== null) return `${minAge}+`;
+    if (maxAge !== null) return `up to ${maxAge} yrs`;
+    return '';
+  }
   if (minAge !== null && maxAge !== null) {
     return minAge === maxAge ? `${minAge} lat` : `${minAge}-${maxAge} lat`;
   }
@@ -97,7 +156,10 @@ export function formatAgeCategoryInput(
   return '';
 }
 
-export function parseAgeCategoryInput(raw: string): {
+export function parseAgeCategoryInput(
+  raw: string,
+  locale: Locale = getCurrentLocale(),
+): {
   minAge: number | null;
   maxAge: number | null;
 } {
@@ -113,44 +175,60 @@ export function parseAgeCategoryInput(raw: string): {
     cleaned === 'bez ograniczen' ||
     cleaned === 'wszystkie' ||
     cleaned === 'każdy' ||
-    cleaned === 'kazdy'
+    cleaned === 'kazdy' ||
+    cleaned === 'no limit' ||
+    cleaned === 'all' ||
+    cleaned === 'any' ||
+    cleaned === 'all ages'
   ) {
     return { minAge: null, maxAge: null };
   }
 
   const stripUnits = cleaned
-    .replace(/\b(lat|lata|rok|roku|r\.?\s*ż\.?|r\.?\s*z\.?)\b/g, '')
+    .replace(/\b(lat|lata|rok|roku|r\.?\s*ż\.?|r\.?\s*z\.?|yrs|yr|years|year|y\.?\s*o\.?)\b/g, '')
     .trim();
 
   const validateBound = (value: number): number => {
     if (!Number.isInteger(value) || value < 0 || value > 120) {
-      throw new Error('Wiek uczestników musi mieścić się w przedziale 0–120 lat.');
+      throw new Error(
+        trLocale(
+          locale,
+          'Wiek uczestników musi mieścić się w przedziale 0–120 lat.',
+          'Participant age must be between 0 and 120 years.',
+        ),
+      );
     }
     return value;
   };
 
-  // Range: "8-17", "8 - 17", "od 8 do 17"
+  // Range: "8-17", "8 - 17", "od 8 do 17", "from 8 to 17"
   const rangeMatch =
-    stripUnits.match(/^(?:od\s+)?(\d{1,3})\s*(?:-|do)\s*(\d{1,3})$/) ?? null;
+    stripUnits.match(/^(?:(?:od|from)\s+)?(\d{1,3})\s*(?:-|do|to)\s*(\d{1,3})$/) ?? null;
   if (rangeMatch) {
     const minAge = validateBound(Number(rangeMatch[1]));
     const maxAge = validateBound(Number(rangeMatch[2]));
     if (minAge > maxAge) {
-      throw new Error('Wiek minimalny nie może być większy niż maksymalny.');
+      throw new Error(
+        trLocale(
+          locale,
+          'Wiek minimalny nie może być większy niż maksymalny.',
+          'Minimum age cannot be greater than maximum age.',
+        ),
+      );
     }
     return { minAge, maxAge };
   }
 
-  // Minimum only: "18+", "od 12", "dorośli 18+"
+  // Minimum only: "18+", "od 12", "dorośli 18+", "adults 18+", "from 12"
   const minMatch =
-    stripUnits.match(/^(?:dorośli\s+|dorosli\s+)?(\d{1,3})\s*\+$/) ??
-    stripUnits.match(/^od\s+(\d{1,3})$/);
+    stripUnits.match(/^(?:dorośli\s+|dorosli\s+|adults?\s+)?(\d{1,3})\s*\+$/) ??
+    stripUnits.match(/^(?:od|from)\s+(\d{1,3})$/);
   if (minMatch) {
     return { minAge: validateBound(Number(minMatch[1])), maxAge: null };
   }
 
-  // Maximum only: "do 12"
-  const maxMatch = stripUnits.match(/^do\s+(\d{1,3})$/);
+  // Maximum only: "do 12", "up to 12", "to 12", "under 12"
+  const maxMatch = stripUnits.match(/^(?:do|up\s+to|to|under)\s+(\d{1,3})$/);
   if (maxMatch) {
     return { minAge: null, maxAge: validateBound(Number(maxMatch[1])) };
   }
@@ -163,11 +241,18 @@ export function parseAgeCategoryInput(raw: string): {
   }
 
   throw new Error(
-    'Podaj kategorię wiekową np. 8-17 lat, 18+ lub do 12 lat (albo zostaw puste dla każdego wieku).',
+    trLocale(
+      locale,
+      'Podaj kategorię wiekową np. 8-17 lat, 18+ lub do 12 lat (albo zostaw puste dla każdego wieku).',
+      'Enter an age category such as 8-17 yrs, 18+, or up to 12 yrs (or leave empty for all ages).',
+    ),
   );
 }
 
-export function newActivityForm(categories: CategorySummary[]): ActivityForm {
+export function newActivityForm(
+  categories: CategorySummary[],
+  locale: Locale = getCurrentLocale(),
+): ActivityForm {
   return {
     id: null,
     slug: '',
@@ -184,12 +269,20 @@ export function newActivityForm(categories: CategorySummary[]): ActivityForm {
     coverImageUrl: '',
     galleryImages: [],
     status: 'draft',
-    initialGroups: [{ key: 1, name: 'Grupa 1', capacity: '12', scheduleLabel: '' }],
+    initialGroups: [
+      {
+        key: 1,
+        name: trLocale(locale, 'Grupa 1', 'Group 1'),
+        capacity: '12',
+        scheduleLabel: '',
+      },
+    ],
   };
 }
 
 export function activityFormFromSummary(
   activity: OrganizerActivitySummary,
+  locale: Locale = getCurrentLocale(),
 ): ActivityForm {
   return {
     id: activity.id,
@@ -204,6 +297,7 @@ export function activityFormFromSummary(
     ageCategory: formatAgeCategoryInput(
       activity.min_age_years,
       activity.max_age_years,
+      locale,
     ),
     city: activity.city ?? '',
     addressLine: activity.address_line ?? '',
@@ -219,13 +313,30 @@ export function trimmedOption(raw: string): string | null {
   return trimmed ? trimmed : null;
 }
 
-export function parseOptionalPositiveInt(raw: string): number | null {
+export function parseOptionalPositiveInt(
+  raw: string,
+  locale: Locale = getCurrentLocale(),
+): number | null {
   const trimmed = raw.trim();
   if (trimmed === '') return null;
   const value = Number(trimmed);
-  if (!Number.isInteger(value)) throw new Error('Liczba miejsc musi być liczbą całkowitą.');
+  if (!Number.isInteger(value)) {
+    throw new Error(
+      trLocale(
+        locale,
+        'Liczba miejsc musi być liczbą całkowitą.',
+        'Capacity must be a whole number.',
+      ),
+    );
+  }
   if (value <= 0 || value > 10_000) {
-    throw new Error('Liczba miejsc musi być większa od zera.');
+    throw new Error(
+      trLocale(
+        locale,
+        'Liczba miejsc musi być większa od zera.',
+        'Capacity must be greater than zero.',
+      ),
+    );
   }
   return value;
 }
@@ -234,40 +345,70 @@ export function hasOrganizerAccess(roles: AccountRole[] | undefined): boolean {
   return Boolean(roles?.some((role) => role === 'organizer' || role === 'admin'));
 }
 
-export function validateGroup(group: GroupUpsertRequest): string | null {
+export function validateGroup(
+  group: GroupUpsertRequest,
+  locale: Locale = getCurrentLocale(),
+): string | null {
   const name = group.name.trim();
   if (name === '' || Array.from(name).length > 120) {
-    return 'Nazwa grupy jest wymagana (maks. 120 znaków).';
+    return trLocale(
+      locale,
+      'Nazwa grupy jest wymagana (maks. 120 znaków).',
+      'Group name is required (max 120 characters).',
+    );
   }
   if (group.capacity <= 0 || group.capacity > 10_000) {
-    return 'Liczba miejsc musi być większa od zera.';
+    return trLocale(
+      locale,
+      'Liczba miejsc musi być większa od zera.',
+      'Capacity must be greater than zero.',
+    );
   }
   if (
     group.schedule_label &&
     Array.from(group.schedule_label).length > 120
   ) {
-    return 'Etykieta harmonogramu może mieć maksymalnie 120 znaków.';
+    return trLocale(
+      locale,
+      'Etykieta harmonogramu może mieć maksymalnie 120 znaków.',
+      'Schedule label can be at most 120 characters long.',
+    );
   }
   return null;
 }
 
-export function validateActivityRequest(request: ActivityUpsertRequest): string | null {
+export function validateActivityRequest(
+  request: ActivityUpsertRequest,
+  locale: Locale = getCurrentLocale(),
+): string | null {
   const title = request.title.trim();
   if (title === '' || Array.from(title).length > 140) {
-    return 'Tytuł zajęć jest wymagany (maks. 140 znaków).';
+    return trLocale(
+      locale,
+      'Tytuł zajęć jest wymagany (maks. 140 znaków).',
+      'Activity title is required (max 140 characters).',
+    );
   }
   const summary = request.summary.trim();
   if (summary === '' || Array.from(summary).length > 280) {
-    return 'Krótki opis jest wymagany (maks. 280 znaków).';
+    return trLocale(
+      locale,
+      'Krótki opis jest wymagany (maks. 280 znaków).',
+      'Short summary is required (max 280 characters).',
+    );
   }
   if (request.description.trim() === '') {
-    return 'Pełny opis zajęć jest wymagany.';
+    return trLocale(
+      locale,
+      'Pełny opis zajęć jest wymagany.',
+      'Full activity description is required.',
+    );
   }
   if (request.category_slug.trim() === '') {
-    return 'Wybierz kategorię zajęć.';
+    return trLocale(locale, 'Wybierz kategorię zajęć.', 'Select an activity category.');
   }
   if (request.price_minor < 0) {
-    return 'Cena nie może być ujemna.';
+    return trLocale(locale, 'Cena nie może być ujemna.', 'Price cannot be negative.');
   }
   if (
     request.min_age_years !== null &&
@@ -276,39 +417,72 @@ export function validateActivityRequest(request: ActivityUpsertRequest): string 
     request.max_age_years !== undefined &&
     request.min_age_years > request.max_age_years
   ) {
-    return 'Wiek minimalny nie może być większy niż maksymalny.';
+    return trLocale(
+      locale,
+      'Wiek minimalny nie może być większy niż maksymalny.',
+      'Minimum age cannot be greater than maximum age.',
+    );
   }
   for (const age of [request.min_age_years, request.max_age_years]) {
     if (age !== null && age !== undefined && (age < 0 || age > 120)) {
-      return 'Wiek uczestników musi mieścić się w przedziale 0–120 lat.';
+      return trLocale(
+        locale,
+        'Wiek uczestników musi mieścić się w przedziale 0–120 lat.',
+        'Participant age must be between 0 and 120 years.',
+      );
     }
   }
   const slug = request.slug?.trim().toLowerCase();
   if (slug && !isValidSlug(slug)) {
-    return 'Adres (slug) może zawierać tylko małe litery, cyfry i myślniki.';
+    return trLocale(
+      locale,
+      'Adres (slug) może zawierać tylko małe litery, cyfry i myślniki.',
+      'URL slug can contain only lowercase letters, digits, and hyphens.',
+    );
   }
   if (request.initial_groups.length > 50) {
-    return 'Jednorazowo możesz utworzyć maksymalnie 50 grup.';
+    return trLocale(
+      locale,
+      'Jednorazowo możesz utworzyć maksymalnie 50 grup.',
+      'You can create at most 50 groups at once.',
+    );
   }
   for (const group of request.initial_groups) {
-    const error = validateGroup(group);
+    const error = validateGroup(group, locale);
     if (error) return error;
   }
   return null;
 }
 
-export function activityFormIntoRequest(form: ActivityForm): ActivityUpsertRequest {
-  const priceMinor = parsePriceMinorInput(form.priceZloty);
-  const { minAge, maxAge } = parseAgeCategoryInput(form.ageCategory);
+export function activityFormIntoRequest(
+  form: ActivityForm,
+  locale: Locale = getCurrentLocale(),
+): ActivityUpsertRequest {
+  const priceMinor = parsePriceMinorInput(form.priceZloty, locale);
+  const { minAge, maxAge } = parseAgeCategoryInput(form.ageCategory, locale);
 
   const initialGroups: GroupUpsertRequest[] = [];
   if (form.id === null) {
     form.initialGroups.forEach((draft, index) => {
       const name = draft.name.trim();
-      if (name === '') throw new Error(`Podaj nazwę grupy #${index + 1}.`);
-      const capacity = parseOptionalPositiveInt(draft.capacity);
+      if (name === '') {
+        throw new Error(
+          trLocale(
+            locale,
+            `Podaj nazwę grupy #${index + 1}.`,
+            `Enter a name for group #${index + 1}.`,
+          ),
+        );
+      }
+      const capacity = parseOptionalPositiveInt(draft.capacity, locale);
       if (capacity === null) {
-        throw new Error(`Podaj liczbę miejsc dla grupy „${name}”.`);
+        throw new Error(
+          trLocale(
+            locale,
+            `Podaj liczbę miejsc dla grupy „${name}”.`,
+            `Enter the capacity for group "${name}".`,
+          ),
+        );
       }
       const group: GroupUpsertRequest = {
         name,
@@ -318,7 +492,7 @@ export function activityFormIntoRequest(form: ActivityForm): ActivityUpsertReque
         ends_on: null,
         is_active: true,
       };
-      const error = validateGroup(group);
+      const error = validateGroup(group, locale);
       if (error) throw new Error(error);
       initialGroups.push(group);
     });
@@ -343,7 +517,7 @@ export function activityFormIntoRequest(form: ActivityForm): ActivityUpsertReque
     initial_groups: initialGroups,
   };
 
-  const error = validateActivityRequest(request);
+  const error = validateActivityRequest(request, locale);
   if (error) throw new Error(error);
   return request;
 }
@@ -351,6 +525,7 @@ export function activityFormIntoRequest(form: ActivityForm): ActivityUpsertReque
 export function activityRequestFromSummary(
   activity: OrganizerActivitySummary,
   status: ActivityStatusDto,
+  locale: Locale = getCurrentLocale(),
 ): ActivityUpsertRequest {
   const request: ActivityUpsertRequest = {
     slug: activity.slug,
@@ -370,7 +545,7 @@ export function activityRequestFromSummary(
     status,
     initial_groups: [],
   };
-  const error = validateActivityRequest(request);
+  const error = validateActivityRequest(request, locale);
   if (error) throw new Error(error);
   return request;
 }
@@ -381,12 +556,17 @@ export function statusTone(status: ActivityStatusDto): BadgeTone {
   return 'neutral';
 }
 
-export function sessionStatusLabel(raw: string): string {
+export function sessionStatusLabel(
+  raw: string,
+  locale: Locale = getCurrentLocale(),
+): string {
   const value = raw.trim().toLowerCase();
-  if (value === 'scheduled') return 'Zaplanowane';
-  if (value === 'cancelled' || value === 'canceled') return 'Odwołane';
-  if (value === 'completed') return 'Zakończone';
-  return value === '' ? 'Zaplanowane' : raw;
+  if (value === 'scheduled') return trLocale(locale, 'Zaplanowane', 'Scheduled');
+  if (value === 'cancelled' || value === 'canceled') {
+    return trLocale(locale, 'Odwołane', 'Cancelled');
+  }
+  if (value === 'completed') return trLocale(locale, 'Zakończone', 'Completed');
+  return value === '' ? trLocale(locale, 'Zaplanowane', 'Scheduled') : raw;
 }
 
 export function sessionStatusTone(raw: string): BadgeTone {
@@ -396,11 +576,14 @@ export function sessionStatusTone(raw: string): BadgeTone {
   return 'success';
 }
 
-export function rosterStatusLabel(raw: string): string {
+export function rosterStatusLabel(
+  raw: string,
+  locale: Locale = getCurrentLocale(),
+): string {
   const status = raw.trim().toLowerCase();
   const known: BookingStatus[] = ['confirmed', 'cancelled', 'attended', 'no_show'];
   return known.includes(status as BookingStatus)
-    ? bookingStatusLabelPl(status as BookingStatus)
+    ? bookingStatusLabelPl(status as BookingStatus, locale)
     : raw;
 }
 
@@ -418,8 +601,11 @@ export function displayInitial(name: string): string {
   return first ? first.toUpperCase() : '?';
 }
 
-export function priceLabel(activity: OrganizerActivitySummary): string {
-  return `${formatPriceMinor(activity.price_minor, activity.currency)} ${priceUnitSuffixPl(activity.price_unit)}`;
+export function priceLabel(
+  activity: OrganizerActivitySummary,
+  locale: Locale = getCurrentLocale(),
+): string {
+  return `${formatPriceMinor(activity.price_minor, activity.currency, locale)} ${priceUnitSuffixPl(activity.price_unit, locale)}`;
 }
 
 export function filteredRosterItems(

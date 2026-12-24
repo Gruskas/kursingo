@@ -20,6 +20,7 @@ import {
   MIN_BIRTH_YEAR,
   validateParticipantInput,
 } from '@/lib/validation';
+import { useLocale } from '@/providers/LocaleProvider';
 
 const INPUT_CLASS =
   'h-11 w-full rounded-[var(--radius-control)] border border-line-strong bg-surface px-3.5 text-sm text-ink placeholder:text-ink-muted shadow-xs transition-colors hover:border-brand-300 focus:border-brand-500 focus-ring';
@@ -39,6 +40,7 @@ export function AccountParticipantsTab({
   onParticipantsChange: (next: ParticipantDto[]) => void;
   onNotify: (notice: { isError: boolean; message: string }) => void;
 }) {
+  const { locale, tr } = useLocale();
   const currentYear = new Date().getFullYear();
 
   const [modalOpen, setModalOpen] = useState(false);
@@ -76,7 +78,7 @@ export function AccountParticipantsTab({
   const parsedBirthYearPreview = (() => {
     const num = Number(birthYear.trim());
     if (!birthYear.trim() || !Number.isInteger(num)) return null;
-    return ageLabelPl(num, currentYear);
+    return ageLabelPl(num, currentYear, locale);
   })();
 
   const onSubmit = async (event: FormEvent<HTMLFormElement>) => {
@@ -88,7 +90,12 @@ export function AccountParticipantsTab({
     if (trimmedYear !== '') {
       const value = Number(trimmedYear);
       if (!Number.isInteger(value)) {
-        setFormError('Rok urodzenia musi być liczbą całkowitą.');
+        setFormError(
+          tr(
+            'Rok urodzenia musi być liczbą całkowitą.',
+            'Birth year must be a whole number.',
+          ),
+        );
         return;
       }
       parsedYear = value;
@@ -120,7 +127,10 @@ export function AccountParticipantsTab({
         );
         onNotify({
           isError: false,
-          message: `Zapisano zmiany dla profilu „${participantDisplayName(updated.first_name, updated.last_name)}”.`,
+          message: tr(
+            `Zapisano zmiany dla profilu „${participantDisplayName(updated.first_name, updated.last_name)}”.`,
+            `Saved changes for "${participantDisplayName(updated.first_name, updated.last_name)}".`,
+          ),
         });
       } else {
         const created = await postJson<ParticipantInput, ParticipantDto>(
@@ -130,7 +140,10 @@ export function AccountParticipantsTab({
         onParticipantsChange([...participants, created]);
         onNotify({
           isError: false,
-          message: `Dodano uczestnika „${participantDisplayName(created.first_name, created.last_name)}”.`,
+          message: tr(
+            `Dodano uczestnika „${participantDisplayName(created.first_name, created.last_name)}”.`,
+            `Added participant "${participantDisplayName(created.first_name, created.last_name)}".`,
+          ),
         });
       }
       setModalOpen(false);
@@ -149,7 +162,10 @@ export function AccountParticipantsTab({
       onParticipantsChange(participants.filter((item) => item.id !== deleteTarget.id));
       onNotify({
         isError: false,
-        message: `Usunięto profil „${participantDisplayName(deleteTarget.first_name, deleteTarget.last_name)}”.`,
+        message: tr(
+          `Usunięto profil „${participantDisplayName(deleteTarget.first_name, deleteTarget.last_name)}”.`,
+          `Deleted profile "${participantDisplayName(deleteTarget.first_name, deleteTarget.last_name)}".`,
+        ),
       });
       setDeleteTarget(null);
     } catch (err) {
@@ -165,10 +181,13 @@ export function AccountParticipantsTab({
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="font-display text-2xl font-bold tracking-[-0.025em] text-ink">
-            Profile uczestników
+            {tr('Profile uczestników', 'Participant profiles')}
           </h1>
           <p className="mt-1 text-sm text-ink-secondary">
-            Dodaj siebie lub dzieci, aby rezerwować zajęcia jednym kliknięciem bez ponownego wpisywania danych.
+            {tr(
+              'Dodaj siebie lub dzieci, aby rezerwować zajęcia jednym kliknięciem bez ponownego wpisywania danych.',
+              'Add yourself or your children to book activities in one click without re-entering details.',
+            )}
           </p>
         </div>
         <button
@@ -177,7 +196,7 @@ export function AccountParticipantsTab({
           className={composeButtonClasses('primary', 'sm', false)}
         >
           <IconPlus className="h-4 w-4" />
-          Dodaj uczestnika
+          {tr('Dodaj uczestnika', 'Add participant')}
         </button>
       </div>
 
@@ -190,7 +209,7 @@ export function AccountParticipantsTab({
               onClick={onReload}
               className={composeButtonClasses('secondary', 'sm', false)}
             >
-              Spróbuj ponownie
+              {tr('Spróbuj ponownie', 'Try again')}
             </button>
           </div>
         </Card>
@@ -209,10 +228,13 @@ export function AccountParticipantsTab({
             <IconUsers className="h-6 w-6" />
           </div>
           <h2 className="mt-4 font-display text-lg font-semibold text-ink">
-            Brak profili uczestników
+            {tr('Brak profili uczestników', 'No participant profiles')}
           </h2>
           <p className="mx-auto mt-1.5 max-w-sm text-sm text-ink-secondary">
-            Dodaj pierwszy profil, aby móc zapisywać się na zajęcia i warsztaty.
+            {tr(
+              'Dodaj pierwszy profil, aby móc zapisywać się na zajęcia i warsztaty.',
+              'Add your first profile to start booking classes and workshops.',
+            )}
           </p>
           <div className="mt-5 flex justify-center">
             <button
@@ -221,7 +243,7 @@ export function AccountParticipantsTab({
               className={composeButtonClasses('primary', 'md', false)}
             >
               <IconPlus className="h-4 w-4" />
-              Dodaj uczestnika
+              {tr('Dodaj uczestnika', 'Add participant')}
             </button>
           </div>
         </Card>
@@ -234,7 +256,7 @@ export function AccountParticipantsTab({
             );
             const age =
               participant.birth_year !== null
-                ? ageLabelPl(participant.birth_year, currentYear)
+                ? ageLabelPl(participant.birth_year, currentYear, locale)
                 : null;
 
             return (
@@ -252,13 +274,13 @@ export function AccountParticipantsTab({
                         {fullName}
                       </h2>
                       {participant.is_self ? (
-                        <Badge tone="brand">To ja</Badge>
+                        <Badge tone="brand">{tr('To ja', 'Me')}</Badge>
                       ) : null}
                     </div>
                     <p className="mt-1 text-xs text-ink-secondary">
                       {participant.birth_year
-                        ? `Rocznik ${participant.birth_year}${age ? ` · ${age}` : ''}`
-                        : 'Nie podano roku urodzenia'}
+                        ? `${tr('Rocznik', 'Born')} ${participant.birth_year}${age ? ` · ${age}` : ''}`
+                        : tr('Nie podano roku urodzenia', 'Birth year not provided')}
                     </p>
                     {participant.notes ? (
                       <p className="mt-2.5 line-clamp-2 rounded-lg bg-surface-subtle/70 px-3 py-2 text-xs leading-relaxed text-ink-secondary">
@@ -275,7 +297,7 @@ export function AccountParticipantsTab({
                     className={composeButtonClasses('ghost', 'sm', false, 'h-8 px-2.5 text-xs')}
                   >
                     <IconEdit className="h-3.5 w-3.5" />
-                    Edytuj
+                    {tr('Edytuj', 'Edit')}
                   </button>
                   {!participant.is_self ? (
                     <button
@@ -284,7 +306,7 @@ export function AccountParticipantsTab({
                       className="inline-flex h-8 items-center gap-1.5 rounded-[var(--radius-control)] px-2.5 text-xs font-medium text-danger-600 transition-colors hover:bg-danger-50 focus-ring cursor-pointer"
                     >
                       <IconTrash className="h-3.5 w-3.5" />
-                      Usuń
+                      {tr('Usuń', 'Delete')}
                     </button>
                   ) : null}
                 </div>
@@ -297,8 +319,15 @@ export function AccountParticipantsTab({
       <Modal
         open={modalOpen}
         onClose={saving ? () => {} : () => setModalOpen(false)}
-        title={editing ? 'Edytuj uczestnika' : 'Dodaj uczestnika'}
-        subtitle="Dane te posłużą organizatorom podczas zapisu na zajęcia."
+        title={
+          editing
+            ? tr('Edytuj uczestnika', 'Edit participant')
+            : tr('Dodaj uczestnika', 'Add participant')
+        }
+        subtitle={tr(
+          'Dane te posłużą organizatorom podczas zapisu na zajęcia.',
+          'This information will be shared with organizers when you book an activity.',
+        )}
         size="md"
         footer={
           <>
@@ -308,7 +337,7 @@ export function AccountParticipantsTab({
               onClick={() => setModalOpen(false)}
               className={composeButtonClasses('secondary', 'sm', false)}
             >
-              Anuluj
+              {tr('Anuluj', 'Cancel')}
             </button>
             <button
               type="submit"
@@ -317,10 +346,10 @@ export function AccountParticipantsTab({
               className={composeButtonClasses('primary', 'sm', false)}
             >
               {saving
-                ? 'Zapisywanie...'
+                ? tr('Zapisywanie...', 'Saving...')
                 : editing
-                  ? 'Zapisz zmiany'
-                  : 'Dodaj profil'}
+                  ? tr('Zapisz zmiany', 'Save changes')
+                  : tr('Dodaj profil', 'Add profile')}
             </button>
           </>
         }
@@ -329,7 +358,7 @@ export function AccountParticipantsTab({
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="flex flex-col gap-1.5">
               <label htmlFor="participant-first-name" className="text-xs font-medium text-ink-secondary">
-                Imię *
+                {tr('Imię *', 'First name *')}
               </label>
               <input
                 id="participant-first-name"
@@ -337,20 +366,20 @@ export function AccountParticipantsTab({
                 required
                 value={firstName}
                 onChange={(event) => setFirstName(event.target.value)}
-                placeholder="np. Zofia"
+                placeholder={tr('np. Zofia', 'e.g. Sophie')}
                 className={INPUT_CLASS}
               />
             </div>
             <div className="flex flex-col gap-1.5">
               <label htmlFor="participant-last-name" className="text-xs font-medium text-ink-secondary">
-                Nazwisko
+                {tr('Nazwisko', 'Last name')}
               </label>
               <input
                 id="participant-last-name"
                 type="text"
                 value={lastName}
                 onChange={(event) => setLastName(event.target.value)}
-                placeholder="np. Kowalska"
+                placeholder={tr('np. Kowalska', 'e.g. Smith')}
                 className={INPUT_CLASS}
               />
             </div>
@@ -359,11 +388,11 @@ export function AccountParticipantsTab({
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center justify-between">
               <label htmlFor="participant-birth-year" className="text-xs font-medium text-ink-secondary">
-                Rok urodzenia
+                {tr('Rok urodzenia', 'Birth year')}
               </label>
               {parsedBirthYearPreview ? (
                 <span className="text-xs font-medium text-brand-600">
-                  Wiek: {parsedBirthYearPreview}
+                  {tr('Wiek:', 'Age:')} {parsedBirthYearPreview}
                 </span>
               ) : null}
             </div>
@@ -374,7 +403,7 @@ export function AccountParticipantsTab({
               max={currentYear}
               value={birthYear}
               onChange={(event) => setBirthYear(event.target.value)}
-              placeholder="np. 2016"
+              placeholder={tr('np. 2016', 'e.g. 2016')}
               className={INPUT_CLASS}
             />
           </div>
@@ -382,7 +411,7 @@ export function AccountParticipantsTab({
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center justify-between">
               <label htmlFor="participant-notes" className="text-xs font-medium text-ink-secondary">
-                Notatki dla organizatora
+                {tr('Notatki dla organizatora', 'Notes for organizer')}
               </label>
               <span className="text-[11px] tabular-nums text-ink-muted">
                 {Array.from(notes).length}/{MAX_PARTICIPANT_NOTES_LEN}
@@ -393,7 +422,10 @@ export function AccountParticipantsTab({
               rows={3}
               value={notes}
               onChange={(event) => setNotes(event.target.value)}
-              placeholder="np. alergie, poziom zaawansowania, ważne uwagi"
+              placeholder={tr(
+                'np. alergie, poziom zaawansowania, ważne uwagi',
+                'e.g. allergies, skill level, important notes',
+              )}
               className="w-full resize-y rounded-[var(--radius-control)] border border-line-strong bg-surface px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted shadow-xs transition-colors hover:border-brand-300 focus:border-brand-500 focus-ring"
             />
           </div>
@@ -413,13 +445,18 @@ export function AccountParticipantsTab({
         open={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
         onConfirm={() => void confirmDelete()}
-        title="Usunąć profil uczestnika?"
+        title={tr('Usunąć profil uczestnika?', 'Delete participant profile?')}
         description={
           deleteTarget
-            ? `Profil „${participantDisplayName(deleteTarget.first_name, deleteTarget.last_name)}” zostanie trwale usunięty. Profile z historią rezerwacji są chronione przed usunięciem.`
+            ? tr(
+                `Profil „${participantDisplayName(deleteTarget.first_name, deleteTarget.last_name)}” zostanie trwale usunięty. Profile z historią rezerwacji są chronione przed usunięciem.`,
+                `The profile "${participantDisplayName(deleteTarget.first_name, deleteTarget.last_name)}" will be permanently deleted. Profiles with booking history are protected from deletion.`,
+              )
             : ''
         }
-        confirmLabel={deleting ? 'Usuwanie...' : 'Tak, usuń'}
+        confirmLabel={
+          deleting ? tr('Usuwanie...', 'Deleting...') : tr('Tak, usuń', 'Yes, delete')
+        }
         tone="danger"
         busy={deleting}
       />

@@ -18,6 +18,7 @@ import {
 } from '@/components/design-system/icons';
 import { errorMessage, getJson, postJson, putJson } from '@/lib/api';
 import { activityStatusLabelPl, formatDateLocalPl } from '@/lib/format';
+import { translateCategoryName } from '@/lib/i18n';
 import type {
   ActivityStatusDto,
   AdminActivityRow,
@@ -29,6 +30,7 @@ import type {
   ModerationReportDto,
 } from '@/lib/types';
 import { useAuth } from '@/providers/AuthProvider';
+import { useLocale } from '@/providers/LocaleProvider';
 
 type AdminTab =
   | 'overview'
@@ -40,6 +42,7 @@ type AdminTab =
 
 export default function AdminPageClient() {
   const auth = useAuth();
+  const { locale, tr } = useLocale();
   const isAdmin = Boolean(auth.user?.roles.includes('admin'));
 
   const [tab, setTab] = useState<AdminTab>('overview');
@@ -127,19 +130,19 @@ export default function AdminPageClient() {
         setCatName('');
         setCatDesc('');
       },
-      'Dodano nową kategorię.',
+      tr('Dodano nową kategorię.', 'New category added.'),
     );
   };
 
   const tabs: Array<{ id: AdminTab; label: string; count?: number }> = [
-    { id: 'overview', label: 'Przegląd' },
-    { id: 'organizers', label: 'Organizatorzy', count: organizers.length },
-    { id: 'activities', label: 'Zajęcia', count: activities.length },
-    { id: 'users', label: 'Użytkownicy', count: users.length },
-    { id: 'categories', label: 'Kategorie', count: categories.length },
+    { id: 'overview', label: tr('Przegląd', 'Overview') },
+    { id: 'organizers', label: tr('Organizatorzy', 'Organizers'), count: organizers.length },
+    { id: 'activities', label: tr('Zajęcia', 'Activities'), count: activities.length },
+    { id: 'users', label: tr('Użytkownicy', 'Users'), count: users.length },
+    { id: 'categories', label: tr('Kategorie', 'Categories'), count: categories.length },
     {
       id: 'reports',
-      label: 'Zgłoszenia',
+      label: tr('Zgłoszenia', 'Reports'),
       count: reports.filter((r) => r.status === 'open').length,
     },
   ];
@@ -157,14 +160,17 @@ export default function AdminPageClient() {
                 <IconShieldCheck className="h-6 w-6" />
               </div>
               <h1 className="mt-4 font-display text-2xl font-bold text-ink">
-                Brak dostępu
+                {tr('Brak dostępu', 'Access denied')}
               </h1>
               <p className="mt-2 text-sm text-ink-secondary">
-                Ten panel jest dostępny wyłącznie dla kont z uprawnieniami administratora.
+                {tr(
+                  'Ten panel jest dostępny wyłącznie dla kont z uprawnieniami administratora.',
+                  'This panel is available only to accounts with administrator privileges.',
+                )}
               </p>
               <div className="mt-5 flex justify-center">
                 <LinkButton href="/" variant="primary" size="md">
-                  Wróć na stronę główną
+                  {tr('Wróć na stronę główną', 'Back to home')}
                 </LinkButton>
               </div>
             </Card>
@@ -173,10 +179,10 @@ export default function AdminPageClient() {
               <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-[0.08em] text-brand-600">
-                    Moderacja i zarządzanie
+                    {tr('Moderacja i zarządzanie', 'Moderation & management')}
                   </p>
                   <h1 className="mt-1 font-display text-2xl font-bold tracking-[-0.025em] text-ink sm:text-3xl">
-                    Panel administratora
+                    {tr('Panel administratora', 'Admin panel')}
                   </h1>
                 </div>
                 <button
@@ -184,7 +190,7 @@ export default function AdminPageClient() {
                   onClick={() => void loadAll()}
                   className={composeButtonClasses('secondary', 'sm', false)}
                 >
-                  Odśwież dane
+                  {tr('Odśwież dane', 'Refresh data')}
                 </button>
               </div>
 
@@ -235,6 +241,7 @@ export default function AdminPageClient() {
                   <button
                     type="button"
                     onClick={() => setNotice(null)}
+                    aria-label={tr('Zamknij powiadomienie', 'Dismiss notice')}
                     className="cursor-pointer"
                   >
                     <IconX className="h-4 w-4" />
@@ -254,11 +261,43 @@ export default function AdminPageClient() {
               ) : tab === 'overview' && overview ? (
                 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                   {[
-                    ['Użytkownicy', overview.users_count, `Aktywnych: ${overview.active_users_count}`],
-                    ['Organizatorzy', overview.organizers_count, `Zweryfikowanych: ${overview.verified_organizers_count}`],
-                    ['Zajęcia publiczne', overview.published_activities_count, `Szkice: ${overview.draft_activities_count}`],
-                    ['Rezerwacje', overview.bookings_count, `Opinie: ${overview.reviews_count}`],
-                    ['Otwarte zgłoszenia', overview.open_reports_count, 'Wymagają decyzji moderatora'],
+                    [
+                      tr('Użytkownicy', 'Users'),
+                      overview.users_count,
+                      tr(
+                        `Aktywnych: ${overview.active_users_count}`,
+                        `Active: ${overview.active_users_count}`,
+                      ),
+                    ],
+                    [
+                      tr('Organizatorzy', 'Organizers'),
+                      overview.organizers_count,
+                      tr(
+                        `Zweryfikowanych: ${overview.verified_organizers_count}`,
+                        `Verified: ${overview.verified_organizers_count}`,
+                      ),
+                    ],
+                    [
+                      tr('Zajęcia publiczne', 'Public activities'),
+                      overview.published_activities_count,
+                      tr(
+                        `Szkice: ${overview.draft_activities_count}`,
+                        `Drafts: ${overview.draft_activities_count}`,
+                      ),
+                    ],
+                    [
+                      tr('Rezerwacje', 'Bookings'),
+                      overview.bookings_count,
+                      tr(
+                        `Opinie: ${overview.reviews_count}`,
+                        `Reviews: ${overview.reviews_count}`,
+                      ),
+                    ],
+                    [
+                      tr('Otwarte zgłoszenia', 'Open reports'),
+                      overview.open_reports_count,
+                      tr('Wymagają decyzji moderatora', 'Require moderator review'),
+                    ],
                   ].map(([label, val, sub]) => (
                     <Card key={String(label)} padding="md">
                       <p className="text-xs font-medium text-ink-muted">{label}</p>
@@ -274,11 +313,21 @@ export default function AdminPageClient() {
                   <table className="min-w-full text-left text-xs">
                     <thead className="bg-surface-subtle/80 text-[11px] uppercase tracking-wider text-ink-muted">
                       <tr>
-                        <th className="px-4 py-3 font-semibold">Organizator</th>
-                        <th className="px-4 py-3 font-semibold">Miasto</th>
-                        <th className="px-4 py-3 font-semibold">Oferty</th>
-                        <th className="px-4 py-3 font-semibold">Weryfikacja</th>
-                        <th className="px-4 py-3 font-semibold text-right">Akcja</th>
+                        <th className="px-4 py-3 font-semibold">
+                          {tr('Organizator', 'Organizer')}
+                        </th>
+                        <th className="px-4 py-3 font-semibold">
+                          {tr('Miasto', 'City')}
+                        </th>
+                        <th className="px-4 py-3 font-semibold">
+                          {tr('Oferty', 'Listings')}
+                        </th>
+                        <th className="px-4 py-3 font-semibold">
+                          {tr('Weryfikacja', 'Verification')}
+                        </th>
+                        <th className="px-4 py-3 font-semibold text-right">
+                          {tr('Akcja', 'Action')}
+                        </th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-line bg-surface">
@@ -301,7 +350,9 @@ export default function AdminPageClient() {
                           </td>
                           <td className="px-4 py-3">
                             <Badge tone={org.verified ? 'success' : 'neutral'}>
-                              {org.verified ? 'Zweryfikowany' : 'Oczekuje'}
+                              {org.verified
+                                ? tr('Zweryfikowany', 'Verified')
+                                : tr('Oczekuje', 'Pending')}
                             </Badge>
                           </td>
                           <td className="px-4 py-3 text-right">
@@ -316,8 +367,14 @@ export default function AdminPageClient() {
                                       value: !org.verified,
                                     }),
                                   org.verified
-                                    ? 'Cofnięto weryfikację organizatora.'
-                                    : 'Zweryfikowano organizatora.',
+                                    ? tr(
+                                        'Cofnięto weryfikację organizatora.',
+                                        'Organizer verification revoked.',
+                                      )
+                                    : tr(
+                                        'Zweryfikowano organizatora.',
+                                        'Organizer verified.',
+                                      ),
                                 )
                               }
                               className={composeButtonClasses(
@@ -327,7 +384,9 @@ export default function AdminPageClient() {
                                 'h-8 px-3 text-xs',
                               )}
                             >
-                              {org.verified ? 'Cofnij' : 'Zweryfikuj'}
+                              {org.verified
+                                ? tr('Cofnij', 'Revoke')
+                                : tr('Zweryfikuj', 'Verify')}
                             </button>
                           </td>
                         </tr>
@@ -340,11 +399,21 @@ export default function AdminPageClient() {
                   <table className="min-w-full text-left text-xs">
                     <thead className="bg-surface-subtle/80 text-[11px] uppercase tracking-wider text-ink-muted">
                       <tr>
-                        <th className="px-4 py-3 font-semibold">Zajęcia</th>
-                        <th className="px-4 py-3 font-semibold">Kategoria</th>
-                        <th className="px-4 py-3 font-semibold">Zapisy / Opinie</th>
-                        <th className="px-4 py-3 font-semibold">Status</th>
-                        <th className="px-4 py-3 font-semibold text-right">Wyróżnienie</th>
+                        <th className="px-4 py-3 font-semibold">
+                          {tr('Zajęcia', 'Activity')}
+                        </th>
+                        <th className="px-4 py-3 font-semibold">
+                          {tr('Kategoria', 'Category')}
+                        </th>
+                        <th className="px-4 py-3 font-semibold">
+                          {tr('Zapisy / Opinie', 'Bookings / Reviews')}
+                        </th>
+                        <th className="px-4 py-3 font-semibold">
+                          {tr('Status', 'Status')}
+                        </th>
+                        <th className="px-4 py-3 font-semibold text-right">
+                          {tr('Wyróżnienie', 'Featured')}
+                        </th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-line bg-surface">
@@ -362,7 +431,7 @@ export default function AdminPageClient() {
                             </p>
                           </td>
                           <td className="px-4 py-3 text-ink-secondary">
-                            {act.category_name}
+                            {translateCategoryName(null, act.category_name, locale)}
                           </td>
                           <td className="px-4 py-3 tabular-nums text-ink-secondary">
                             {act.bookings_count} / {act.reviews_count}
@@ -371,21 +440,22 @@ export default function AdminPageClient() {
                             <select
                               value={act.status}
                               disabled={busyKey === `act-st-${act.id}`}
-                              onChange={(event) =>
+                              onChange={(event) => {
+                                const nextStatus = event.target.value as ActivityStatusDto;
                                 void runAction(
                                   `act-st-${act.id}`,
                                   () =>
                                     putJson(`/api/v1/admin/activities/${act.id}/status`, {
-                                      status: event.target.value as ActivityStatusDto,
+                                      status: nextStatus,
                                     }),
-                                  `Zmieniono status na ${activityStatusLabelPl(event.target.value as ActivityStatusDto)}.`,
-                                )
-                              }
+                                  `${tr('Zmieniono status na', 'Status changed to')} ${activityStatusLabelPl(nextStatus, locale)}.`,
+                                );
+                              }}
                               className="h-8 rounded-lg border border-line-strong bg-canvas px-2 text-xs text-ink"
                             >
-                              <option value="published">Publiczne</option>
-                              <option value="draft">Szkic</option>
-                              <option value="archived">Archiwum</option>
+                              <option value="published">{tr('Publiczne', 'Public')}</option>
+                              <option value="draft">{tr('Szkic', 'Draft')}</option>
+                              <option value="archived">{tr('Archiwum', 'Archived')}</option>
                             </select>
                           </td>
                           <td className="px-4 py-3 text-right">
@@ -400,8 +470,8 @@ export default function AdminPageClient() {
                                       value: !act.is_featured,
                                     }),
                                   act.is_featured
-                                    ? 'Usunięto wyróżnienie.'
-                                    : 'Wyróżniono ofertę.',
+                                    ? tr('Usunięto wyróżnienie.', 'Removed featured status.')
+                                    : tr('Wyróżniono ofertę.', 'Activity marked as featured.'),
                                 )
                               }
                               className={composeButtonClasses(
@@ -412,7 +482,9 @@ export default function AdminPageClient() {
                               )}
                             >
                               <IconStar className="h-3.5 w-3.5" />
-                              {act.is_featured ? 'Wyróżnione' : 'Wyróżnij'}
+                              {act.is_featured
+                                ? tr('Wyróżnione', 'Featured')
+                                : tr('Wyróżnij', 'Feature')}
                             </button>
                           </td>
                         </tr>
@@ -425,11 +497,21 @@ export default function AdminPageClient() {
                   <table className="min-w-full text-left text-xs">
                     <thead className="bg-surface-subtle/80 text-[11px] uppercase tracking-wider text-ink-muted">
                       <tr>
-                        <th className="px-4 py-3 font-semibold">Użytkownik</th>
-                        <th className="px-4 py-3 font-semibold">Role</th>
-                        <th className="px-4 py-3 font-semibold">Dołączył</th>
-                        <th className="px-4 py-3 font-semibold">Status</th>
-                        <th className="px-4 py-3 font-semibold text-right">Akcja</th>
+                        <th className="px-4 py-3 font-semibold">
+                          {tr('Użytkownik', 'User')}
+                        </th>
+                        <th className="px-4 py-3 font-semibold">
+                          {tr('Role', 'Roles')}
+                        </th>
+                        <th className="px-4 py-3 font-semibold">
+                          {tr('Dołączył', 'Joined')}
+                        </th>
+                        <th className="px-4 py-3 font-semibold">
+                          {tr('Status', 'Status')}
+                        </th>
+                        <th className="px-4 py-3 font-semibold text-right">
+                          {tr('Akcja', 'Action')}
+                        </th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-line bg-surface">
@@ -449,11 +531,13 @@ export default function AdminPageClient() {
                             </div>
                           </td>
                           <td className="px-4 py-3 text-ink-secondary tabular-nums">
-                            {formatDateLocalPl(u.created_at)}
+                            {formatDateLocalPl(u.created_at, locale)}
                           </td>
                           <td className="px-4 py-3">
                             <Badge tone={u.is_active ? 'success' : 'neutral'}>
-                              {u.is_active ? 'Aktywny' : 'Zablokowany'}
+                              {u.is_active
+                                ? tr('Aktywny', 'Active')
+                                : tr('Zablokowany', 'Suspended')}
                             </Badge>
                           </td>
                           <td className="px-4 py-3 text-right">
@@ -469,8 +553,14 @@ export default function AdminPageClient() {
                                         value: !u.is_active,
                                       }),
                                     u.is_active
-                                      ? 'Konto zostało zablokowane i wylogowane.'
-                                      : 'Konto zostało odblokowane.',
+                                      ? tr(
+                                          'Konto zostało zablokowane i wylogowane.',
+                                          'Account suspended and signed out.',
+                                        )
+                                      : tr(
+                                          'Konto zostało odblokowane.',
+                                          'Account reactivated.',
+                                        ),
                                   )
                                 }
                                 className={composeButtonClasses(
@@ -480,10 +570,14 @@ export default function AdminPageClient() {
                                   'h-8 px-3 text-xs',
                                 )}
                               >
-                                {u.is_active ? 'Zablokuj' : 'Odblokuj'}
+                                {u.is_active
+                                  ? tr('Zablokuj', 'Suspend')
+                                  : tr('Odblokuj', 'Unblock')}
                               </button>
                             ) : (
-                              <span className="text-[11px] text-ink-muted">Twoje konto</span>
+                              <span className="text-[11px] text-ink-muted">
+                                {tr('Twoje konto', 'Your account')}
+                              </span>
                             )}
                           </td>
                         </tr>
@@ -495,7 +589,7 @@ export default function AdminPageClient() {
                 <div className="space-y-5">
                   <Card padding="md">
                     <h2 className="font-display text-base font-semibold text-ink">
-                      Dodaj kategorię
+                      {tr('Dodaj kategorię', 'Add category')}
                     </h2>
                     <form
                       onSubmit={onCreateCategory}
@@ -504,7 +598,7 @@ export default function AdminPageClient() {
                       <input
                         type="text"
                         required
-                        placeholder="Slug (np. photography)"
+                        placeholder={tr('Slug (np. photography)', 'Slug (e.g. photography)')}
                         value={catSlug}
                         onChange={(e) => setCatSlug(e.target.value)}
                         className="h-10 rounded-[var(--radius-control)] border border-line-strong bg-canvas px-3 text-xs text-ink"
@@ -512,21 +606,21 @@ export default function AdminPageClient() {
                       <input
                         type="text"
                         required
-                        placeholder="Nazwa (np. Fotografia)"
+                        placeholder={tr('Nazwa (np. Fotografia)', 'Name (e.g. Photography)')}
                         value={catName}
                         onChange={(e) => setCatName(e.target.value)}
                         className="h-10 rounded-[var(--radius-control)] border border-line-strong bg-canvas px-3 text-xs text-ink"
                       />
                       <input
                         type="text"
-                        placeholder="Ikona (np. palette, code)"
+                        placeholder={tr('Ikona (np. palette, code)', 'Icon (e.g. palette, code)')}
                         value={catIcon}
                         onChange={(e) => setCatIcon(e.target.value)}
                         className="h-10 rounded-[var(--radius-control)] border border-line-strong bg-canvas px-3 text-xs text-ink"
                       />
                       <input
                         type="text"
-                        placeholder="Krótki opis"
+                        placeholder={tr('Krótki opis', 'Short description')}
                         value={catDesc}
                         onChange={(e) => setCatDesc(e.target.value)}
                         className="h-10 rounded-[var(--radius-control)] border border-line-strong bg-canvas px-3 text-xs text-ink"
@@ -537,7 +631,7 @@ export default function AdminPageClient() {
                           value={catOrder}
                           onChange={(e) => setCatOrder(e.target.value)}
                           className="h-10 w-16 rounded-[var(--radius-control)] border border-line-strong bg-canvas px-2 text-xs text-ink"
-                          title="Kolejność"
+                          title={tr('Kolejność', 'Sort order')}
                         />
                         <button
                           type="submit"
@@ -545,7 +639,7 @@ export default function AdminPageClient() {
                           className={composeButtonClasses('primary', 'sm', true)}
                         >
                           <IconPlus className="h-4 w-4" />
-                          Dodaj
+                          {tr('Dodaj', 'Add')}
                         </button>
                       </div>
                     </form>
@@ -555,18 +649,30 @@ export default function AdminPageClient() {
                     <table className="min-w-full text-left text-xs">
                       <thead className="bg-surface-subtle/80 text-[11px] uppercase tracking-wider text-ink-muted">
                         <tr>
-                          <th className="px-4 py-3 font-semibold">Nazwa / Slug</th>
-                          <th className="px-4 py-3 font-semibold">Ikona</th>
-                          <th className="px-4 py-3 font-semibold">Zajęcia</th>
-                          <th className="px-4 py-3 font-semibold">Status</th>
-                          <th className="px-4 py-3 font-semibold text-right">Akcja</th>
+                          <th className="px-4 py-3 font-semibold">
+                            {tr('Nazwa / Slug', 'Name / Slug')}
+                          </th>
+                          <th className="px-4 py-3 font-semibold">
+                            {tr('Ikona', 'Icon')}
+                          </th>
+                          <th className="px-4 py-3 font-semibold">
+                            {tr('Zajęcia', 'Activities')}
+                          </th>
+                          <th className="px-4 py-3 font-semibold">
+                            {tr('Status', 'Status')}
+                          </th>
+                          <th className="px-4 py-3 font-semibold text-right">
+                            {tr('Akcja', 'Action')}
+                          </th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-line bg-surface">
                         {categories.map((cat) => (
                           <tr key={cat.id}>
                             <td className="px-4 py-3">
-                              <p className="font-semibold text-ink">{cat.name}</p>
+                              <p className="font-semibold text-ink">
+                                {translateCategoryName(cat.slug, cat.name, locale)}
+                              </p>
                               <p className="text-[11px] text-ink-muted">{cat.slug}</p>
                             </td>
                             <td className="px-4 py-3 text-ink-secondary">{cat.icon_key}</td>
@@ -575,7 +681,9 @@ export default function AdminPageClient() {
                             </td>
                             <td className="px-4 py-3">
                               <Badge tone={cat.is_active ? 'success' : 'neutral'}>
-                                {cat.is_active ? 'Aktywna' : 'Ukryta'}
+                                {cat.is_active
+                                  ? tr('Aktywna', 'Active')
+                                  : tr('Ukryta', 'Hidden')}
                               </Badge>
                             </td>
                             <td className="px-4 py-3 text-right">
@@ -595,8 +703,8 @@ export default function AdminPageClient() {
                                         description: cat.description,
                                       }),
                                     cat.is_active
-                                      ? 'Ukryto kategorię.'
-                                      : 'Aktywowano kategorię.',
+                                      ? tr('Ukryto kategorię.', 'Category hidden.')
+                                      : tr('Aktywowano kategorię.', 'Category activated.'),
                                   )
                                 }
                                 className={composeButtonClasses(
@@ -606,7 +714,9 @@ export default function AdminPageClient() {
                                   'h-8 px-3 text-xs',
                                 )}
                               >
-                                {cat.is_active ? 'Ukryj' : 'Aktywuj'}
+                                {cat.is_active
+                                  ? tr('Ukryj', 'Hide')
+                                  : tr('Aktywuj', 'Activate')}
                               </button>
                             </td>
                           </tr>
@@ -620,7 +730,7 @@ export default function AdminPageClient() {
                   {reports.length === 0 ? (
                     <Card padding="lg" className="text-center">
                       <p className="text-sm text-ink-secondary">
-                        Brak zgłoszeń do moderacji.
+                        {tr('Brak zgłoszeń do moderacji.', 'No moderation reports.')}
                       </p>
                     </Card>
                   ) : (
@@ -639,20 +749,22 @@ export default function AdminPageClient() {
                                 }
                               >
                                 {report.status === 'open'
-                                  ? 'Otwarte'
+                                  ? tr('Otwarte', 'Open')
                                   : report.status === 'resolved'
-                                    ? 'Rozwiązane'
-                                    : 'Odrzucone'}
+                                    ? tr('Rozwiązane', 'Resolved')
+                                    : tr('Odrzucone', 'Dismissed')}
                               </Badge>
                               <Badge tone="outline">{report.target_type}</Badge>
                               <span className="text-xs text-ink-muted">
-                                {formatDateLocalPl(report.created_at)} · zgłosił(a):{' '}
-                                {report.reporter_name} ({report.reporter_email})
+                                {formatDateLocalPl(report.created_at, locale)} ·{' '}
+                                {tr('zgłosił(a):', 'reported by:')} {report.reporter_name} (
+                                {report.reporter_email})
                               </span>
                             </div>
                             {report.target_preview ? (
                               <p className="text-xs text-ink-secondary">
-                                Podgląd: <strong className="text-ink">{report.target_preview}</strong>
+                                {tr('Podgląd:', 'Preview:')}{' '}
+                                <strong className="text-ink">{report.target_preview}</strong>
                               </p>
                             ) : null}
                             <p className="text-sm text-ink">{report.reason}</p>
@@ -669,14 +781,20 @@ export default function AdminPageClient() {
                                     () =>
                                       putJson(`/api/v1/admin/reports/${report.id}`, {
                                         status: 'resolved',
-                                        resolution_note: 'Zweryfikowano przez administratora',
+                                        resolution_note: tr(
+                                          'Zweryfikowano przez administratora',
+                                          'Verified by administrator',
+                                        ),
                                       }),
-                                    'Oznaczono zgłoszenie jako rozwiązane.',
+                                    tr(
+                                      'Oznaczono zgłoszenie jako rozwiązane.',
+                                      'Report marked as resolved.',
+                                    ),
                                   )
                                 }
                                 className={composeButtonClasses('primary', 'sm', false)}
                               >
-                                Rozwiąż
+                                {tr('Rozwiąż', 'Resolve')}
                               </button>
                               <button
                                 type="button"
@@ -687,14 +805,17 @@ export default function AdminPageClient() {
                                     () =>
                                       putJson(`/api/v1/admin/reports/${report.id}`, {
                                         status: 'dismissed',
-                                        resolution_note: 'Odrzucono przez administratora',
+                                        resolution_note: tr(
+                                          'Odrzucono przez administratora',
+                                          'Dismissed by administrator',
+                                        ),
                                       }),
-                                    'Odrzucono zgłoszenie.',
+                                    tr('Odrzucono zgłoszenie.', 'Report dismissed.'),
                                   )
                                 }
                                 className={composeButtonClasses('secondary', 'sm', false)}
                               >
-                                Odrzuć
+                                {tr('Odrzuć', 'Dismiss')}
                               </button>
                             </div>
                           ) : null}

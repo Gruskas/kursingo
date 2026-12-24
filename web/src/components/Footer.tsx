@@ -1,30 +1,36 @@
+'use client';
+
 import Link from 'next/link';
 
-import { BrandMark, IconGlobe } from '@/components/design-system/icons';
+import { LanguageToggle } from '@/components/LanguageToggle';
+import { BrandMark } from '@/components/design-system/icons';
 import { Container } from '@/components/design-system/Layout';
-
-const DISCOVER_LINKS: Array<{ label: string; href: string }> = [
-  { label: 'Wszystkie zajęcia', href: '/szukaj' },
-  { label: 'Sport i ruch', href: '/szukaj?category=sport' },
-  { label: 'Języki obce', href: '/szukaj?category=languages' },
-  { label: 'Muzyka i taniec', href: '/szukaj?category=music' },
-];
-
-const ORGANIZER_LINKS: Array<{ label: string; href: string }> = [
-  { label: 'Jak zostać organizatorem', href: '/dla-organizatorow' },
-  { label: 'Jak to działa krok po kroku', href: '/dla-organizatorow#jak-to-dziala' },
-  { label: 'Narzędzia i grupy', href: '/dla-organizatorow#narzedzia' },
-  { label: 'Panel organizatora', href: '/organizer' },
-];
-
-const PLATFORM_LINKS: Array<{ label: string; href: string }> = [
-  { label: 'Jak to działa', href: '/#jak-to-dziala' },
-  { label: 'Kategorie zajęć', href: '/#kategorie' },
-  { label: 'Dla rodziców', href: '/#korzysci' },
-  { label: 'Bezpieczeństwo i prywatność', href: '/#korzysci' },
-];
+import { useLocale } from '@/providers/LocaleProvider';
 
 export function Footer() {
+  const { tr } = useLocale();
+
+  const discoverLinks: Array<{ label: string; href: string }> = [
+    { label: tr('Wszystkie zajęcia', 'All activities'), href: '/szukaj' },
+    { label: tr('Sport i ruch', 'Sports & movement'), href: '/szukaj?category=sport' },
+    { label: tr('Języki obce', 'Foreign languages'), href: '/szukaj?category=languages' },
+    { label: tr('Muzyka i taniec', 'Music & dance'), href: '/szukaj?category=music' },
+  ];
+
+  const organizerLinks: Array<{ label: string; href: string }> = [
+    { label: tr('Jak zostać organizatorem', 'Become an organizer'), href: '/dla-organizatorow' },
+    { label: tr('Jak to działa krok po kroku', 'How it works step by step'), href: '/dla-organizatorow#jak-to-dziala' },
+    { label: tr('Narzędzia i grupy', 'Tools & groups'), href: '/dla-organizatorow#narzedzia' },
+    { label: tr('Panel organizatora', 'Organizer studio'), href: '/organizer' },
+  ];
+
+  const platformLinks: Array<{ label: string; href: string }> = [
+    { label: tr('Jak to działa', 'How it works'), href: '/#jak-to-dziala' },
+    { label: tr('Kategorie zajęć', 'Activity categories'), href: '/#kategorie' },
+    { label: tr('Dla rodziców', 'For parents'), href: '/#korzysci' },
+    { label: tr('Bezpieczeństwo i prywatność', 'Safety & privacy'), href: '/#korzysci' },
+  ];
+
   return (
     <footer className="border-t border-line bg-surface">
       <Container className="py-14 lg:py-16">
@@ -37,22 +43,23 @@ export function Footer() {
               </span>
             </Link>
             <p className="mt-4 text-sm leading-relaxed text-ink-secondary">
-              Nowoczesna platforma do odkrywania, rezerwowania i zarządzania zajęciami,
-              kursami oraz warsztatami — stacjonarnie i online.
+              {tr(
+                'Nowoczesna platforma do odkrywania, rezerwowania i zarządzania zajęciami, kursami oraz warsztatami — stacjonarnie i online.',
+                'A modern platform for discovering, booking, and managing classes, courses, and workshops — in person and online.',
+              )}
             </p>
-            <div className="mt-5 inline-flex items-center gap-2 rounded-full border border-line bg-canvas px-3 py-1.5 text-xs font-medium text-ink-secondary">
-              <IconGlobe className="h-3.5 w-3.5 text-ink-muted" />
-              <span>PL · PLN</span>
+            <div className="mt-5">
+              <LanguageToggle variant="footer" />
             </div>
           </div>
 
           <div>
             <h3 className="text-xs font-semibold uppercase tracking-[0.08em] text-ink">
-              Odkrywaj
+              {tr('Odkrywaj', 'Discover')}
             </h3>
             <ul className="mt-4 space-y-2.5 text-sm text-ink-secondary">
-              {DISCOVER_LINKS.map((item) => (
-                <li key={item.label}>
+              {discoverLinks.map((item) => (
+                <li key={item.href}>
                   <Link href={item.href} className="transition-colors hover:text-brand-600">
                     {item.label}
                   </Link>
@@ -63,11 +70,11 @@ export function Footer() {
 
           <div>
             <h3 className="text-xs font-semibold uppercase tracking-[0.08em] text-ink">
-              Dla organizatorów
+              {tr('Dla organizatorów', 'For organizers')}
             </h3>
             <ul className="mt-4 space-y-2.5 text-sm text-ink-secondary">
-              {ORGANIZER_LINKS.map((item) => (
-                <li key={item.label}>
+              {organizerLinks.map((item) => (
+                <li key={item.href}>
                   <Link
                     href={item.href}
                     className="transition-colors hover:text-brand-600"
@@ -81,10 +88,10 @@ export function Footer() {
 
           <div>
             <h3 className="text-xs font-semibold uppercase tracking-[0.08em] text-ink">
-              Platforma
+              {tr('Platforma', 'Platform')}
             </h3>
             <ul className="mt-4 space-y-2.5 text-sm text-ink-secondary">
-              {PLATFORM_LINKS.map((item) => (
+              {platformLinks.map((item) => (
                 <li key={item.label}>
                   <Link href={item.href} className="transition-colors hover:text-brand-600">
                     {item.label}
@@ -96,8 +103,13 @@ export function Footer() {
         </div>
 
         <div className="mt-12 flex flex-col gap-3 border-t border-line pt-6 text-xs text-ink-muted sm:flex-row sm:items-center sm:justify-between">
-          <p>© 2026 Kursingo. Wszelkie prawa zastrzeżone.</p>
-          <p>Zajęcia, kursy i warsztaty — stacjonarnie i online.</p>
+          <p>{tr('© 2026 Kursingo. Wszelkie prawa zastrzeżone.', '© 2026 Kursingo. All rights reserved.')}</p>
+          <p>
+            {tr(
+              'Zajęcia, kursy i warsztaty — stacjonarnie i online.',
+              'Classes, courses, and workshops — in person and online.',
+            )}
+          </p>
         </div>
       </Container>
     </footer>

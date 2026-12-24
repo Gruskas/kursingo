@@ -18,28 +18,37 @@ import {
   formatPriceMinor,
   priceUnitSuffixPl,
 } from '@/lib/format';
+import { translateCategoryName, type Locale } from '@/lib/i18n';
 import type { ActivitySummary } from '@/lib/types';
 import { useFavorites } from '@/lib/useFavorites';
 import { useAuth } from '@/providers/AuthProvider';
+import { useLocale } from '@/providers/LocaleProvider';
 
-function locationLabel(activity: ActivitySummary): string {
+function locationLabel(activity: ActivitySummary, locale: Locale): string {
   if (activity.city) return activity.city;
-  return deliveryModeLabelPl(activity.delivery_mode);
+  return deliveryModeLabelPl(activity.delivery_mode, locale);
 }
 
 export function LiveActivityCard({ activity }: { activity: ActivitySummary }) {
   const router = useRouter();
   const { isLoggedIn } = useAuth();
+  const { locale, tr } = useLocale();
   const { isFavorite, toggleFavorite } = useFavorites();
 
   const fav = isFavorite(activity.id);
-  const location = locationLabel(activity);
-  const schedule = activity.next_schedule_label ?? 'Elastyczny grafik';
-  const price = formatPriceMinor(activity.price_minor, activity.currency);
-  const priceSuffix = priceUnitSuffixPl(activity.price_unit);
-  const age = formatAgeRangeOr(activity.min_age_years, activity.max_age_years);
+  const location = locationLabel(activity, locale);
+  const schedule =
+    activity.next_schedule_label ?? tr('Elastyczny grafik', 'Flexible schedule');
+  const price = formatPriceMinor(activity.price_minor, activity.currency, locale);
+  const priceSuffix = priceUnitSuffixPl(activity.price_unit, locale);
+  const age = formatAgeRangeOr(activity.min_age_years, activity.max_age_years, locale);
   const reviewsCount = activity.reviews_count ?? 0;
   const averageRating = activity.average_rating ?? null;
+  const categoryName = translateCategoryName(
+    activity.category_slug,
+    activity.category_name,
+    locale,
+  );
 
   const onFavoriteClick = (event: React.MouseEvent<HTMLButtonElement>) => {
     event.preventDefault();
@@ -78,12 +87,12 @@ export function LiveActivityCard({ activity }: { activity: ActivitySummary }) {
               tone="neutral"
               className="bg-surface/92 backdrop-blur-sm border-white/60 dark:border-white/15 text-ink"
             >
-              {activity.category_name}
+              {categoryName}
             </Badge>
             {activity.is_featured ? (
               <Badge tone="brand" className="bg-brand-500 text-white border-brand-500">
                 <IconStar className="h-3 w-3" />
-                Wyróżnione
+                {tr('Wyróżnione', 'Featured')}
               </Badge>
             ) : null}
           </div>
@@ -91,9 +100,17 @@ export function LiveActivityCard({ activity }: { activity: ActivitySummary }) {
           <button
             type="button"
             onClick={onFavoriteClick}
-            aria-label={fav ? 'Usuń z ulubionych' : 'Dodaj do ulubionych'}
+            aria-label={
+              fav
+                ? tr('Usuń z ulubionych', 'Remove from favorites')
+                : tr('Dodaj do ulubionych', 'Add to favorites')
+            }
             aria-pressed={fav}
-            title={fav ? 'Usuń z ulubionych' : 'Dodaj do ulubionych'}
+            title={
+              fav
+                ? tr('Usuń z ulubionych', 'Remove from favorites')
+                : tr('Dodaj do ulubionych', 'Add to favorites')
+            }
             className={`absolute right-3 top-3 inline-flex h-8 w-8 items-center justify-center rounded-full border backdrop-blur-sm transition-all cursor-pointer focus-ring ${
               fav
                 ? 'border-danger-600/30 bg-surface text-danger-600 shadow-xs'
@@ -117,7 +134,7 @@ export function LiveActivityCard({ activity }: { activity: ActivitySummary }) {
               ) : null}
             </span>
             <span className="shrink-0 text-ink-muted">
-              {deliveryModeLabelPl(activity.delivery_mode)}
+              {deliveryModeLabelPl(activity.delivery_mode, locale)}
             </span>
           </div>
 

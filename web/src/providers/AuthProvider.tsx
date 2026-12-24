@@ -12,6 +12,7 @@ import {
 import { usePathname, useRouter } from 'next/navigation';
 
 import { getJson, postJson } from '@/lib/api';
+import { trCurrent } from '@/lib/i18n';
 import type {
   AccountMode,
   AuthUserResponse,
@@ -231,7 +232,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (switchingMode) return;
       const currentUser = user;
       if (!currentUser) {
-        throw new Error('Wymagane logowanie.');
+        throw new Error(trCurrent('Wymagane logowanie.', 'Sign-in required.'));
       }
 
       const navigateTo = options?.navigateTo;

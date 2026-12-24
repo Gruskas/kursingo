@@ -44,6 +44,7 @@ import {
   formatIsoDatePl,
   formatTimeLocalPl,
 } from '@/lib/format';
+import { translateCategoryName } from '@/lib/i18n';
 import type {
   ActivityStatusDto,
   GroupUpsertRequest,
@@ -55,6 +56,7 @@ import type {
   RecurringSessionsRequest,
   SessionCreateRequest,
 } from '@/lib/types';
+import { useLocale } from '@/providers/LocaleProvider';
 
 type CatalogFilter = 'all' | ActivityStatusDto;
 
@@ -75,6 +77,7 @@ export function ActivitiesCatalogView({
   onChangeStatus: (activity: OrganizerActivitySummary, target: ActivityStatusDto) => void;
   onOpenRoster: (activityId: string) => void;
 }) {
+  const { locale, tr } = useLocale();
   const [filter, setFilter] = useState<CatalogFilter>('all');
   const [search, setSearch] = useState('');
 
@@ -93,23 +96,32 @@ export function ActivitiesCatalogView({
     return activities.filter((a) => {
       if (filter !== 'all' && a.status !== filter) return false;
       if (!needle) return true;
+      const catLabel = translateCategoryName(
+        a.category_slug,
+        a.category_name,
+        locale,
+      ).toLowerCase();
       return (
         a.title.toLowerCase().includes(needle) ||
         a.category_name.toLowerCase().includes(needle) ||
+        catLabel.includes(needle) ||
         (a.city ?? '').toLowerCase().includes(needle)
       );
     });
-  }, [activities, filter, search]);
+  }, [activities, filter, search, locale]);
 
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="font-display text-2xl font-bold tracking-[-0.025em] text-ink">
-            Twoje zajęcia
+            {tr('Twoje zajęcia', 'Your activities')}
           </h1>
           <p className="mt-1 text-sm text-ink-secondary">
-            Wybierz zajęcia, aby zarządzać grupami, terminami i listą zapisów.
+            {tr(
+              'Wybierz zajęcia, aby zarządzać grupami, terminami i listą zapisów.',
+              'Select an activity to manage groups, sessions, and the bookings roster.',
+            )}
           </p>
         </div>
         <button
@@ -118,7 +130,7 @@ export function ActivitiesCatalogView({
           className={composeButtonClasses('primary', 'sm', false)}
         >
           <IconPlus className="h-4 w-4" />
-          Nowe zajęcia
+          {tr('Nowe zajęcia', 'New activity')}
         </button>
       </div>
 
@@ -126,10 +138,10 @@ export function ActivitiesCatalogView({
         <div className="inline-flex w-fit flex-wrap items-center gap-1 rounded-[var(--radius-control)] border border-line bg-surface p-1 shadow-xs">
           {(
             [
-              ['all', `Wszystkie (${counts.all})`],
-              ['published', `Publiczne (${counts.published})`],
-              ['draft', `Prywatne (${counts.draft})`],
-              ['archived', `Archiwum (${counts.archived})`],
+              ['all', tr(`Wszystkie (${counts.all})`, `All (${counts.all})`)],
+              ['published', tr(`Publiczne (${counts.published})`, `Public (${counts.published})`)],
+              ['draft', tr(`Prywatne (${counts.draft})`, `Private (${counts.draft})`)],
+              ['archived', tr(`Archiwum (${counts.archived})`, `Archived (${counts.archived})`)],
             ] as const
           ).map(([value, label]) => {
             const active = filter === value;
@@ -156,8 +168,8 @@ export function ActivitiesCatalogView({
             type="search"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Szukaj po nazwie lub mieście..."
-            aria-label="Szukaj zajęć organizatora"
+            placeholder={tr('Szukaj po nazwie lub mieście...', 'Search by name or city...')}
+            aria-label={tr('Szukaj zajęć organizatora', 'Search organizer activities')}
             className="h-9 w-full rounded-[var(--radius-control)] border border-line-strong bg-surface pl-9 pr-3 text-sm text-ink placeholder:text-ink-muted shadow-xs focus:border-brand-500 focus-ring"
           />
         </div>
@@ -169,10 +181,13 @@ export function ActivitiesCatalogView({
             <IconCalendar className="h-6 w-6" />
           </div>
           <h2 className="mt-4 font-display text-lg font-semibold text-ink">
-            Stwórz swoje pierwsze zajęcia
+            {tr('Stwórz swoje pierwsze zajęcia', 'Create your first activity')}
           </h2>
           <p className="mx-auto mt-1.5 max-w-sm text-sm text-ink-secondary">
-            Dodaj opis, okładkę, grupy i terminy — a uczestnicy będą mogli od razu rezerwować miejsca online.
+            {tr(
+              'Dodaj opis, okładkę, grupy i terminy — a uczestnicy będą mogli od razu rezerwować miejsca online.',
+              'Add a description, cover photo, groups, and sessions so participants can book online right away.',
+            )}
           </p>
           <div className="mt-5 flex justify-center">
             <button
@@ -181,14 +196,17 @@ export function ActivitiesCatalogView({
               className={composeButtonClasses('primary', 'md', false)}
             >
               <IconPlus className="h-4 w-4" />
-              Nowe zajęcia
+              {tr('Nowe zajęcia', 'New activity')}
             </button>
           </div>
         </Card>
       ) : visible.length === 0 ? (
         <Card padding="md" className="text-center">
           <p className="text-sm text-ink-secondary">
-            Brak zajęć pasujących do wybranych filtrów.
+            {tr(
+              'Brak zajęć pasujących do wybranych filtrów.',
+              'No activities match the selected filters.',
+            )}
           </p>
         </Card>
       ) : (
@@ -224,16 +242,20 @@ export function ActivitiesCatalogView({
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <Badge tone={statusTone(activity.status)}>
-                        {activityStatusLabelPl(activity.status)}
+                        {activityStatusLabelPl(activity.status, locale)}
                       </Badge>
                       <span className="text-xs font-medium text-ink-muted">
-                        {activity.category_name}
+                        {translateCategoryName(
+                          activity.category_slug,
+                          activity.category_name,
+                          locale,
+                        )}
                       </span>
                       <span className="text-xs text-ink-muted">·</span>
                       <span className="text-xs text-ink-secondary">
                         {activity.city
-                          ? `${activity.city} (${deliveryModeLabelPl(activity.delivery_mode)})`
-                          : deliveryModeLabelPl(activity.delivery_mode)}
+                          ? `${activity.city} (${deliveryModeLabelPl(activity.delivery_mode, locale)})`
+                          : deliveryModeLabelPl(activity.delivery_mode, locale)}
                       </span>
                     </div>
 
@@ -247,17 +269,19 @@ export function ActivitiesCatalogView({
 
                     <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-secondary">
                       <span className="font-semibold text-ink tabular-nums">
-                        {priceLabel(activity)}
+                        {priceLabel(activity, locale)}
                       </span>
                       <span>
-                        Grupy: <strong className="text-ink">{activity.groups_count}</strong>
+                        {tr('Grupy:', 'Groups:')}{' '}
+                        <strong className="text-ink">{activity.groups_count}</strong>
                       </span>
                       <span>
-                        Nadchodzące terminy:{' '}
+                        {tr('Nadchodzące terminy:', 'Upcoming sessions:')}{' '}
                         <strong className="text-ink">{activity.upcoming_sessions_count}</strong>
                       </span>
                       <span>
-                        Zapisy: <strong className="text-ink">{activity.bookings_count}</strong>
+                        {tr('Zapisy:', 'Bookings:')}{' '}
+                        <strong className="text-ink">{activity.bookings_count}</strong>
                       </span>
                     </div>
                   </div>
@@ -268,7 +292,7 @@ export function ActivitiesCatalogView({
                       onClick={() => onSelectActivity(activity.id)}
                       className={composeButtonClasses('soft', 'sm', false, 'h-8 px-3 text-xs')}
                     >
-                      Zarządzaj
+                      {tr('Zarządzaj', 'Manage')}
                       <IconChevronRight className="h-3.5 w-3.5" />
                     </button>
                     <div className="flex flex-wrap items-center gap-1">
@@ -278,7 +302,7 @@ export function ActivitiesCatalogView({
                         className={composeButtonClasses('ghost', 'sm', false, 'h-8 px-2.5 text-xs')}
                       >
                         <IconEdit className="h-3.5 w-3.5" />
-                        Edytuj
+                        {tr('Edytuj', 'Edit')}
                       </button>
                       <button
                         type="button"
@@ -286,7 +310,7 @@ export function ActivitiesCatalogView({
                         className={composeButtonClasses('ghost', 'sm', false, 'h-8 px-2.5 text-xs')}
                       >
                         <IconUsers className="h-3.5 w-3.5" />
-                        Zapisy
+                        {tr('Zapisy', 'Bookings')}
                       </button>
                       {activity.status !== 'published' ? (
                         <button
@@ -295,7 +319,7 @@ export function ActivitiesCatalogView({
                           onClick={() => onChangeStatus(activity, 'published')}
                           className="inline-flex h-8 items-center rounded-[var(--radius-control)] px-2.5 text-xs font-medium text-success-600 transition-colors hover:bg-success-50 focus-ring disabled:opacity-50 cursor-pointer"
                         >
-                          {busy ? '...' : 'Opublikuj'}
+                          {busy ? '...' : tr('Opublikuj', 'Publish')}
                         </button>
                       ) : (
                         <button
@@ -304,7 +328,7 @@ export function ActivitiesCatalogView({
                           onClick={() => onChangeStatus(activity, 'draft')}
                           className="inline-flex h-8 items-center rounded-[var(--radius-control)] px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-subtle focus-ring disabled:opacity-50 cursor-pointer"
                         >
-                          {busy ? '...' : 'Prywatne'}
+                          {busy ? '...' : tr('Prywatne', 'Private')}
                         </button>
                       )}
                     </div>
@@ -334,6 +358,7 @@ function GroupModal({
   onSaved: (detail: OrganizerActivityDetail) => void;
   onClose: () => void;
 }) {
+  const { locale, tr } = useLocale();
   const [name, setName] = useState(group?.name ?? '');
   const [scheduleLabel, setScheduleLabel] = useState(group?.schedule_label ?? '');
   const [capacity, setCapacity] = useState(group ? String(group.capacity) : '12');
@@ -349,13 +374,13 @@ function GroupModal({
 
     let parsedCap: number | null;
     try {
-      parsedCap = parseOptionalPositiveInt(capacity);
+      parsedCap = parseOptionalPositiveInt(capacity, locale);
     } catch (err) {
       setErrorMsg(errorMessage(err));
       return;
     }
     if (parsedCap === null) {
-      setErrorMsg('Podaj liczbę miejsc w grupie.');
+      setErrorMsg(tr('Podaj liczbę miejsc w grupie.', 'Enter the seat limit for this group.'));
       return;
     }
 
@@ -368,7 +393,7 @@ function GroupModal({
       is_active: isActive,
     };
 
-    const validationErr = validateGroup(payload);
+    const validationErr = validateGroup(payload, locale);
     if (validationErr) {
       setErrorMsg(validationErr);
       return;
@@ -398,8 +423,15 @@ function GroupModal({
     <Modal
       open
       onClose={saving ? () => {} : onClose}
-      title={group ? `Edytuj grupę „${group.name}”` : 'Nowa grupa'}
-      subtitle="Ustaw nazwę, limit miejsc oraz opcjonalny harmonogram grupy."
+      title={
+        group
+          ? tr(`Edytuj grupę „${group.name}”`, `Edit group "${group.name}"`)
+          : tr('Nowa grupa', 'New group')
+      }
+      subtitle={tr(
+        'Ustaw nazwę, limit miejsc oraz opcjonalny harmonogram grupy.',
+        'Set the name, seat capacity, and optional schedule for this group.',
+      )}
       size="md"
       footer={
         <>
@@ -409,7 +441,7 @@ function GroupModal({
             onClick={onClose}
             className={composeButtonClasses('secondary', 'sm', false)}
           >
-            Anuluj
+            {tr('Anuluj', 'Cancel')}
           </button>
           <button
             type="submit"
@@ -417,7 +449,11 @@ function GroupModal({
             disabled={saving}
             className={composeButtonClasses('primary', 'sm', false)}
           >
-            {saving ? 'Zapisywanie...' : group ? 'Zapisz zmiany' : 'Utwórz grupę'}
+            {saving
+              ? tr('Zapisywanie...', 'Saving...')
+              : group
+                ? tr('Zapisz zmiany', 'Save changes')
+                : tr('Utwórz grupę', 'Create group')}
           </button>
         </>
       }
@@ -425,7 +461,7 @@ function GroupModal({
       <form id="group-modal-form" onSubmit={onSubmit} noValidate className="space-y-4">
         <div className="flex flex-col gap-1.5">
           <label htmlFor="group-name" className={LABEL_CLASS}>
-            Nazwa grupy *
+            {tr('Nazwa grupy *', 'Group name *')}
           </label>
           <input
             id="group-name"
@@ -433,7 +469,10 @@ function GroupModal({
             required
             value={name}
             onChange={(event) => setName(event.target.value)}
-            placeholder="np. Grupa początkująca (dzieci 7–10 lat)"
+            placeholder={tr(
+              'np. Grupa początkująca (dzieci 7–10 lat)',
+              'e.g. Beginner group (kids 7–10 yrs)',
+            )}
             className={INPUT_CLASS}
           />
         </div>
@@ -441,7 +480,7 @@ function GroupModal({
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="flex flex-col gap-1.5">
             <label htmlFor="group-capacity" className={LABEL_CLASS}>
-              Limit miejsc *
+              {tr('Limit miejsc *', 'Seat limit *')}
             </label>
             <input
               id="group-capacity"
@@ -456,14 +495,14 @@ function GroupModal({
           </div>
           <div className="flex flex-col gap-1.5">
             <label htmlFor="group-schedule" className={LABEL_CLASS}>
-              Etykieta harmonogramu
+              {tr('Etykieta harmonogramu', 'Schedule label')}
             </label>
             <input
               id="group-schedule"
               type="text"
               value={scheduleLabel}
               onChange={(event) => setScheduleLabel(event.target.value)}
-              placeholder="np. poniedziałki 17:00–18:30"
+              placeholder={tr('np. poniedziałki 17:00–18:30', 'e.g. Mondays 17:00–18:30')}
               className={INPUT_CLASS}
             />
           </div>
@@ -472,7 +511,7 @@ function GroupModal({
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="flex flex-col gap-1.5">
             <label htmlFor="group-starts-on" className={LABEL_CLASS}>
-              Data rozpoczęcia (opcjonalnie)
+              {tr('Data rozpoczęcia (opcjonalnie)', 'Start date (optional)')}
             </label>
             <input
               id="group-starts-on"
@@ -484,7 +523,7 @@ function GroupModal({
           </div>
           <div className="flex flex-col gap-1.5">
             <label htmlFor="group-ends-on" className={LABEL_CLASS}>
-              Data zakończenia (opcjonalnie)
+              {tr('Data zakończenia (opcjonalnie)', 'End date (optional)')}
             </label>
             <input
               id="group-ends-on"
@@ -504,7 +543,9 @@ function GroupModal({
               onChange={(event) => setIsActive(event.target.checked)}
               className="h-4 w-4 accent-brand-500"
             />
-            <span>Grupa aktywna (widoczna dla zapisów)</span>
+            <span>
+              {tr('Grupa aktywna (widoczna dla zapisów)', 'Active group (open for bookings)')}
+            </span>
           </label>
         ) : null}
 
@@ -525,16 +566,6 @@ function GroupModal({
  * Session Create / Recurring / Edit Modal
  * ========================================================================== */
 
-const WEEKDAYS_PL: Array<[number, string]> = [
-  [1, 'Pn'],
-  [2, 'Wt'],
-  [3, 'Śr'],
-  [4, 'Cz'],
-  [5, 'Pt'],
-  [6, 'Sb'],
-  [7, 'Nd'],
-];
-
 function SessionModal({
   group,
   editingSession,
@@ -546,6 +577,7 @@ function SessionModal({
   onSaved: (detail: OrganizerActivityDetail, message: string) => void;
   onClose: () => void;
 }) {
+  const { locale, tr } = useLocale();
   const isEditing = Boolean(editingSession);
   const [mode, setMode] = useState<'single' | 'recurring'>('single');
   const [startsAt, setStartsAt] = useState(
@@ -568,6 +600,27 @@ function SessionModal({
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const weekdayOptions: Array<[number, string]> =
+    locale === 'en'
+      ? [
+          [1, 'Mon'],
+          [2, 'Tue'],
+          [3, 'Wed'],
+          [4, 'Thu'],
+          [5, 'Fri'],
+          [6, 'Sat'],
+          [7, 'Sun'],
+        ]
+      : [
+          [1, 'Pn'],
+          [2, 'Wt'],
+          [3, 'Śr'],
+          [4, 'Cz'],
+          [5, 'Pt'],
+          [6, 'Sb'],
+          [7, 'Nd'],
+        ];
+
   const toggleWeekday = (day: number) => {
     setWeekdays((prev) =>
       prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day].sort((a, b) => a - b),
@@ -580,7 +633,7 @@ function SessionModal({
 
     let parsedOverride: number | null;
     try {
-      parsedOverride = parseOptionalPositiveInt(capacityOverride);
+      parsedOverride = parseOptionalPositiveInt(capacityOverride, locale);
     } catch (err) {
       setErrorMsg(errorMessage(err));
       return;
@@ -594,7 +647,12 @@ function SessionModal({
         const startRfc = datetimeLocalToRfc3339(startsAt);
         const endRfc = datetimeLocalToRfc3339(endsAt);
         if (!startRfc || !endRfc) {
-          setErrorMsg('Podaj datę i godzinę rozpoczęcia oraz zakończenia.');
+          setErrorMsg(
+            tr(
+              'Podaj datę i godzinę rozpoczęcia oraz zakończenia.',
+              'Enter both start and end date and time.',
+            ),
+          );
           setSaving(false);
           return;
         }
@@ -606,15 +664,20 @@ function SessionModal({
             capacity_override: parsedOverride,
           },
         );
-        onSaved(detail, 'Zapisano zmiany w terminie.');
+        onSaved(detail, tr('Zapisano zmiany w terminie.', 'Session changes saved.'));
       } else if (mode === 'recurring') {
         if (!startDate || !endDate) {
-          setErrorMsg('Podaj zakres dat (od – do).');
+          setErrorMsg(tr('Podaj zakres dat (od – do).', 'Enter a date range (from – to).'));
           setSaving(false);
           return;
         }
         if (weekdays.length === 0) {
-          setErrorMsg('Wybierz co najmniej jeden dzień tygodnia.');
+          setErrorMsg(
+            tr(
+              'Wybierz co najmniej jeden dzień tygodnia.',
+              'Select at least one day of the week.',
+            ),
+          );
           setSaving(false);
           return;
         }
@@ -631,12 +694,20 @@ function SessionModal({
           `/api/v1/organizer/groups/${group.id}/sessions/recurring`,
           payload,
         );
-        onSaved(detail, 'Wygenerowano cykliczne terminy zajęć.');
+        onSaved(
+          detail,
+          tr('Wygenerowano cykliczne terminy zajęć.', 'Recurring sessions generated.'),
+        );
       } else {
         const startRfc = datetimeLocalToRfc3339(startsAt);
         const endRfc = datetimeLocalToRfc3339(endsAt);
         if (!startRfc || !endRfc) {
-          setErrorMsg('Podaj datę i godzinę rozpoczęcia oraz zakończenia.');
+          setErrorMsg(
+            tr(
+              'Podaj datę i godzinę rozpoczęcia oraz zakończenia.',
+              'Enter both start and end date and time.',
+            ),
+          );
           setSaving(false);
           return;
         }
@@ -648,7 +719,7 @@ function SessionModal({
             capacity_override: parsedOverride,
           },
         );
-        onSaved(detail, 'Dodano nowy termin zajęć.');
+        onSaved(detail, tr('Dodano nowy termin zajęć.', 'New session added.'));
       }
     } catch (err) {
       setErrorMsg(errorMessage(err));
@@ -661,8 +732,15 @@ function SessionModal({
     <Modal
       open
       onClose={saving ? () => {} : onClose}
-      title={isEditing ? `Edytuj termin — ${group.name}` : `Dodaj termin — ${group.name}`}
-      subtitle={`Domyślny limit miejsc tej grupy to ${group.capacity}.`}
+      title={
+        isEditing
+          ? tr(`Edytuj termin — ${group.name}`, `Edit session — ${group.name}`)
+          : tr(`Dodaj termin — ${group.name}`, `Add session — ${group.name}`)
+      }
+      subtitle={tr(
+        `Domyślny limit miejsc tej grupy to ${group.capacity}.`,
+        `Default seat limit for this group is ${group.capacity}.`,
+      )}
       size="md"
       footer={
         <>
@@ -672,7 +750,7 @@ function SessionModal({
             onClick={onClose}
             className={composeButtonClasses('secondary', 'sm', false)}
           >
-            Anuluj
+            {tr('Anuluj', 'Cancel')}
           </button>
           <button
             type="submit"
@@ -681,12 +759,12 @@ function SessionModal({
             className={composeButtonClasses('primary', 'sm', false)}
           >
             {saving
-              ? 'Zapisywanie...'
+              ? tr('Zapisywanie...', 'Saving...')
               : isEditing
-                ? 'Zapisz zmiany'
+                ? tr('Zapisz zmiany', 'Save changes')
                 : mode === 'recurring'
-                  ? 'Wygeneruj terminy'
-                  : 'Dodaj termin'}
+                  ? tr('Wygeneruj terminy', 'Generate sessions')
+                  : tr('Dodaj termin', 'Add session')}
           </button>
         </>
       }
@@ -701,7 +779,7 @@ function SessionModal({
                 mode === 'single' ? 'bg-surface text-ink shadow-xs' : 'text-ink-secondary'
               }`}
             >
-              Pojedynczy termin
+              {tr('Pojedynczy termin', 'Single session')}
             </button>
             <button
               type="button"
@@ -710,7 +788,7 @@ function SessionModal({
                 mode === 'recurring' ? 'bg-surface text-ink shadow-xs' : 'text-ink-secondary'
               }`}
             >
-              Cykliczne terminy
+              {tr('Cykliczne terminy', 'Recurring sessions')}
             </button>
           </div>
         ) : null}
@@ -719,7 +797,7 @@ function SessionModal({
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="flex flex-col gap-1.5">
               <label htmlFor="session-starts-at" className={LABEL_CLASS}>
-                Początek *
+                {tr('Początek *', 'Start *')}
               </label>
               <input
                 id="session-starts-at"
@@ -732,7 +810,7 @@ function SessionModal({
             </div>
             <div className="flex flex-col gap-1.5">
               <label htmlFor="session-ends-at" className={LABEL_CLASS}>
-                Koniec *
+                {tr('Koniec *', 'End *')}
               </label>
               <input
                 id="session-ends-at"
@@ -749,7 +827,7 @@ function SessionModal({
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="flex flex-col gap-1.5">
                 <label htmlFor="rec-start-date" className={LABEL_CLASS}>
-                  Od daty *
+                  {tr('Od daty *', 'From date *')}
                 </label>
                 <input
                   id="rec-start-date"
@@ -762,7 +840,7 @@ function SessionModal({
               </div>
               <div className="flex flex-col gap-1.5">
                 <label htmlFor="rec-end-date" className={LABEL_CLASS}>
-                  Do daty *
+                  {tr('Do daty *', 'To date *')}
                 </label>
                 <input
                   id="rec-end-date"
@@ -776,9 +854,9 @@ function SessionModal({
             </div>
 
             <div className="space-y-1.5">
-              <span className={LABEL_CLASS}>Dni tygodnia *</span>
+              <span className={LABEL_CLASS}>{tr('Dni tygodnia *', 'Days of the week *')}</span>
               <div className="flex flex-wrap gap-1.5">
-                {WEEKDAYS_PL.map(([day, label]) => {
+                {weekdayOptions.map(([day, label]) => {
                   const selected = weekdays.includes(day);
                   return (
                     <button
@@ -801,7 +879,7 @@ function SessionModal({
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="flex flex-col gap-1.5">
                 <label htmlFor="rec-start-time" className={LABEL_CLASS}>
-                  Godzina rozpoczęcia *
+                  {tr('Godzina rozpoczęcia *', 'Start time *')}
                 </label>
                 <input
                   id="rec-start-time"
@@ -814,7 +892,7 @@ function SessionModal({
               </div>
               <div className="flex flex-col gap-1.5">
                 <label htmlFor="rec-end-time" className={LABEL_CLASS}>
-                  Godzina zakończenia *
+                  {tr('Godzina zakończenia *', 'End time *')}
                 </label>
                 <input
                   id="rec-end-time"
@@ -827,14 +905,17 @@ function SessionModal({
               </div>
             </div>
             <p className="text-[11px] text-ink-muted">
-              Jednorazowo można wygenerować do 52 przyszłych terminów.
+              {tr(
+                'Jednorazowo można wygenerować do 52 przyszłych terminów.',
+                'You can generate up to 52 future sessions at once.',
+              )}
             </p>
           </div>
         )}
 
         <div className="flex flex-col gap-1.5">
           <label htmlFor="session-capacity-override" className={LABEL_CLASS}>
-            Indywidualny limit miejsc (opcjonalnie)
+            {tr('Indywidualny limit miejsc (opcjonalnie)', 'Custom seat limit (optional)')}
           </label>
           <input
             id="session-capacity-override"
@@ -843,7 +924,10 @@ function SessionModal({
             max={10000}
             value={capacityOverride}
             onChange={(event) => setCapacityOverride(event.target.value)}
-            placeholder={`Domyślnie ${group.capacity} (wg grupy)`}
+            placeholder={tr(
+              `Domyślnie ${group.capacity} (wg grupy)`,
+              `Default ${group.capacity} (from group)`,
+            )}
             className={INPUT_CLASS}
           />
         </div>
@@ -896,6 +980,7 @@ export function ActivityWorkspaceView({
   onLoadRoster: (activityId: string) => void;
   onNotify: (notice: { isError: boolean; message: string }) => void;
 }) {
+  const { locale, tr } = useLocale();
   const { activity } = detail;
   const busy = statusBusy === activity.id;
 
@@ -934,7 +1019,10 @@ export function ActivityWorkspaceView({
       );
       onDetailUpdated(updated);
       setDeleteGroupTarget(null);
-      onNotify({ isError: false, message: 'Grupa została usunięta.' });
+      onNotify({
+        isError: false,
+        message: tr('Grupa została usunięta.', 'Group has been deleted.'),
+      });
     } catch (err) {
       onNotify({ isError: true, message: errorMessage(err) });
       setDeleteGroupTarget(null);
@@ -967,7 +1055,10 @@ export function ActivityWorkspaceView({
       );
       if (updated) onDetailUpdated(updated);
       setCancelSessionTarget(null);
-      onNotify({ isError: false, message: 'Termin został odwołany.' });
+      onNotify({
+        isError: false,
+        message: tr('Termin został odwołany.', 'Session has been cancelled.'),
+      });
     } catch (err) {
       onNotify({ isError: true, message: errorMessage(err) });
     } finally {
@@ -975,7 +1066,7 @@ export function ActivityWorkspaceView({
     }
   };
 
-  const ageLabel = formatAgeRangePl(activity.min_age_years, activity.max_age_years);
+  const ageLabel = formatAgeRangePl(activity.min_age_years, activity.max_age_years, locale);
 
   return (
     <div className="space-y-6">
@@ -987,7 +1078,7 @@ export function ActivityWorkspaceView({
           className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-secondary transition-colors hover:text-brand-600 focus-ring cursor-pointer"
         >
           <IconArrowLeft className="h-3.5 w-3.5" />
-          Wróć do listy zajęć
+          {tr('Wróć do listy zajęć', 'Back to activities list')}
         </button>
 
         <Card padding="md">
@@ -1011,18 +1102,24 @@ export function ActivityWorkspaceView({
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge tone={statusTone(activity.status)}>
-                    {activityStatusLabelPl(activity.status)}
+                    {activityStatusLabelPl(activity.status, locale)}
                   </Badge>
-                  <Badge tone="neutral">{activity.category_name}</Badge>
+                  <Badge tone="neutral">
+                    {translateCategoryName(
+                      activity.category_slug,
+                      activity.category_name,
+                      locale,
+                    )}
+                  </Badge>
                   <span className="text-xs font-semibold text-ink tabular-nums">
-                    {priceLabel(activity)}
+                    {priceLabel(activity, locale)}
                   </span>
                 </div>
                 <h1 className="mt-1.5 font-display text-xl font-bold tracking-[-0.02em] text-ink sm:text-2xl">
                   {activity.title}
                 </h1>
                 <p className="mt-1 text-xs text-ink-secondary">
-                  {deliveryModeLabelPl(activity.delivery_mode)}
+                  {deliveryModeLabelPl(activity.delivery_mode, locale)}
                   {activity.city ? ` · ${activity.city}` : ''}
                   {ageLabel ? ` · ${ageLabel}` : ''}
                 </p>
@@ -1036,7 +1133,7 @@ export function ActivityWorkspaceView({
                   className={composeButtonClasses('soft', 'sm', false)}
                 >
                   <IconMessage className="h-4 w-4" />
-                  Czat ogólny
+                  {tr('Czat ogólny', 'General chat')}
                 </Link>
               ) : null}
 
@@ -1046,7 +1143,7 @@ export function ActivityWorkspaceView({
                   className={composeButtonClasses('secondary', 'sm', false)}
                 >
                   <IconExternalLink className="h-4 w-4" />
-                  Podgląd
+                  {tr('Podgląd', 'Preview')}
                 </Link>
               ) : null}
 
@@ -1056,7 +1153,7 @@ export function ActivityWorkspaceView({
                 className={composeButtonClasses('secondary', 'sm', false)}
               >
                 <IconEdit className="h-4 w-4" />
-                Edytuj
+                {tr('Edytuj', 'Edit')}
               </button>
 
               {activity.status !== 'published' ? (
@@ -1066,7 +1163,9 @@ export function ActivityWorkspaceView({
                   onClick={() => onStatus(activity, 'published')}
                   className={composeButtonClasses('primary', 'sm', false)}
                 >
-                  {busy ? 'Zapisywanie...' : 'Opublikuj'}
+                  {busy
+                    ? tr('Zapisywanie...', 'Saving...')
+                    : tr('Opublikuj', 'Publish')}
                 </button>
               ) : (
                 <button
@@ -1075,7 +1174,7 @@ export function ActivityWorkspaceView({
                   onClick={() => onStatus(activity, 'draft')}
                   className={composeButtonClasses('ghost', 'sm', false)}
                 >
-                  {busy ? '...' : 'Ustaw prywatne'}
+                  {busy ? '...' : tr('Ustaw prywatne', 'Set private')}
                 </button>
               )}
             </div>
@@ -1085,9 +1184,21 @@ export function ActivityWorkspaceView({
           <div className="mt-5 flex gap-1 overflow-x-auto border-t border-line pt-4">
             {(
               [
-                ['groups', `Grupy i terminy (${detail.groups.length})`],
-                ['roster', `Zapisy (${activity.bookings_count})`],
-                ['summary', 'Podsumowanie oferty'],
+                [
+                  'groups',
+                  tr(
+                    `Grupy i terminy (${detail.groups.length})`,
+                    `Groups & sessions (${detail.groups.length})`,
+                  ),
+                ],
+                [
+                  'roster',
+                  tr(
+                    `Zapisy (${activity.bookings_count})`,
+                    `Bookings (${activity.bookings_count})`,
+                  ),
+                ],
+                ['summary', tr('Podsumowanie oferty', 'Listing summary')],
               ] as const
             ).map(([id, label]) => {
               const active = subTab === id;
@@ -1116,10 +1227,13 @@ export function ActivityWorkspaceView({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="font-display text-lg font-bold text-ink">
-                Grupy i harmonogram terminów
+                {tr('Grupy i harmonogram terminów', 'Groups & session schedule')}
               </h2>
               <p className="text-xs text-ink-secondary">
-                Każda grupa posiada własny czat i listę nadchodzących spotkań.
+                {tr(
+                  'Każda grupa posiada własny czat i listę nadchodzących spotkań.',
+                  'Each group has its own chat and list of upcoming sessions.',
+                )}
               </p>
             </div>
             <button
@@ -1128,17 +1242,23 @@ export function ActivityWorkspaceView({
               className={composeButtonClasses('primary', 'sm', false)}
             >
               <IconPlus className="h-4 w-4" />
-              Nowa grupa
+              {tr('Nowa grupa', 'New group')}
             </button>
           </div>
 
           {detail.groups.length === 0 ? (
             <Card padding="lg" className="text-center">
               <p className="text-sm font-medium text-ink">
-                Te zajęcia nie mają jeszcze żadnej grupy
+                {tr(
+                  'Te zajęcia nie mają jeszcze żadnej grupy',
+                  'This activity has no groups yet',
+                )}
               </p>
               <p className="mt-1 text-xs text-ink-secondary">
-                Dodaj pierwszą grupę, a następnie zaplanuj w niej terminy spotkań.
+                {tr(
+                  'Dodaj pierwszą grupę, a następnie zaplanuj w niej terminy spotkań.',
+                  'Add your first group, then schedule sessions for it.',
+                )}
               </p>
               <div className="mt-4 flex justify-center">
                 <button
@@ -1147,7 +1267,7 @@ export function ActivityWorkspaceView({
                   className={composeButtonClasses('primary', 'sm', false)}
                 >
                   <IconPlus className="h-4 w-4" />
-                  Dodaj grupę
+                  {tr('Dodaj grupę', 'Add group')}
                 </button>
               </div>
             </Card>
@@ -1162,16 +1282,23 @@ export function ActivityWorkspaceView({
                           {group.name}
                         </h3>
                         <Badge tone={group.is_active ? 'success' : 'neutral'}>
-                          {group.is_active ? 'Aktywna' : 'Nieaktywna'}
+                          {group.is_active
+                            ? tr('Aktywna', 'Active')
+                            : tr('Nieaktywna', 'Inactive')}
                         </Badge>
-                        <Badge tone="outline">Miejsca: {group.capacity}</Badge>
+                        <Badge tone="outline">
+                          {tr(`Miejsca: ${group.capacity}`, `Seats: ${group.capacity}`)}
+                        </Badge>
                       </div>
                       <p className="mt-1 text-xs text-ink-secondary">
-                        {group.schedule_label || 'Brak etykiety harmonogramu'}
+                        {group.schedule_label ||
+                          tr('Brak etykiety harmonogramu', 'No schedule label')}
                         {group.starts_on
-                          ? ` · od ${formatIsoDatePl(group.starts_on)}`
+                          ? ` · ${tr('od', 'from')} ${formatIsoDatePl(group.starts_on, locale)}`
                           : ''}
-                        {group.ends_on ? ` do ${formatIsoDatePl(group.ends_on)}` : ''}
+                        {group.ends_on
+                          ? ` ${tr('do', 'to')} ${formatIsoDatePl(group.ends_on, locale)}`
+                          : ''}
                       </p>
                     </div>
 
@@ -1182,7 +1309,7 @@ export function ActivityWorkspaceView({
                           className={composeButtonClasses('soft', 'sm', false, 'h-8 px-3 text-xs')}
                         >
                           <IconMessage className="h-3.5 w-3.5" />
-                          Czat grupy
+                          {tr('Czat grupy', 'Group chat')}
                         </Link>
                       ) : null}
                       <button
@@ -1191,16 +1318,16 @@ export function ActivityWorkspaceView({
                         className={composeButtonClasses('secondary', 'sm', false, 'h-8 px-3 text-xs')}
                       >
                         <IconEdit className="h-3.5 w-3.5" />
-                        Edytuj
+                        {tr('Edytuj', 'Edit')}
                       </button>
                       <button
                         type="button"
                         onClick={() => setDeleteGroupTarget(group)}
-                        title="Usuń pustą grupę"
+                        title={tr('Usuń pustą grupę', 'Delete empty group')}
                         className="inline-flex h-8 items-center gap-1 rounded-[var(--radius-control)] px-2.5 text-xs font-medium text-danger-600 transition-colors hover:bg-danger-50 focus-ring cursor-pointer"
                       >
                         <IconTrash className="h-3.5 w-3.5" />
-                        Usuń
+                        {tr('Usuń', 'Delete')}
                       </button>
                       <button
                         type="button"
@@ -1208,24 +1335,35 @@ export function ActivityWorkspaceView({
                         className={composeButtonClasses('primary', 'sm', false, 'h-8 px-3 text-xs')}
                       >
                         <IconPlus className="h-3.5 w-3.5" />
-                        Dodaj termin
+                        {tr('Dodaj termin', 'Add session')}
                       </button>
                     </div>
                   </div>
 
                   {group.sessions.length === 0 ? (
                     <div className="rounded-xl border border-dashed border-line-strong bg-canvas/50 px-4 py-5 text-center text-xs text-ink-secondary">
-                      Brak zaplanowanych terminów w tej grupie. Kliknij „Dodaj termin”, aby otworzyć zapisy.
+                      {tr(
+                        'Brak zaplanowanych terminów w tej grupie. Kliknij „Dodaj termin”, aby otworzyć zapisy.',
+                        'No sessions scheduled in this group yet. Click "Add session" to open bookings.',
+                      )}
                     </div>
                   ) : (
                     <div className="overflow-x-auto rounded-xl border border-line">
                       <table className="min-w-full text-left text-xs">
                         <thead className="bg-surface-subtle/80 text-[11px] uppercase tracking-wider text-ink-muted">
                           <tr>
-                            <th className="px-4 py-2.5 font-semibold">Termin</th>
-                            <th className="px-4 py-2.5 font-semibold">Obłożenie</th>
-                            <th className="px-4 py-2.5 font-semibold">Status</th>
-                            <th className="px-4 py-2.5 font-semibold text-right">Akcja</th>
+                            <th className="px-4 py-2.5 font-semibold">
+                              {tr('Termin', 'Session')}
+                            </th>
+                            <th className="px-4 py-2.5 font-semibold">
+                              {tr('Obłożenie', 'Occupancy')}
+                            </th>
+                            <th className="px-4 py-2.5 font-semibold">
+                              {tr('Status', 'Status')}
+                            </th>
+                            <th className="px-4 py-2.5 font-semibold text-right">
+                              {tr('Akcja', 'Action')}
+                            </th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-line bg-surface">
@@ -1245,7 +1383,7 @@ export function ActivityWorkspaceView({
                                 className="transition-colors hover:bg-surface-subtle/40"
                               >
                                 <td className="px-4 py-3 font-medium text-ink tabular-nums">
-                                  {formatDatetimeLocalPl(session.starts_at)} –{' '}
+                                  {formatDatetimeLocalPl(session.starts_at, locale)} –{' '}
                                   {formatTimeLocalPl(session.ends_at)}
                                 </td>
                                 <td className="px-4 py-3">
@@ -1264,7 +1402,7 @@ export function ActivityWorkspaceView({
                                 </td>
                                 <td className="px-4 py-3">
                                   <Badge tone={sessionStatusTone(session.status)}>
-                                    {sessionStatusLabel(session.status)}
+                                    {sessionStatusLabel(session.status, locale)}
                                   </Badge>
                                 </td>
                                 <td className="px-4 py-3 text-right">
@@ -1280,7 +1418,7 @@ export function ActivityWorkspaceView({
                                         }
                                         className="rounded-lg px-2 py-1 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-subtle hover:text-ink focus-ring cursor-pointer"
                                       >
-                                        Edytuj
+                                        {tr('Edytuj', 'Edit')}
                                       </button>
                                       <button
                                         type="button"
@@ -1292,7 +1430,7 @@ export function ActivityWorkspaceView({
                                         }
                                         className="rounded-lg px-2 py-1 text-xs font-medium text-danger-600 transition-colors hover:bg-danger-50 focus-ring cursor-pointer"
                                       >
-                                        Odwołaj
+                                        {tr('Odwołaj', 'Cancel')}
                                       </button>
                                     </div>
                                   ) : (
@@ -1325,7 +1463,7 @@ export function ActivityWorkspaceView({
         <Card padding="lg" className="space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="font-display text-lg font-bold text-ink">
-              Szczegóły oferty
+              {tr('Szczegóły oferty', 'Listing details')}
             </h2>
             <div className="flex flex-wrap items-center gap-2">
               {activity.bookings_count === 0 ? (
@@ -1335,7 +1473,7 @@ export function ActivityWorkspaceView({
                   className="inline-flex h-9 items-center gap-1.5 rounded-[var(--radius-control)] border border-danger-600/30 px-3 text-xs font-medium text-danger-600 transition-colors hover:bg-danger-50 focus-ring cursor-pointer"
                 >
                   <IconTrash className="h-3.5 w-3.5" />
-                  Usuń zajęcia
+                  {tr('Usuń zajęcia', 'Delete activity')}
                 </button>
               ) : null}
               {activity.status !== 'archived' ? (
@@ -1345,7 +1483,7 @@ export function ActivityWorkspaceView({
                   onClick={() => onStatus(activity, 'archived')}
                   className="inline-flex h-9 items-center rounded-[var(--radius-control)] border border-line-strong px-3 text-xs font-medium text-ink-secondary transition-colors hover:border-danger-600/30 hover:bg-danger-50 hover:text-danger-600 focus-ring cursor-pointer"
                 >
-                  Zarchiwizuj zajęcia
+                  {tr('Zarchiwizuj zajęcia', 'Archive activity')}
                 </button>
               ) : null}
               <button
@@ -1354,7 +1492,7 @@ export function ActivityWorkspaceView({
                 className={composeButtonClasses('primary', 'sm', false)}
               >
                 <IconEdit className="h-4 w-4" />
-                Edytuj dane
+                {tr('Edytuj dane', 'Edit details')}
               </button>
             </div>
           </div>
@@ -1363,7 +1501,7 @@ export function ActivityWorkspaceView({
             <div className="space-y-4">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-[0.06em] text-ink-muted">
-                  Krótki opis
+                  {tr('Krótki opis', 'Short summary')}
                 </p>
                 <p className="mt-1.5 text-sm leading-relaxed text-ink">
                   {activity.summary}
@@ -1371,7 +1509,7 @@ export function ActivityWorkspaceView({
               </div>
               <div>
                 <p className="text-xs font-semibold uppercase tracking-[0.06em] text-ink-muted">
-                  Pełny opis
+                  {tr('Pełny opis', 'Full description')}
                 </p>
                 <p className="mt-1.5 whitespace-pre-line text-sm leading-relaxed text-ink-secondary">
                   {activity.description}
@@ -1381,24 +1519,24 @@ export function ActivityWorkspaceView({
 
             <dl className="space-y-3 rounded-2xl border border-line bg-canvas/60 p-4 text-sm">
               <div className="flex justify-between gap-3">
-                <dt className="text-ink-muted">Cena</dt>
-                <dd className="font-semibold text-ink">{priceLabel(activity)}</dd>
+                <dt className="text-ink-muted">{tr('Cena', 'Price')}</dt>
+                <dd className="font-semibold text-ink">{priceLabel(activity, locale)}</dd>
               </div>
               <div className="flex justify-between gap-3">
-                <dt className="text-ink-muted">Forma</dt>
+                <dt className="text-ink-muted">{tr('Forma', 'Format')}</dt>
                 <dd className="font-medium text-ink">
-                  {deliveryModeLabelPl(activity.delivery_mode)}
+                  {deliveryModeLabelPl(activity.delivery_mode, locale)}
                 </dd>
               </div>
               <div className="flex justify-between gap-3">
-                <dt className="text-ink-muted">Wiek</dt>
+                <dt className="text-ink-muted">{tr('Wiek', 'Age')}</dt>
                 <dd className="font-medium text-ink">
-                  {ageLabel ?? 'Wszystkie grupy wiekowe'}
+                  {ageLabel ?? tr('Wszystkie grupy wiekowe', 'All age groups')}
                 </dd>
               </div>
               {activity.city ? (
                 <div className="flex justify-between gap-3">
-                  <dt className="text-ink-muted">Lokalizacja</dt>
+                  <dt className="text-ink-muted">{tr('Lokalizacja', 'Location')}</dt>
                   <dd className="inline-flex items-center gap-1 text-right font-medium text-ink">
                     <IconMapPin className="h-3.5 w-3.5 text-ink-muted" />
                     {activity.city}
@@ -1407,14 +1545,14 @@ export function ActivityWorkspaceView({
               ) : null}
               {activity.address_line ? (
                 <div className="flex justify-between gap-3">
-                  <dt className="text-ink-muted">Adres</dt>
+                  <dt className="text-ink-muted">{tr('Adres', 'Address')}</dt>
                   <dd className="text-right font-medium text-ink">
                     {activity.address_line}
                   </dd>
                 </div>
               ) : null}
               <div className="flex justify-between gap-3 border-t border-line pt-3">
-                <dt className="text-ink-muted">Slug</dt>
+                <dt className="text-ink-muted">{tr('Slug', 'Slug')}</dt>
                 <dd>
                   <code className="rounded bg-surface px-1.5 py-0.5 text-xs text-ink-secondary">
                     /zajecia/{activity.slug}
@@ -1436,8 +1574,11 @@ export function ActivityWorkspaceView({
             onNotify({
               isError: false,
               message: groupModal.group
-                ? 'Zapisano zmiany w grupie.'
-                : 'Utworzono nową grupę wraz z czatem grupowym.',
+                ? tr('Zapisano zmiany w grupie.', 'Group changes saved.')
+                : tr(
+                    'Utworzono nową grupę wraz z czatem grupowym.',
+                    'New group created along with its group chat.',
+                  ),
             });
           }}
           onClose={() => setGroupModal({ open: false, group: null })}
@@ -1461,14 +1602,21 @@ export function ActivityWorkspaceView({
         open={Boolean(deleteGroupTarget)}
         onClose={() => setDeleteGroupTarget(null)}
         onConfirm={() => void confirmDeleteGroup()}
-        title="Usunąć grupę?"
+        title={tr('Usunąć grupę?', 'Delete group?')}
         description={
           deleteGroupTarget
-            ? `Grupa „${deleteGroupTarget.name}” zostanie trwale usunięta wraz z niezarezerwowanymi terminami. Usunięcie jest możliwe tylko, gdy grupa nie ma żadnych zapisów.`
+            ? tr(
+                `Grupa „${deleteGroupTarget.name}” zostanie trwale usunięta wraz z niezarezerwowanymi terminami. Usunięcie jest możliwe tylko, gdy grupa nie ma żadnych zapisów.`,
+                `Group "${deleteGroupTarget.name}" will be permanently deleted along with its unbooked sessions. Deletion is only possible when the group has no bookings.`,
+              )
             : ''
         }
-        confirmLabel={deletingGroup ? 'Usuwanie...' : 'Tak, usuń grupę'}
-        cancelLabel="Anuluj"
+        confirmLabel={
+          deletingGroup
+            ? tr('Usuwanie...', 'Deleting...')
+            : tr('Tak, usuń grupę', 'Yes, delete group')
+        }
+        cancelLabel={tr('Anuluj', 'Cancel')}
         tone="danger"
         busy={deletingGroup}
       />
@@ -1477,10 +1625,17 @@ export function ActivityWorkspaceView({
         open={deleteActivityOpen}
         onClose={() => setDeleteActivityOpen(false)}
         onConfirm={() => void confirmDeleteActivity()}
-        title="Trwale usunąć zajęcia?"
-        description={`Zajęcia „${activity.title}” zostaną trwale usunięte wraz z grupami i terminami. Tej operacji nie można cofnąć.`}
-        confirmLabel={deletingActivity ? 'Usuwanie...' : 'Tak, usuń zajęcia'}
-        cancelLabel="Anuluj"
+        title={tr('Trwale usunąć zajęcia?', 'Permanently delete activity?')}
+        description={tr(
+          `Zajęcia „${activity.title}” zostaną trwale usunięte wraz z grupami i terminami. Tej operacji nie można cofnąć.`,
+          `Activity "${activity.title}" will be permanently deleted along with its groups and sessions. This action cannot be undone.`,
+        )}
+        confirmLabel={
+          deletingActivity
+            ? tr('Usuwanie...', 'Deleting...')
+            : tr('Tak, usuń zajęcia', 'Yes, delete activity')
+        }
+        cancelLabel={tr('Anuluj', 'Cancel')}
         tone="danger"
         busy={deletingActivity}
       />
@@ -1489,18 +1644,29 @@ export function ActivityWorkspaceView({
         open={Boolean(cancelSessionTarget)}
         onClose={() => setCancelSessionTarget(null)}
         onConfirm={() => void confirmDeleteSession()}
-        title="Odwołać termin?"
+        title={tr('Odwołać termin?', 'Cancel session?')}
         description={
           cancelSessionTarget
-            ? `Termin ${formatDatetimeLocalPl(cancelSessionTarget.session.starts_at)} w grupie „${cancelSessionTarget.groupName}” zostanie odwołany${
-                cancelSessionTarget.session.booked_count > 0
-                  ? ` wraz z ${cancelSessionTarget.session.booked_count} aktywnymi rezerwacjami.`
-                  : '.'
-              } Tej operacji nie można cofnąć.`
+            ? tr(
+                `Termin ${formatDatetimeLocalPl(cancelSessionTarget.session.starts_at, 'pl')} w grupie „${cancelSessionTarget.groupName}” zostanie odwołany${
+                  cancelSessionTarget.session.booked_count > 0
+                    ? ` wraz z ${cancelSessionTarget.session.booked_count} aktywnymi rezerwacjami.`
+                    : '.'
+                } Tej operacji nie można cofnąć.`,
+                `The session on ${formatDatetimeLocalPl(cancelSessionTarget.session.starts_at, 'en')} in group "${cancelSessionTarget.groupName}" will be cancelled${
+                  cancelSessionTarget.session.booked_count > 0
+                    ? ` along with ${cancelSessionTarget.session.booked_count} active booking${cancelSessionTarget.session.booked_count === 1 ? '' : 's'}.`
+                    : '.'
+                } This action cannot be undone.`,
+              )
             : ''
         }
-        confirmLabel={cancellingSession ? 'Odwoływanie...' : 'Tak, odwołaj termin'}
-        cancelLabel="Zachowaj termin"
+        confirmLabel={
+          cancellingSession
+            ? tr('Odwoływanie...', 'Cancelling...')
+            : tr('Tak, odwołaj termin', 'Yes, cancel session')
+        }
+        cancelLabel={tr('Zachowaj termin', 'Keep session')}
         tone="danger"
         busy={cancellingSession}
       />

@@ -21,6 +21,7 @@ import {
   displayInitial,
   trimmedOption,
 } from '@/components/organizer/shared';
+import { useLocale } from '@/providers/LocaleProvider';
 
 export function OrganizerProfileView({
   profile,
@@ -33,6 +34,7 @@ export function OrganizerProfileView({
   avatarUrl: string | null;
   onSaved: (profile: OrganizerProfileDto) => void;
 }) {
+  const { tr } = useLocale();
   const [displayName, setDisplayName] = useState(profile.display_name);
   const [bio, setBio] = useState(profile.bio ?? '');
   const [city, setCity] = useState(profile.city ?? '');
@@ -85,10 +87,13 @@ export function OrganizerProfileView({
     <div className="space-y-6">
       <div>
         <h1 className="font-display text-2xl font-bold tracking-[-0.025em] text-ink">
-          Profil organizatora
+          {tr('Profil organizatora', 'Organizer profile')}
         </h1>
         <p className="mt-1 text-sm text-ink-secondary">
-          Informacje widoczne publicznie na stronach Twoich zajęć i przy kontakcie z uczestnikami.
+          {tr(
+            'Informacje widoczne publicznie na stronach Twoich zajęć i przy kontakcie z uczestnikami.',
+            'Information publicly displayed on your activity pages and when messaging participants.',
+          )}
         </p>
       </div>
 
@@ -98,7 +103,7 @@ export function OrganizerProfileView({
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="flex flex-col gap-1.5 sm:col-span-2">
                 <label htmlFor="organizer-profile-name" className={LABEL_CLASS}>
-                  Nazwa organizatora lub szkoły *
+                  {tr('Nazwa organizatora lub szkoły *', 'Organizer or school name *')}
                 </label>
                 <input
                   id="organizer-profile-name"
@@ -106,49 +111,55 @@ export function OrganizerProfileView({
                   required
                   value={displayName}
                   onChange={(event) => setDisplayName(event.target.value)}
-                  placeholder="np. Pracownia Ceramiki Glina & Ogień"
+                  placeholder={tr(
+                    'np. Pracownia Ceramiki Glina & Ogień',
+                    'e.g. Clay & Fire Ceramics Studio',
+                  )}
                   className={INPUT_CLASS}
                 />
               </div>
 
               <div className="flex flex-col gap-1.5 sm:col-span-2">
                 <label htmlFor="organizer-profile-bio" className={LABEL_CLASS}>
-                  Opis działalności
+                  {tr('Opis działalności', 'About / bio')}
                 </label>
                 <textarea
                   id="organizer-profile-bio"
                   rows={4}
                   value={bio}
                   onChange={(event) => setBio(event.target.value)}
-                  placeholder="Opisz swoją pracownię, doświadczenie instruktorów i atmosferę na zajęciach."
+                  placeholder={tr(
+                    'Opisz swoją pracownię, doświadczenie instruktorów i atmosferę na zajęciach.',
+                    'Describe your studio, instructor experience, and class atmosphere.',
+                  )}
                   className={TEXTAREA_CLASS}
                 />
               </div>
 
               <div className="flex flex-col gap-1.5">
                 <label htmlFor="organizer-profile-city" className={LABEL_CLASS}>
-                  Główne miasto
+                  {tr('Główne miasto', 'Main city')}
                 </label>
                 <input
                   id="organizer-profile-city"
                   type="text"
                   value={city}
                   onChange={(event) => setCity(event.target.value)}
-                  placeholder="np. Kraków"
+                  placeholder={tr('np. Kraków', 'e.g. Kraków')}
                   className={INPUT_CLASS}
                 />
               </div>
 
               <div className="flex flex-col gap-1.5">
                 <label htmlFor="organizer-profile-website" className={LABEL_CLASS}>
-                  Strona internetowa
+                  {tr('Strona internetowa', 'Website')}
                 </label>
                 <input
                   id="organizer-profile-website"
                   type="url"
                   value={website}
                   onChange={(event) => setWebsite(event.target.value)}
-                  placeholder="https://twojastrona.pl"
+                  placeholder={tr('https://twojastrona.pl', 'https://yourwebsite.com')}
                   className={INPUT_CLASS}
                 />
               </div>
@@ -165,14 +176,18 @@ export function OrganizerProfileView({
 
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
               <p className="text-xs text-ink-muted">
-                {isDirty ? 'Masz niezapisane zmiany.' : 'Profil jest aktualny.'}
+                {isDirty
+                  ? tr('Masz niezapisane zmiany.', 'You have unsaved changes.')
+                  : tr('Profil jest aktualny.', 'Profile is up to date.')}
               </p>
               <button
                 type="submit"
                 disabled={saving}
                 className={composeButtonClasses('primary', 'md', false)}
               >
-                {saving ? 'Zapisywanie...' : 'Zapisz profil'}
+                {saving
+                  ? tr('Zapisywanie...', 'Saving...')
+                  : tr('Zapisz profil', 'Save profile')}
               </button>
             </div>
           </form>
@@ -181,7 +196,7 @@ export function OrganizerProfileView({
         <div className="space-y-4">
           <Card padding="md" className="bg-surface">
             <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted">
-              Podgląd wizytówki
+              {tr('Podgląd wizytówki', 'Public card preview')}
             </p>
             <div className="mt-4 flex items-start gap-3.5">
               {avatarUrl ? (
@@ -204,7 +219,7 @@ export function OrganizerProfileView({
                   {profile.verified ? (
                     <Badge tone="success">
                       <IconShieldCheck className="h-3.5 w-3.5" />
-                      Zweryfikowany
+                      {tr('Zweryfikowany', 'Verified')}
                     </Badge>
                   ) : null}
                 </div>
@@ -224,7 +239,10 @@ export function OrganizerProfileView({
               </p>
             ) : (
               <p className="mt-4 text-xs italic text-ink-muted">
-                Dodaj opis działalności, aby uczestnicy lepiej poznali Twoje zajęcia.
+                {tr(
+                  'Dodaj opis działalności, aby uczestnicy lepiej poznali Twoje zajęcia.',
+                  'Add a bio so participants can learn more about your classes.',
+                )}
               </p>
             )}
 
@@ -242,13 +260,19 @@ export function OrganizerProfileView({
           </Card>
 
           <Card padding="md" className="border-brand-200/70 bg-brand-50/50">
-            <p className="text-xs font-semibold text-ink">Ustawienia konta</p>
+            <p className="text-xs font-semibold text-ink">
+              {tr('Ustawienia konta', 'Account settings')}
+            </p>
             <div className="mt-2 flex items-center justify-between text-sm">
-              <span className="text-ink-secondary">Domyślna waluta</span>
+              <span className="text-ink-secondary">
+                {tr('Domyślna waluta', 'Default currency')}
+              </span>
               <span className="font-semibold text-ink">{profile.default_currency}</span>
             </div>
             <div className="mt-2 flex items-center justify-between text-sm">
-              <span className="text-ink-secondary">Identyfikator</span>
+              <span className="text-ink-secondary">
+                {tr('Identyfikator', 'Slug / identifier')}
+              </span>
               <code className="rounded bg-surface px-1.5 py-0.5 text-xs text-ink-secondary">
                 {profile.slug}
               </code>

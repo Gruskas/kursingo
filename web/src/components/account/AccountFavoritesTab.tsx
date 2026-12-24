@@ -21,12 +21,14 @@ import type {
   WaitlistEntryDto,
   WaitlistListResponse,
 } from '@/lib/types';
+import { useLocale } from '@/providers/LocaleProvider';
 
 export function AccountFavoritesTab({
   onNotify,
 }: {
   onNotify: (notice: { isError: boolean; message: string }) => void;
 }) {
+  const { locale, tr } = useLocale();
   const [favorites, setFavorites] = useState<ActivitySummary[]>([]);
   const [waitlist, setWaitlist] = useState<WaitlistEntryDto[]>([]);
   const [loading, setLoading] = useState(true);
@@ -61,7 +63,13 @@ export function AccountFavoritesTab({
     try {
       await deleteVoid(`/api/v1/waitlist/${entryId}`);
       setWaitlist((prev) => prev.filter((item) => item.id !== entryId));
-      onNotify({ isError: false, message: 'Usunięto wpis z listy rezerwowej.' });
+      onNotify({
+        isError: false,
+        message: tr(
+          'Usunięto wpis z listy rezerwowej.',
+          'Removed from the waitlist.',
+        ),
+      });
     } catch (err) {
       onNotify({ isError: true, message: errorMessage(err) });
     } finally {
@@ -74,17 +82,20 @@ export function AccountFavoritesTab({
       <div className="space-y-4">
         <div>
           <h1 className="font-display text-2xl font-bold tracking-[-0.025em] text-ink">
-            Ulubione i lista rezerwowa
+            {tr('Ulubione i lista rezerwowa', 'Favorites & waitlist')}
           </h1>
           <p className="mt-1 text-sm text-ink-secondary">
-            Zapisane zajęcia oraz terminy, na których czekasz na zwolnienie miejsca.
+            {tr(
+              'Zapisane zajęcia oraz terminy, na których czekasz na zwolnienie miejsca.',
+              'Saved activities and sessions where you are waiting for an open spot.',
+            )}
           </p>
         </div>
 
         <section className="space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="font-display text-base font-semibold text-ink">
-              Ulubione zajęcia ({favorites.length})
+              {tr('Ulubione zajęcia', 'Favorite activities')} ({favorites.length})
             </h2>
           </div>
 
@@ -99,14 +110,20 @@ export function AccountFavoritesTab({
                 <IconHeart className="h-5 w-5" />
               </div>
               <p className="mt-3 text-sm font-medium text-ink">
-                Nie masz jeszcze ulubionych zajęć
+                {tr(
+                  'Nie masz jeszcze ulubionych zajęć',
+                  'You have no favorite activities yet',
+                )}
               </p>
               <p className="mt-1 text-xs text-ink-secondary">
-                Kliknij ikonę serca na dowolnej ofercie, aby zapisać ją na później.
+                {tr(
+                  'Kliknij ikonę serca na dowolnej ofercie, aby zapisać ją na później.',
+                  'Click the heart icon on any listing to save it for later.',
+                )}
               </p>
               <div className="mt-4 flex justify-center">
                 <LinkButton href="/szukaj" variant="primary" size="sm">
-                  Przeglądaj zajęcia
+                  {tr('Przeglądaj zajęcia', 'Browse activities')}
                 </LinkButton>
               </div>
             </Card>
@@ -121,7 +138,7 @@ export function AccountFavoritesTab({
 
         <section className="space-y-3 pt-4 border-t border-line">
           <h2 className="font-display text-base font-semibold text-ink">
-            Lista rezerwowa ({waitlist.length})
+            {tr('Lista rezerwowa', 'Waitlist')} ({waitlist.length})
           </h2>
 
           {loading ? (
@@ -129,7 +146,10 @@ export function AccountFavoritesTab({
           ) : waitlist.length === 0 ? (
             <Card padding="md" className="text-center">
               <p className="text-sm text-ink-secondary">
-                Nie czekasz obecnie na żadnym wyprzedanym terminie.
+                {tr(
+                  'Nie czekasz obecnie na żadnym wyprzedanym terminie.',
+                  'You are not currently on any waitlists.',
+                )}
               </p>
             </Card>
           ) : (
@@ -141,10 +161,17 @@ export function AccountFavoritesTab({
                       <div className="flex flex-wrap items-center gap-2">
                         {entry.seats_left > 0 ? (
                           <Badge tone="success">
-                            Zwolniło się miejsce ({entry.seats_left})!
+                            {tr(
+                              `Zwolniło się miejsce (${entry.seats_left})!`,
+                              entry.seats_left === 1
+                                ? 'A spot opened up (1)!'
+                                : `Spots opened up (${entry.seats_left})!`,
+                            )}
                           </Badge>
                         ) : (
-                          <Badge tone="brand">Oczekiwanie na miejsce</Badge>
+                          <Badge tone="brand">
+                            {tr('Oczekiwanie na miejsce', 'Waiting for a spot')}
+                          </Badge>
                         )}
                         <span className="text-xs text-ink-muted">
                           {entry.organizer_name}
@@ -159,7 +186,7 @@ export function AccountFavoritesTab({
                       <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-secondary">
                         <span className="inline-flex items-center gap-1.5">
                           <IconCalendar className="h-3.5 w-3.5 text-ink-muted" />
-                          {formatDatetimeLocalPl(entry.session_starts_at)} –{' '}
+                          {formatDatetimeLocalPl(entry.session_starts_at, locale)} –{' '}
                           {formatTimeLocalPl(entry.session_ends_at)}
                         </span>
                         <span className="inline-flex items-center gap-1.5">
@@ -175,7 +202,7 @@ export function AccountFavoritesTab({
                           href={`/zajecia/${entry.activity_slug}`}
                           className={composeButtonClasses('primary', 'sm', false)}
                         >
-                          Zarezerwuj teraz
+                          {tr('Zarezerwuj teraz', 'Book now')}
                         </Link>
                       ) : null}
                       <button
@@ -185,7 +212,7 @@ export function AccountFavoritesTab({
                         className="inline-flex h-9 items-center gap-1 rounded-[var(--radius-control)] border border-line-strong px-3 text-xs font-medium text-danger-600 transition-colors hover:bg-danger-50 cursor-pointer"
                       >
                         <IconTrash className="h-3.5 w-3.5" />
-                        Wypisz
+                        {tr('Wypisz', 'Leave')}
                       </button>
                     </div>
                   </div>

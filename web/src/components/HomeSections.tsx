@@ -26,8 +26,10 @@ import {
 } from '@/components/design-system/icons';
 import { Section, SectionHeading } from '@/components/design-system/Layout';
 import { formatAgeRangeOr, resultsCountLabel } from '@/lib/format';
+import { translateCategoryDescription, translateCategoryName } from '@/lib/i18n';
 import type { ActivitySummary, CategorySummary } from '@/lib/types';
 import { useAuth } from '@/providers/AuthProvider';
+import { useLocale } from '@/providers/LocaleProvider';
 
 function renderCategoryIcon(iconKey: string) {
   switch (iconKey) {
@@ -67,6 +69,8 @@ export function CategoriesSection({
   categories: CategorySummary[];
   loading: boolean;
 }) {
+  const { locale, tr } = useLocale();
+
   return (
     <Section id="kategorie" surface="canvas" className="home-section-canvas">
       <div
@@ -74,15 +78,18 @@ export function CategoriesSection({
         className="scroll-reveal flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between"
       >
         <SectionHeading
-          eyebrow="Kategorie"
-          title="Popularne kategorie zajęć"
-          subtitle="Wybierz obszar, który najbardziej pasuje do Twoich celów lub zainteresowań dziecka."
+          eyebrow={tr('Kategorie', 'Categories')}
+          title={tr('Popularne kategorie zajęć', 'Popular activity categories')}
+          subtitle={tr(
+            'Wybierz obszar, który najbardziej pasuje do Twoich celów lub zainteresowań dziecka.',
+            'Choose the area that best matches your goals or your child’s interests.',
+          )}
         />
         <Link
           href="/szukaj"
           className="inline-flex items-center gap-1.5 text-sm font-medium text-brand-600 hover:text-brand-700 transition-colors shrink-0"
         >
-          Przeglądaj wszystkie zajęcia
+          {tr('Przeglądaj wszystkie zajęcia', 'Browse all classes')}
           <IconArrowRight className="h-4 w-4" />
         </Link>
       </div>
@@ -98,32 +105,40 @@ export function CategoriesSection({
         </div>
       ) : (
         <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {categories.map((cat) => (
-            <Link
-              key={cat.slug}
-              href={`/szukaj?category=${cat.slug}`}
-              className="group focus-ring rounded-[var(--radius-card)]"
-            >
-              <Card padding="md" interactive className="h-full">
-                <div className="flex items-start justify-between gap-3">
-                  <span className="inline-flex h-11 w-11 items-center justify-center rounded-[var(--radius-control)] bg-brand-100 text-brand-600 transition-colors group-hover:bg-brand-500 group-hover:text-white">
-                    {renderCategoryIcon(cat.icon_key)}
-                  </span>
-                  <span className="text-xs font-semibold text-ink-muted tabular-nums">
-                    {resultsCountLabel(cat.activity_count)}
-                  </span>
-                </div>
-                <h3 className="mt-4 font-display text-base font-semibold text-ink group-hover:text-brand-600 transition-colors">
-                  {cat.name}
-                </h3>
-                {cat.description ? (
-                  <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
-                    {cat.description}
-                  </p>
-                ) : null}
-              </Card>
-            </Link>
-          ))}
+          {categories.map((cat) => {
+            const catName = translateCategoryName(cat.slug, cat.name, locale);
+            const catDesc = translateCategoryDescription(
+              cat.slug,
+              cat.description,
+              locale,
+            );
+            return (
+              <Link
+                key={cat.slug}
+                href={`/szukaj?category=${cat.slug}`}
+                className="group focus-ring rounded-[var(--radius-card)]"
+              >
+                <Card padding="md" interactive className="h-full">
+                  <div className="flex items-start justify-between gap-3">
+                    <span className="inline-flex h-11 w-11 items-center justify-center rounded-[var(--radius-control)] bg-brand-100 text-brand-600 transition-colors group-hover:bg-brand-500 group-hover:text-white">
+                      {renderCategoryIcon(cat.icon_key)}
+                    </span>
+                    <span className="text-xs font-semibold text-ink-muted tabular-nums">
+                      {resultsCountLabel(cat.activity_count, locale)}
+                    </span>
+                  </div>
+                  <h3 className="mt-4 font-display text-base font-semibold text-ink group-hover:text-brand-600 transition-colors">
+                    {catName}
+                  </h3>
+                  {catDesc ? (
+                    <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
+                      {catDesc}
+                    </p>
+                  ) : null}
+                </Card>
+              </Link>
+            );
+          })}
 
           <Link
             href="/szukaj"
@@ -141,10 +156,13 @@ export function CategoriesSection({
                 <IconArrowRight className="h-4 w-4 text-brand-600 transition-transform duration-150 group-hover:translate-x-0.5" />
               </div>
               <h3 className="mt-4 font-display text-base font-semibold text-brand-700 dark:text-brand-800">
-                Wszystkie zajęcia
+                {tr('Wszystkie zajęcia', 'All classes')}
               </h3>
               <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
-                Przeglądaj pełny katalog — filtruj po mieście, wieku i cenie
+                {tr(
+                  'Przeglądaj pełny katalog — filtruj po mieście, wieku i cenie',
+                  'Browse the full catalog — filter by city, age, and price',
+                )}
               </p>
             </Card>
           </Link>
@@ -161,6 +179,7 @@ export function FeaturedSection({
   activities: ActivitySummary[];
   loading: boolean;
 }) {
+  const { tr } = useLocale();
   const featured = useMemo(() => {
     const marked = activities.filter((item) => item.is_featured);
     return (marked.length > 0 ? marked : activities).slice(0, 3);
@@ -177,15 +196,18 @@ export function FeaturedSection({
         className="scroll-reveal flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between"
       >
         <SectionHeading
-          eyebrow="Wybrane dla Ciebie"
-          title="Wyróżnione zajęcia"
-          subtitle="Sprawdzone oferty z przejrzystymi grupami, terminami i ceną."
+          eyebrow={tr('Wybrane dla Ciebie', 'Picked for you')}
+          title={tr('Wyróżnione zajęcia', 'Featured classes')}
+          subtitle={tr(
+            'Sprawdzone oferty z przejrzystymi grupami, terminami i ceną.',
+            'Verified listings with clear groups, schedules, and pricing.',
+          )}
         />
         <Link
           href="/szukaj"
           className="inline-flex items-center gap-1.5 text-sm font-medium text-brand-600 hover:text-brand-700 transition-colors shrink-0"
         >
-          Zobacz cały katalog
+          {tr('Zobacz cały katalog', 'View full catalog')}
           <IconArrowRight className="h-4 w-4" />
         </Link>
       </div>
@@ -202,14 +224,17 @@ export function FeaturedSection({
       ) : featured.length === 0 ? (
         <Card padding="lg" className="mt-10 text-center">
           <p className="font-display text-base font-semibold text-ink">
-            Brak opublikowanych zajęć
+            {tr('Brak opublikowanych zajęć', 'No published classes yet')}
           </p>
           <p className="mt-1 text-sm text-ink-secondary">
-            Gdy organizatorzy opublikują pierwsze oferty, pojawią się tutaj automatycznie.
+            {tr(
+              'Gdy organizatorzy opublikują pierwsze oferty, pojawią się tutaj automatycznie.',
+              'Once organizers publish their first listings, they will appear here automatically.',
+            )}
           </p>
           <div className="mt-5 flex justify-center">
             <LinkButton href="/dla-organizatorow" variant="primary" size="sm">
-              Zostań organizatorem
+              {tr('Zostań organizatorem', 'Become an organizer')}
             </LinkButton>
           </div>
         </Card>
@@ -233,6 +258,7 @@ export function RecommendedSection({
   activities: ActivitySummary[];
   loading: boolean;
 }) {
+  const { tr } = useLocale();
   const recommended = useMemo(() => {
     const featuredIds = new Set(
       (activities.some((a) => a.is_featured)
@@ -251,9 +277,12 @@ export function RecommendedSection({
     <Section id="polecane" surface="canvas" className="home-section-canvas">
       <div data-scroll-reveal="" className="scroll-reveal">
         <SectionHeading
-          eyebrow="Rekomendacje"
-          title="Polecane zajęcia i warsztaty"
-          subtitle="Małe grupy, sprawdzeni instruktorzy i czytelny harmonogram — stacjonarnie oraz online."
+          eyebrow={tr('Rekomendacje', 'Recommendations')}
+          title={tr('Polecane zajęcia i warsztaty', 'Recommended classes & workshops')}
+          subtitle={tr(
+            'Małe grupy, sprawdzeni instruktorzy i czytelny harmonogram — stacjonarnie oraz online.',
+            'Small groups, trusted instructors, and clear schedules — in person and online.',
+          )}
         />
       </div>
 
@@ -279,6 +308,9 @@ export function RecommendedSection({
   );
 }
 
+const CITY_TAB_ALL = '__all__';
+const CITY_TAB_ONLINE = '__online__';
+
 export function NearbySection({
   activities,
   availableCities,
@@ -288,7 +320,8 @@ export function NearbySection({
   availableCities: string[];
   loading: boolean;
 }) {
-  const [selectedCity, setSelectedCity] = useState('Wszystkie');
+  const { tr } = useLocale();
+  const [selectedCity, setSelectedCity] = useState(CITY_TAB_ALL);
 
   const hasOnline = useMemo(
     () =>
@@ -299,16 +332,21 @@ export function NearbySection({
   );
 
   const cityTabs = useMemo(() => {
-    const list = ['Wszystkie', ...availableCities];
-    if (hasOnline) list.push('Online');
+    const list: Array<{ value: string; label: string }> = [
+      { value: CITY_TAB_ALL, label: tr('Wszystkie', 'All') },
+      ...availableCities.map((c) => ({ value: c, label: c })),
+    ];
+    if (hasOnline) list.push({ value: CITY_TAB_ONLINE, label: 'Online' });
     return list;
-  }, [availableCities, hasOnline]);
+  }, [availableCities, hasOnline, tr]);
 
-  const activeCity = cityTabs.includes(selectedCity) ? selectedCity : 'Wszystkie';
+  const activeCity = cityTabs.some((t) => t.value === selectedCity)
+    ? selectedCity
+    : CITY_TAB_ALL;
 
   const filtered = useMemo(() => {
-    if (activeCity === 'Wszystkie') return activities.slice(0, 6);
-    if (activeCity === 'Online') {
+    if (activeCity === CITY_TAB_ALL) return activities.slice(0, 6);
+    if (activeCity === CITY_TAB_ONLINE) {
       return activities
         .filter(
           (item) => item.delivery_mode === 'online' || item.delivery_mode === 'hybrid',
@@ -329,28 +367,35 @@ export function NearbySection({
         className="scroll-reveal flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between"
       >
         <SectionHeading
-          eyebrow="Blisko Ciebie"
-          title="Popularne w Twojej okolicy"
-          subtitle="Przełącz miasto, aby od razu zobaczyć dostępne zajęcia lokalne lub online."
+          eyebrow={tr('Blisko Ciebie', 'Near you')}
+          title={tr('Popularne w Twojej okolicy', 'Popular in your area')}
+          subtitle={tr(
+            'Przełącz miasto, aby od razu zobaczyć dostępne zajęcia lokalne lub online.',
+            'Switch cities to immediately see available local or online classes.',
+          )}
         />
 
-        <div className="flex flex-wrap gap-2" role="tablist" aria-label="Filtr miasta">
-          {cityTabs.map((city) => {
-            const isActive = activeCity === city;
+        <div
+          className="flex flex-wrap gap-2"
+          role="tablist"
+          aria-label={tr('Filtr miasta', 'City filter')}
+        >
+          {cityTabs.map((tab) => {
+            const isActive = activeCity === tab.value;
             return (
               <button
-                key={city}
+                key={tab.value}
                 type="button"
                 role="tab"
                 aria-selected={isActive}
-                onClick={() => setSelectedCity(city)}
+                onClick={() => setSelectedCity(tab.value)}
                 className={
                   isActive
                     ? 'rounded-full bg-brand-500 px-3.5 py-1.5 text-xs font-medium text-white shadow-xs transition-colors cursor-pointer focus-ring'
                     : 'rounded-full border border-line bg-canvas px-3.5 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:border-brand-300 hover:text-ink cursor-pointer focus-ring'
                 }
               >
-                {city}
+                {tab.label}
               </button>
             );
           })}
@@ -369,7 +414,7 @@ export function NearbySection({
       ) : filtered.length === 0 ? (
         <Card padding="md" className="mt-10 text-center">
           <p className="text-sm text-ink-secondary">
-            Brak zajęć w wybranej lokalizacji.
+            {tr('Brak zajęć w wybranej lokalizacji.', 'No classes in the selected location.')}
           </p>
         </Card>
       ) : (
@@ -385,38 +430,55 @@ export function NearbySection({
   );
 }
 
-const HOW_STEPS = [
-  {
-    number: '01',
-    title: 'Odkryj zajęcia',
-    body: 'Przeszukuj kursy, lekcje indywidualne i warsztaty według kategorii, wieku, miasta lub zajęć online.',
-  },
-  {
-    number: '02',
-    title: 'Wybierz grupę i termin',
-    body: 'Sprawdź harmonogram, wolne miejsca, poziom zaawansowania i jasne zasady uczestnictwa przed zapisem.',
-  },
-  {
-    number: '03',
-    title: 'Zapisz się i zarządzaj wszystkim',
-    body: 'Wszystkie rezerwacje, przypomnienia i informacje od organizatora będą dostępne w jednym panelu.',
-  },
-];
-
 export function HowItWorksSection() {
+  const { tr } = useLocale();
+
+  const howSteps = [
+    {
+      number: '01',
+      title: tr('Odkryj zajęcia', 'Discover classes'),
+      body: tr(
+        'Przeszukuj kursy, lekcje indywidualne i warsztaty według kategorii, wieku, miasta lub zajęć online.',
+        'Search courses, 1-on-1 lessons, and workshops by category, age, city, or online delivery.',
+      ),
+    },
+    {
+      number: '02',
+      title: tr('Wybierz grupę i termin', 'Pick a group & time'),
+      body: tr(
+        'Sprawdź harmonogram, wolne miejsca, poziom zaawansowania i jasne zasady uczestnictwa przed zapisem.',
+        'Check the schedule, open seats, skill level, and clear participation rules before booking.',
+      ),
+    },
+    {
+      number: '03',
+      title: tr('Zapisz się i zarządzaj wszystkim', 'Book and manage everything'),
+      body: tr(
+        'Wszystkie rezerwacje, przypomnienia i informacje od organizatora będą dostępne w jednym panelu.',
+        'All your bookings, reminders, and organizer updates stay organized in one dashboard.',
+      ),
+    },
+  ];
+
   return (
     <Section id="jak-to-dziala" surface="tint" className="home-section-tint">
       <div data-scroll-reveal="" className="scroll-reveal">
         <SectionHeading
-          eyebrow="Jak to działa"
-          title="Od pomysłu do pierwszych zajęć w trzech krokach"
-          subtitle="Zapis na zajęcia trwa minutę — bez telefonów i rozrzuconych wiadomości."
+          eyebrow={tr('Jak to działa', 'How it works')}
+          title={tr(
+            'Od pomysłu do pierwszych zajęć w trzech krokach',
+            'From idea to your first class in three steps',
+          )}
+          subtitle={tr(
+            'Zapis na zajęcia trwa minutę — bez telefonów i rozrzuconych wiadomości.',
+            'Booking takes a minute — no phone calls or scattered messages.',
+          )}
           align="center"
         />
       </div>
 
       <div className="mt-12 grid grid-cols-1 gap-6 md:grid-cols-3">
-        {HOW_STEPS.map((step, idx) => (
+        {howSteps.map((step, idx) => (
           <div key={step.number} data-scroll-reveal="" style={revealStyle(idx * 80)} className="scroll-reveal h-full">
             <Card padding="lg" className="relative h-full border-brand-200/70">
               <span className="font-display text-sm font-bold text-brand-500 tabular-nums">
@@ -434,34 +496,49 @@ export function HowItWorksSection() {
   );
 }
 
-const PARTICIPANT_POINTS = [
-  'Wiarygodne informacje o wieku, poziomie i wielkości grupy',
-  'Przejrzysty podział na zajęcia stacjonarne i online',
-  'Wygodne zarządzanie zapisami dla siebie i dzieci w jednym miejscu',
-  'Czytelne zasady rezygnacji i bezpośredni kontakt z organizatorem',
-];
-
 export function BenefitsSection({ activities }: { activities: ActivitySummary[] }) {
+  const { locale, tr } = useLocale();
   const sampleFirst = activities[0] ?? null;
   const sampleSecond = activities[1] ?? null;
+
+  const participantPoints = [
+    tr(
+      'Wiarygodne informacje o wieku, poziomie i wielkości grupy',
+      'Reliable details on age range, skill level, and group size',
+    ),
+    tr(
+      'Przejrzysty podział na zajęcia stacjonarne i online',
+      'Clear separation between in-person and online classes',
+    ),
+    tr(
+      'Wygodne zarządzanie zapisami dla siebie i dzieci w jednym miejscu',
+      'Easy booking management for yourself and your kids in one place',
+    ),
+    tr(
+      'Czytelne zasady rezygnacji i bezpośredni kontakt z organizatorem',
+      'Transparent cancellation policies and direct chat with organizers',
+    ),
+  ];
 
   return (
     <Section id="korzysci" surface="white" className="home-section-surface">
       <div className="grid gap-12 lg:grid-cols-2 lg:items-center lg:gap-16">
         <div data-scroll-reveal="" className="scroll-reveal">
           <p className="text-xs font-semibold uppercase tracking-[0.08em] text-brand-600">
-            Dla uczestników i rodziców
+            {tr('Dla uczestników i rodziców', 'For participants & parents')}
           </p>
           <h2 className="mt-2.5 font-display text-2xl font-semibold tracking-[-0.02em] text-ink sm:text-3xl">
-            Mniej szukania, więcej spokoju w tygodniu
+            {tr('Mniej szukania, więcej spokoju w tygodniu', 'Less searching, calmer weeks')}
           </h2>
           <p className="mt-3 text-base leading-relaxed text-ink-secondary">
-            Zaprojektowane z myślą o rodzinach i dorosłych, którzy cenią czas,
-            przejrzystość i bezpieczeństwo danych.
+            {tr(
+              'Zaprojektowane z myślą o rodzinach i dorosłych, którzy cenią czas, przejrzystość i bezpieczeństwo danych.',
+              'Designed for families and adults who value their time, clarity, and data privacy.',
+            )}
           </p>
 
           <ul className="mt-6 space-y-3.5">
-            {PARTICIPANT_POINTS.map((point) => (
+            {participantPoints.map((point) => (
               <li key={point} className="flex items-start gap-3 text-sm text-ink-secondary">
                 <span className="mt-0.5 text-brand-500">
                   <IconCheckCircle className="h-5 w-5" />
@@ -476,12 +553,14 @@ export function BenefitsSection({ activities }: { activities: ActivitySummary[] 
           <Card padding="lg" className="bg-canvas border-line">
             <div className="flex items-center justify-between border-b border-line pb-4">
               <div>
-                <p className="text-xs font-medium text-ink-muted">Podgląd harmonogramu</p>
+                <p className="text-xs font-medium text-ink-muted">
+                  {tr('Podgląd harmonogramu', 'Schedule preview')}
+                </p>
                 <p className="mt-0.5 font-display text-base font-semibold text-ink">
-                  Najbliższe zajęcia
+                  {tr('Najbliższe zajęcia', 'Upcoming classes')}
                 </p>
               </div>
-              <Badge tone="brand">Ten tydzień</Badge>
+              <Badge tone="brand">{tr('Ten tydzień', 'This week')}</Badge>
             </div>
             <div className="mt-4 space-y-3">
               {sampleFirst ? (
@@ -502,7 +581,7 @@ export function BenefitsSection({ activities }: { activities: ActivitySummary[] 
                       </p>
                     </div>
                   </div>
-                  <Badge tone="success">Dostępne</Badge>
+                  <Badge tone="success">{tr('Dostępne', 'Available')}</Badge>
                 </Link>
               ) : null}
               {sampleSecond ? (
@@ -524,7 +603,11 @@ export function BenefitsSection({ activities }: { activities: ActivitySummary[] 
                     </div>
                   </div>
                   <Badge tone="neutral">
-                    {formatAgeRangeOr(sampleSecond.min_age_years, sampleSecond.max_age_years)}
+                    {formatAgeRangeOr(
+                      sampleSecond.min_age_years,
+                      sampleSecond.max_age_years,
+                      locale,
+                    )}
                   </Badge>
                 </Link>
               ) : null}
@@ -534,11 +617,18 @@ export function BenefitsSection({ activities }: { activities: ActivitySummary[] 
                     <IconShieldCheck className="h-4 w-4" />
                   </span>
                   <div>
-                    <p className="text-sm font-semibold text-ink">Bezpieczeństwo i prywatność</p>
-                    <p className="text-xs text-ink-muted">Osobne profile opiekuna i uczestnika</p>
+                    <p className="text-sm font-semibold text-ink">
+                      {tr('Bezpieczeństwo i prywatność', 'Safety & privacy')}
+                    </p>
+                    <p className="text-xs text-ink-muted">
+                      {tr(
+                        'Osobne profile opiekuna i uczestnika',
+                        'Separate guardian and participant profiles',
+                      )}
+                    </p>
                   </div>
                 </div>
-                <Badge tone="outline">Konto</Badge>
+                <Badge tone="outline">{tr('Konto', 'Account')}</Badge>
               </div>
             </div>
           </Card>
@@ -550,6 +640,7 @@ export function BenefitsSection({ activities }: { activities: ActivitySummary[] 
 
 export function CtaSection() {
   const { isLoggedIn } = useAuth();
+  const { tr } = useLocale();
 
   return (
     <Section surface="canvas" className="home-section-canvas">
@@ -574,25 +665,32 @@ export function CtaSection() {
 
         <div className="relative mx-auto max-w-3xl">
           <h2 className="font-display text-2xl font-bold tracking-[-0.02em] text-ink sm:text-3xl lg:text-4xl">
-            Gotowy odkryć nowe zajęcia dla siebie lub dziecka?
+            {tr(
+              'Gotowy odkryć nowe zajęcia dla siebie lub dziecka?',
+              'Ready to discover new classes for yourself or your child?',
+            )}
           </h2>
           <p className="mt-3.5 text-base leading-relaxed text-ink-secondary">
-            Przeglądaj dostępne kursy, sport, muzykę i warsztaty w Twoim mieście albo online
-            i zapisz się w kilka chwil.
+            {tr(
+              'Przeglądaj dostępne kursy, sport, muzykę i warsztaty w Twoim mieście albo online i zapisz się w kilka chwil.',
+              'Browse available courses, sports, music, and workshops in your city or online and book in seconds.',
+            )}
           </p>
           <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
             <Link
               href="/szukaj"
               className={composeButtonClasses('primary', 'lg', false)}
             >
-              Przeglądaj zajęcia
+              {tr('Przeglądaj zajęcia', 'Browse classes')}
               <IconArrowRight className="h-4 w-4" />
             </Link>
             <Link
               href={isLoggedIn ? '/konto' : '/rejestracja'}
               className={composeButtonClasses('secondary', 'lg', false)}
             >
-              {isLoggedIn ? 'Moje rezerwacje' : 'Załóż darmowe konto'}
+              {isLoggedIn
+                ? tr('Moje rezerwacje', 'My bookings')
+                : tr('Załóż darmowe konto', 'Create a free account')}
             </Link>
           </div>
         </div>
@@ -603,6 +701,7 @@ export function CtaSection() {
 
 export function BecomeOrganizerSection() {
   const auth = useAuth();
+  const { tr } = useLocale();
 
   return (
     <Section
@@ -612,22 +711,27 @@ export function BecomeOrganizerSection() {
     >
       <div
         data-scroll-reveal=""
-        className="scroll-reveal flex flex-col gap-6 rounded-[var(--radius-panel)] border border-line bg-[#191827] px-6 py-8 text-white dark:bg-[#19172c] dark:border-brand-400/25 sm:px-8 lg:flex-row lg:items-center lg:justify-between"
+        className="scroll-reveal flex flex-col gap-6 rounded-[var(--radius-panel)] border border-brand-200/80 bg-gradient-to-br from-brand-50 via-surface to-surface px-6 py-8 text-ink shadow-card dark:border-brand-400/25 dark:from-brand-100/70 dark:via-surface dark:to-surface sm:px-8 lg:flex-row lg:items-center lg:justify-between"
       >
         <div className="flex items-start gap-4 max-w-2xl">
-          <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-500/25 text-brand-300">
+          <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-100 text-brand-600 dark:bg-brand-500/20 dark:text-brand-400">
             <IconBriefcase className="h-5 w-5" />
           </span>
           <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.08em] text-brand-300">
-              Dla instruktorów, szkół i klubów
+            <p className="text-xs font-semibold uppercase tracking-[0.08em] text-brand-600">
+              {tr('Dla instruktorów, szkół i klubów', 'For instructors, schools & clubs')}
             </p>
-            <h2 className="mt-1 font-display text-xl font-bold tracking-[-0.02em] text-white sm:text-2xl">
-              Prowadzisz zajęcia? Zostań organizatorem na Kursingo
+            <h2 className="mt-1 font-display text-xl font-bold tracking-[-0.02em] text-ink sm:text-2xl">
+              {tr(
+                'Prowadzisz zajęcia? Zostań organizatorem na Kursingo',
+                'Teach classes? Become an organizer on Kursingo',
+              )}
             </h2>
-            <p className="mt-1.5 text-sm leading-relaxed text-white/75">
-              Publikuj oferty, układaj grupy i cykliczne terminy oraz zbieraj zapisy w jednym
-              miejscu. Zobacz dokładnie, jak to działa krok po kroku.
+            <p className="mt-1.5 text-sm leading-relaxed text-ink-secondary">
+              {tr(
+                'Publikuj oferty, układaj grupy i cykliczne terminy oraz zbieraj zapisy w jednym miejscu. Zobacz dokładnie, jak to działa krok po kroku.',
+                'Publish listings, organize groups and recurring schedules, and collect bookings in one place. See exactly how it works step by step.',
+              )}
             </p>
           </div>
         </div>
@@ -637,7 +741,7 @@ export function BecomeOrganizerSection() {
             href="/dla-organizatorow"
             className={composeButtonClasses('primary', 'md', false)}
           >
-            Zobacz, jak to działa
+            {tr('Zobacz, jak to działa', 'See how it works')}
             <IconArrowRight className="h-4 w-4" />
           </Link>
           {auth.hasOrganizerAccess ? (
@@ -647,9 +751,9 @@ export function BecomeOrganizerSection() {
               onClick={() =>
                 void auth.switchMode('organizer', { navigateTo: '/organizer' })
               }
-              className="inline-flex h-10 items-center justify-center rounded-[var(--radius-control)] border border-white/20 bg-white/10 px-4 text-sm font-semibold text-white transition-colors hover:bg-white/15 focus-ring disabled:opacity-50 cursor-pointer"
+              className={composeButtonClasses('secondary', 'md', false)}
             >
-              Otwórz studio
+              {tr('Otwórz studio', 'Open studio')}
             </button>
           ) : null}
         </div>

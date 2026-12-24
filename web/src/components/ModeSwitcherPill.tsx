@@ -2,6 +2,7 @@
 
 import { IconBriefcase } from '@/components/design-system/icons';
 import type { AccountMode } from '@/lib/types';
+import { useLocale } from '@/providers/LocaleProvider';
 
 export function ModeSwitcherPill({
   activeMode,
@@ -16,6 +17,7 @@ export function ModeSwitcherPill({
   onSelectCustomer: () => void;
   onSelectOrganizer: () => void;
 }) {
+  const { tr } = useLocale();
   const visualMode = pendingMode ?? activeMode;
   const isOrganizer = visualMode === 'organizer';
 
@@ -39,7 +41,7 @@ export function ModeSwitcherPill({
               : 'font-medium text-ink-secondary hover:text-brand-600'
           }`}
         >
-          Klient
+          {tr('Klient', 'Client')}
         </button>
         <button
           type="button"
@@ -57,7 +59,7 @@ export function ModeSwitcherPill({
               isOrganizer ? 'text-brand-500' : 'text-current'
             }`}
           />
-          Organizator
+          {tr('Organizator', 'Organizer')}
         </button>
       </div>
     </div>
