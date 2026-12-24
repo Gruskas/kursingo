@@ -107,6 +107,7 @@ fn map_card_row(row: ActivityCardRow) -> Result<ActivitySummary, AppError> {
         total_capacity: row.total_capacity,
         average_rating: row.average_rating,
         reviews_count: row.reviews_count,
+        distance_km: None,
     })
 }
 

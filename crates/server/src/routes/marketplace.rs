@@ -13,10 +13,11 @@ use axum::{
     extract::{Path, Query, State},
 };
 use chrono::{DateTime, NaiveDate, Utc};
+use kurs_shared::cities::{find_city_coords, normalize_pl};
 use kurs_shared::marketplace::{
     ActivityDetail, ActivityGroupDto, ActivityListQuery, ActivityListResponse, ActivitySessionDto,
-    ActivitySort, ActivitySummary, CategorySummary, DeliveryModeDto, NormalizedActivityQuery,
-    OrganizerSummary, PriceUnitDto, is_valid_slug,
+    ActivitySort, ActivitySummary, CategorySummary, CitySuggestion, DeliveryModeDto,
+    NormalizedActivityQuery, OrganizerSummary, PriceUnitDto, is_valid_slug,
 };
 use serde::Deserialize;
 use sqlx::{PgPool, Postgres, QueryBuilder};
@@ -129,6 +130,127 @@ pub async fn list_categories(
     Ok(Json(categories))
 }
 
+#[derive(Debug, Deserialize)]
+pub struct CitySearchQuery {
+    pub q: Option<String>,
+    pub limit: Option<u8>,
+}
+
+#[derive(sqlx::FromRow)]
+struct CitySuggestionRow {
+    name: String,
+    voivodeship: Option<String>,
+    latitude: Option<f64>,
+    longitude: Option<f64>,
+    activity_count: i64,
+}
+
+/// `GET /api/v1/cities?q=...` — returns city suggestions only once at least 2 characters are typed.
+pub async fn list_cities(
+    State(state): State<AppState>,
+    Query(params): Query<CitySearchQuery>,
+) -> Result<Json<Vec<CitySuggestion>>, AppError> {
+    let raw = params.q.unwrap_or_default();
+    let needle = normalize_pl(&raw);
+    if needle.chars().count() < 2 {
+        return Ok(Json(Vec::new()));
+    }
+    let limit = i64::from(params.limit.unwrap_or(8).clamp(1, 20));
+
+    if state.db.is_none()
+        && let Some(dev_store) = state.dev_store.as_ref()
+    {
+        return Ok(Json(dev_store.search_cities(&raw, limit as usize)));
+    }
+    let pool = require_db(&state)?;
+
+    let mut escaped = String::with_capacity(needle.len());
+    for ch in needle.chars() {
+        match ch {
+            '\\' | '%' | '_' => {
+                escaped.push('\\');
+                escaped.push(ch);
+            }
+            other => escaped.push(other),
+        }
+    }
+    let prefix_pattern = format!("{escaped}%");
+    let contains_pattern = format!("%{escaped}%");
+
+    let rows = sqlx::query_as::<_, CitySuggestionRow>(
+        "WITH published_counts AS (
+            SELECT
+                normalize_pl_search(city) AS norm_city,
+                MIN(btrim(city)) AS display_city,
+                COUNT(*)::BIGINT AS activity_count
+            FROM activities
+            WHERE status = 'published'
+              AND city IS NOT NULL
+              AND char_length(btrim(city)) > 0
+            GROUP BY normalize_pl_search(city)
+        ),
+        combined AS (
+            SELECT
+                cc.name,
+                cc.voivodeship::TEXT AS voivodeship,
+                cc.latitude::DOUBLE PRECISION AS latitude,
+                cc.longitude::DOUBLE PRECISION AS longitude,
+                COALESCE(pc.activity_count, 0)::BIGINT AS activity_count,
+                cc.normalized_name AS norm_name,
+                TRUE AS is_known_city
+            FROM city_coordinates cc
+            LEFT JOIN published_counts pc ON pc.norm_city = cc.normalized_name
+            WHERE cc.normalized_name LIKE $2 ESCAPE '\\'
+
+            UNION ALL
+
+            SELECT
+                pc.display_city AS name,
+                NULL::TEXT AS voivodeship,
+                NULL::DOUBLE PRECISION AS latitude,
+                NULL::DOUBLE PRECISION AS longitude,
+                pc.activity_count,
+                pc.norm_city AS norm_name,
+                FALSE AS is_known_city
+            FROM published_counts pc
+            WHERE pc.norm_city LIKE $2 ESCAPE '\\'
+              AND NOT EXISTS (
+                  SELECT 1 FROM city_coordinates cc WHERE cc.normalized_name = pc.norm_city
+              )
+        )
+        SELECT name, voivodeship, latitude, longitude, activity_count
+        FROM combined
+        ORDER BY
+            (norm_name = $3) DESC,
+            (norm_name LIKE $1 ESCAPE '\\') DESC,
+            is_known_city DESC,
+            (activity_count > 0) DESC,
+            activity_count DESC,
+            name ASC
+        LIMIT $4",
+    )
+    .bind(&prefix_pattern)
+    .bind(&contains_pattern)
+    .bind(&needle)
+    .bind(limit)
+    .fetch_all(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    let suggestions = rows
+        .into_iter()
+        .map(|row| CitySuggestion {
+            name: row.name,
+            voivodeship: row.voivodeship,
+            latitude: row.latitude,
+            longitude: row.longitude,
+            activity_count: row.activity_count,
+        })
+        .collect();
+
+    Ok(Json(suggestions))
+}
+
 #[derive(sqlx::FromRow)]
 struct ActivityListRow {
     id: Uuid,
@@ -154,12 +276,27 @@ struct ActivityListRow {
     total_capacity: i64,
     average_rating: Option<f64>,
     reviews_count: i64,
+    distance_km: Option<f64>,
+}
+
+/// Resolves proximity search origin coordinates when user geolocation or city+radius is active.
+fn resolve_proximity_origin(filter: &NormalizedActivityQuery) -> Option<(f64, f64)> {
+    if let Some(coords) = filter.origin_coords {
+        return Some(coords);
+    }
+    if filter.radius_km.is_some()
+        && let Some(ref city) = filter.city
+    {
+        return find_city_coords(city);
+    }
+    None
 }
 
 fn push_activity_filters(
     qb: &mut QueryBuilder<Postgres>,
     filter: &NormalizedActivityQuery,
     escaped_search: Option<&str>,
+    proximity_origin: Option<(f64, f64)>,
 ) {
     qb.push(" WHERE a.status = 'published'");
 
@@ -180,7 +317,28 @@ fn push_activity_filters(
         qb.push_bind(cat_slug.clone());
     }
 
-    if let Some(ref city) = filter.city {
+    if let Some((origin_lat, origin_lon)) = proximity_origin {
+        if let Some(radius_km) = filter.radius_km {
+            if let Some(ref city) = filter.city {
+                qb.push(" AND (normalize_pl_search(COALESCE(a.city, '')) = normalize_pl_search(");
+                qb.push_bind(city.clone());
+                qb.push(") OR (cc.latitude IS NOT NULL AND haversine_km(");
+                qb.push_bind(origin_lat);
+                qb.push(", ");
+                qb.push_bind(origin_lon);
+                qb.push(", cc.latitude, cc.longitude) <= ");
+                qb.push_bind(f64::from(radius_km));
+                qb.push("))");
+            } else {
+                qb.push(" AND cc.latitude IS NOT NULL AND haversine_km(");
+                qb.push_bind(origin_lat);
+                qb.push(", ");
+                qb.push_bind(origin_lon);
+                qb.push(", cc.latitude, cc.longitude) <= ");
+                qb.push_bind(f64::from(radius_km));
+            }
+        }
+    } else if let Some(ref city) = filter.city {
         qb.push(" AND normalize_pl_search(COALESCE(a.city, '')) = normalize_pl_search(");
         qb.push_bind(city.clone());
         qb.push(")");
@@ -272,15 +430,23 @@ pub async fn list_activities(
     let pool = require_db(&state)?;
 
     let escaped_search = filter.search.as_deref().map(escape_ilike_pattern);
+    let proximity_origin = resolve_proximity_origin(&filter);
 
     // 1. Total matching rows for pagination metadata.
     let mut count_qb: QueryBuilder<Postgres> = QueryBuilder::new(
         "SELECT COUNT(*)::BIGINT
          FROM activities a
          INNER JOIN categories c ON c.id = a.category_id
-         INNER JOIN organizer_profiles o ON o.id = a.organizer_id",
+         INNER JOIN organizer_profiles o ON o.id = a.organizer_id
+         LEFT JOIN city_coordinates cc
+            ON cc.normalized_name = normalize_pl_search(COALESCE(a.city, ''))",
     );
-    push_activity_filters(&mut count_qb, &filter, escaped_search.as_deref());
+    push_activity_filters(
+        &mut count_qb,
+        &filter,
+        escaped_search.as_deref(),
+        proximity_origin,
+    );
 
     let total: i64 = count_qb
         .build_query_scalar()
@@ -313,10 +479,23 @@ pub async fn list_activities(
             COALESCE(g_agg.active_group_count, 0)::BIGINT AS active_group_count,
             COALESCE(g_agg.total_capacity, 0)::BIGINT AS total_capacity,
             r_agg.average_rating,
-            COALESCE(r_agg.reviews_count, 0)::BIGINT AS reviews_count
-         FROM activities a
+            COALESCE(r_agg.reviews_count, 0)::BIGINT AS reviews_count, ",
+    );
+    if let Some((origin_lat, origin_lon)) = proximity_origin {
+        list_qb.push("CASE WHEN cc.latitude IS NOT NULL THEN ROUND(haversine_km(");
+        list_qb.push_bind(origin_lat);
+        list_qb.push(", ");
+        list_qb.push_bind(origin_lon);
+        list_qb.push(", cc.latitude, cc.longitude)::NUMERIC, 1)::DOUBLE PRECISION ELSE NULL END AS distance_km");
+    } else {
+        list_qb.push("NULL::DOUBLE PRECISION AS distance_km");
+    }
+    list_qb.push(
+        " FROM activities a
          INNER JOIN categories c ON c.id = a.category_id
          INNER JOIN organizer_profiles o ON o.id = a.organizer_id
+         LEFT JOIN city_coordinates cc
+            ON cc.normalized_name = normalize_pl_search(COALESCE(a.city, ''))
          LEFT JOIN category_translations t_req
             ON t_req.category_id = c.id AND t_req.locale = ",
     );
@@ -349,10 +528,21 @@ pub async fn list_activities(
           ) r_agg ON TRUE",
     );
 
-    push_activity_filters(&mut list_qb, &filter, escaped_search.as_deref());
+    push_activity_filters(
+        &mut list_qb,
+        &filter,
+        escaped_search.as_deref(),
+        proximity_origin,
+    );
 
     let order_clause = match filter.sort {
         ActivitySort::Featured => {
+            " ORDER BY a.is_featured DESC, a.published_at DESC NULLS LAST, a.created_at DESC, a.id ASC"
+        }
+        ActivitySort::Nearest if proximity_origin.is_some() => {
+            " ORDER BY distance_km ASC NULLS LAST, a.is_featured DESC, a.published_at DESC NULLS LAST, a.id ASC"
+        }
+        ActivitySort::Nearest => {
             " ORDER BY a.is_featured DESC, a.published_at DESC NULLS LAST, a.created_at DESC, a.id ASC"
         }
         ActivitySort::Newest => {
@@ -407,6 +597,7 @@ pub async fn list_activities(
             total_capacity: row.total_capacity,
             average_rating: row.average_rating,
             reviews_count: row.reviews_count,
+            distance_km: row.distance_km,
         });
     }
 

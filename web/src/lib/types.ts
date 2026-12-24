@@ -36,7 +36,15 @@ export interface SessionStatusResponse {
 
 export type DeliveryModeDto = 'in_person' | 'online' | 'hybrid';
 export type PriceUnitDto = 'session' | 'week' | 'month' | 'year' | 'course' | 'workshop';
-export type ActivitySort = 'featured' | 'newest' | 'price_asc' | 'price_desc';
+export type ActivitySort = 'featured' | 'nearest' | 'newest' | 'price_asc' | 'price_desc';
+
+export interface CitySuggestion {
+  name: string;
+  voivodeship: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  activity_count: number;
+}
 
 export interface CategorySummary {
   slug: string;
@@ -80,6 +88,7 @@ export interface ActivitySummary {
   total_capacity: number;
   average_rating?: number | null;
   reviews_count?: number;
+  distance_km?: number | null;
 }
 
 export interface ActivitySessionDto {

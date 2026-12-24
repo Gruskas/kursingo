@@ -60,6 +60,15 @@ export function IconMapPin({ className }: IconProps) {
   );
 }
 
+export function IconLocate({ className }: IconProps) {
+  return (
+    <svg {...baseProps(className)}>
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+    </svg>
+  );
+}
+
 export function IconGrid({ className }: IconProps) {
   return (
     <svg {...baseProps(className)}>

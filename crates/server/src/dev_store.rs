@@ -10,10 +10,11 @@ use std::sync::RwLock;
 
 use chrono::{DateTime, Duration, Utc};
 use kurs_shared::auth::{AccountRole, AuthUserResponse};
+use kurs_shared::cities::{find_city_coords, haversine_km, normalize_pl, search_polish_cities};
 use kurs_shared::marketplace::{
     ActivityDetail, ActivityGroupDto, ActivityListResponse, ActivitySessionDto, ActivitySort,
-    ActivitySummary, CategorySummary, DeliveryModeDto, NormalizedActivityQuery, OrganizerSummary,
-    PriceUnitDto,
+    ActivitySummary, CategorySummary, CitySuggestion, DeliveryModeDto, NormalizedActivityQuery,
+    OrganizerSummary, PriceUnitDto,
 };
 use uuid::Uuid;
 
@@ -335,6 +336,25 @@ impl DevStore {
             .collect()
     }
 
+    pub fn search_cities(&self, query: &str, limit: usize) -> Vec<CitySuggestion> {
+        let mut counts: HashMap<String, i64> = HashMap::new();
+        for rec in &self.catalog {
+            if let Some(ref city) = rec.detail.city {
+                *counts.entry(normalize_pl(city)).or_insert(0) += 1;
+            }
+        }
+        search_polish_cities(query, limit)
+            .into_iter()
+            .map(|c| CitySuggestion {
+                name: c.name.to_string(),
+                voivodeship: Some(c.voivodeship.to_string()),
+                latitude: Some(c.lat),
+                longitude: Some(c.lon),
+                activity_count: *counts.get(&normalize_pl(c.name)).unwrap_or(&0),
+            })
+            .collect()
+    }
+
     pub fn list_activities(&self, filter: &NormalizedActivityQuery) -> ActivityListResponse {
         let available_cities: Vec<String> = self
             .catalog
@@ -344,94 +364,131 @@ impl DevStore {
             .into_iter()
             .collect();
 
-        let search_lower = filter.search.as_deref().map(|s| s.to_lowercase());
-        let city_lower = filter.city.as_deref().map(|c| c.to_lowercase());
+        let search_norm = filter.search.as_deref().map(normalize_pl);
+        let city_norm = filter.city.as_deref().map(normalize_pl);
+        let proximity_origin = filter.origin_coords.or_else(|| {
+            if filter.radius_km.is_some() {
+                filter.city.as_deref().and_then(find_city_coords)
+            } else {
+                None
+            }
+        });
 
-        let mut matched: Vec<&DevCatalogRecord> = self
+        let mut matched: Vec<(&DevCatalogRecord, Option<f64>)> = self
             .catalog
             .iter()
-            .filter(|rec| {
+            .filter_map(|rec| {
                 let d = &rec.detail;
                 if let Some(ref cat) = filter.category_slug
                     && d.category_slug != *cat
                 {
-                    return false;
+                    return None;
                 }
                 if let Some(mode) = filter.delivery_mode
                     && d.delivery_mode != mode
                 {
-                    return false;
+                    return None;
                 }
-                if let Some(ref city_q) = city_lower {
+
+                let distance_km = proximity_origin.and_then(|(olat, olon)| {
+                    d.city
+                        .as_deref()
+                        .and_then(find_city_coords)
+                        .map(|(clat, clon)| (haversine_km(olat, olon, clat, clon) * 10.0).round() / 10.0)
+                });
+
+                if let Some((_olat, _olon)) = proximity_origin {
+                    if let Some(radius) = filter.radius_km {
+                        let exact_city_match = city_norm.as_deref().is_some_and(|cn| {
+                            d.city.as_deref().map(normalize_pl).as_deref() == Some(cn)
+                        });
+                        let within_radius =
+                            distance_km.is_some_and(|dist| dist <= f64::from(radius));
+                        if !(exact_city_match || within_radius) {
+                            return None;
+                        }
+                    }
+                } else if let Some(ref city_q) = city_norm {
                     let matches_city = d
                         .city
                         .as_deref()
-                        .map(|c| c.to_lowercase() == *city_q)
+                        .map(|c| normalize_pl(c) == *city_q)
                         .unwrap_or(false);
                     if !matches_city {
-                        return false;
+                        return None;
                     }
                 }
+
                 if let Some(min_p) = filter.min_price_minor
                     && d.price_minor < min_p
                 {
-                    return false;
+                    return None;
                 }
                 if let Some(max_p) = filter.max_price_minor
                     && d.price_minor > max_p
                 {
-                    return false;
+                    return None;
                 }
                 if let Some(age) = filter.age {
                     if let Some(min_age) = d.min_age_years
                         && age < min_age
                     {
-                        return false;
+                        return None;
                     }
                     if let Some(max_age) = d.max_age_years
                         && age > max_age
                     {
-                        return false;
+                        return None;
                     }
                 }
                 if let Some(featured) = filter.featured
                     && d.is_featured != featured
                 {
-                    return false;
+                    return None;
                 }
-                if let Some(ref q) = search_lower {
-                    let in_title = d.title.to_lowercase().contains(q);
-                    let in_summary = d.summary.to_lowercase().contains(q);
-                    let in_org = d.organizer.display_name.to_lowercase().contains(q);
-                    let in_cat = d.category_name.to_lowercase().contains(q);
+                if let Some(ref q) = search_norm {
+                    let in_title = normalize_pl(&d.title).contains(q);
+                    let in_summary = normalize_pl(&d.summary).contains(q);
+                    let in_org = normalize_pl(&d.organizer.display_name).contains(q);
+                    let in_cat = normalize_pl(&d.category_name).contains(q);
                     let in_city = d
                         .city
                         .as_deref()
-                        .map(|c| c.to_lowercase().contains(q))
+                        .map(|c| normalize_pl(c).contains(q))
                         .unwrap_or(false);
                     if !(in_title || in_summary || in_org || in_cat || in_city) {
-                        return false;
+                        return None;
                     }
                 }
-                true
+                Some((rec, distance_km))
             })
             .collect();
 
         match filter.sort {
-            ActivitySort::Featured => matched.sort_by(|a, b| {
+            ActivitySort::Featured => matched.sort_by(|(a, _), (b, _)| {
                 b.detail
                     .is_featured
                     .cmp(&a.detail.is_featured)
                     .then_with(|| a.order_index.cmp(&b.order_index))
             }),
-            ActivitySort::Newest => matched.sort_by_key(|a| std::cmp::Reverse(a.order_index)),
-            ActivitySort::PriceAsc => matched.sort_by(|a, b| {
+            ActivitySort::Nearest => matched.sort_by(|(a, da), (b, db)| {
+                match (da, db) {
+                    (Some(x), Some(y)) => x.total_cmp(y),
+                    (Some(_), None) => std::cmp::Ordering::Less,
+                    (None, Some(_)) => std::cmp::Ordering::Greater,
+                    (None, None) => std::cmp::Ordering::Equal,
+                }
+                .then_with(|| b.detail.is_featured.cmp(&a.detail.is_featured))
+                .then_with(|| a.order_index.cmp(&b.order_index))
+            }),
+            ActivitySort::Newest => matched.sort_by_key(|(a, _)| std::cmp::Reverse(a.order_index)),
+            ActivitySort::PriceAsc => matched.sort_by(|(a, _), (b, _)| {
                 a.detail
                     .price_minor
                     .cmp(&b.detail.price_minor)
                     .then_with(|| a.order_index.cmp(&b.order_index))
             }),
-            ActivitySort::PriceDesc => matched.sort_by(|a, b| {
+            ActivitySort::PriceDesc => matched.sort_by(|(a, _), (b, _)| {
                 b.detail
                     .price_minor
                     .cmp(&a.detail.price_minor)
@@ -452,7 +509,7 @@ impl DevStore {
             .into_iter()
             .skip(offset)
             .take(per_page as usize)
-            .map(|rec| {
+            .map(|(rec, distance_km)| {
                 let d = &rec.detail;
                 ActivitySummary {
                     id: d.id.clone(),
@@ -478,6 +535,7 @@ impl DevStore {
                     total_capacity: rec.total_capacity,
                     average_rating: d.average_rating,
                     reviews_count: d.reviews_count,
+                    distance_km,
                 }
             })
             .collect();
@@ -670,5 +728,25 @@ mod tests {
         let detail = store.get_activity(&res.items[0].slug).unwrap();
         assert_eq!(detail.groups.len(), 1);
         assert_eq!(detail.groups[0].upcoming_sessions.len(), MAX_UPCOMING_SESSIONS);
+
+        // Proximity search around Warsaw within 50 km should only return Warsaw activities.
+        let nearby_q = ActivityListQuery {
+            lat: Some(52.2297),
+            lon: Some(21.0122),
+            radius_km: Some(50),
+            sort: Some(ActivitySort::Nearest),
+            ..Default::default()
+        }
+        .normalize("pl")
+        .unwrap();
+        let nearby_res = store.list_activities(&nearby_q);
+        assert!(nearby_res.total >= 1);
+        assert!(nearby_res.items.iter().all(|a| a.city.as_deref() == Some("Warszawa")));
+        assert!(nearby_res.items.iter().all(|a| a.distance_km.is_some()));
+
+        // City autocomplete returns nothing under 2 characters, matches Polish cities at >=2 chars.
+        assert!(store.search_cities("w", 8).is_empty());
+        let city_hits = store.search_cities("war", 8);
+        assert!(city_hits.iter().any(|c| c.name == "Warszawa" && c.activity_count >= 1));
     }
 }

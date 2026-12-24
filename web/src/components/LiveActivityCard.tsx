@@ -24,9 +24,21 @@ import { useFavorites } from '@/lib/useFavorites';
 import { useAuth } from '@/providers/AuthProvider';
 import { useLocale } from '@/providers/LocaleProvider';
 
+function formatDistanceKm(km: number, locale: Locale): string {
+  if (km < 1) return '< 1 km';
+  if (km < 10) {
+    const rounded = km.toFixed(1);
+    return `${locale === 'pl' ? rounded.replace('.', ',') : rounded} km`;
+  }
+  return `${Math.round(km)} km`;
+}
+
 function locationLabel(activity: ActivitySummary, locale: Locale): string {
-  if (activity.city) return activity.city;
-  return deliveryModeLabelPl(activity.delivery_mode, locale);
+  const base = activity.city ?? deliveryModeLabelPl(activity.delivery_mode, locale);
+  if (typeof activity.distance_km === 'number' && Number.isFinite(activity.distance_km)) {
+    return `${base} · ${formatDistanceKm(activity.distance_km, locale)}`;
+  }
+  return base;
 }
 
 export function LiveActivityCard({ activity }: { activity: ActivitySummary }) {

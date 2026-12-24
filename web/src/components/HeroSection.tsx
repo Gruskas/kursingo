@@ -4,13 +4,13 @@ import { useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 
+import { CityAutocomplete } from '@/components/CityAutocomplete';
 import { Badge } from '@/components/design-system/Badge';
 import { Button } from '@/components/design-system/Button';
 import {
   IconArrowRight,
   IconChevronDown,
   IconGrid,
-  IconMapPin,
   IconSearch,
   IconSparkles,
 } from '@/components/design-system/icons';
@@ -56,7 +56,7 @@ export function HeroSection({
   return (
     <section
       id="wyszukiwarka"
-      className="home-section-surface relative overflow-hidden border-b border-line bg-surface"
+      className="home-section-surface relative overflow-x-clip border-b border-line bg-surface"
     >
       <div
         aria-hidden="true"
@@ -136,19 +136,13 @@ export function HeroSection({
             </div>
 
             <div className="relative flex items-center md:border-r md:border-line md:px-2">
-              <span className="pointer-events-none absolute left-3 md:left-5 flex items-center text-ink-muted">
-                <IconMapPin className="h-4 w-4" />
-              </span>
-              <label htmlFor="hero-location" className="sr-only">
-                {tr('Lokalizacja', 'Location')}
-              </label>
-              <input
+              <CityAutocomplete
                 id="hero-location"
-                type="text"
-                placeholder={tr('Miasto lub online', 'City or online')}
+                variant="hero"
                 value={location}
-                onChange={(event) => setLocation(event.target.value)}
-                className="h-12 w-full rounded-[var(--radius-control)] bg-transparent pl-9 pr-3 text-sm text-ink placeholder:text-ink-muted focus:bg-surface-subtle/60 focus-ring"
+                onChange={setLocation}
+                placeholder={tr('Miasto', 'City')}
+                ariaLabel={tr('Miasto', 'City')}
               />
             </div>
 

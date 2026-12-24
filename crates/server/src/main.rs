@@ -184,6 +184,10 @@ fn build_router(state: AppState) -> Router {
             get(marketplace_routes::list_categories),
         )
         .route(
+            "/api/v1/cities",
+            get(marketplace_routes::list_cities),
+        )
+        .route(
             "/api/v1/activities",
             get(marketplace_routes::list_activities),
         )

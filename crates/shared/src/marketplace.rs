@@ -99,6 +99,7 @@ impl PriceUnitDto {
 pub enum ActivitySort {
     #[default]
     Featured,
+    Nearest,
     Newest,
     PriceAsc,
     PriceDesc,
@@ -108,11 +109,22 @@ impl ActivitySort {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Featured => "featured",
+            Self::Nearest => "nearest",
             Self::Newest => "newest",
             Self::PriceAsc => "price_asc",
             Self::PriceDesc => "price_desc",
         }
     }
+}
+
+/// Autocomplete suggestion returned by `GET /api/v1/cities`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CitySuggestion {
+    pub name: String,
+    pub voivodeship: Option<String>,
+    pub latitude: Option<f64>,
+    pub longitude: Option<f64>,
+    pub activity_count: i64,
 }
 
 /// Public category metadata with live published activity count.
@@ -166,6 +178,8 @@ pub struct ActivitySummary {
     pub average_rating: Option<f64>,
     #[serde(default)]
     pub reviews_count: i64,
+    #[serde(default)]
+    pub distance_km: Option<f64>,
 }
 
 /// Scheduled session occurrence within a group.
@@ -333,11 +347,14 @@ pub struct WaitlistListResponse {
 }
 
 /// Query string parameters accepted by `GET /api/v1/activities`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ActivityListQuery {
     pub q: Option<String>,
     pub category: Option<String>,
     pub city: Option<String>,
+    pub lat: Option<f64>,
+    pub lon: Option<f64>,
+    pub radius_km: Option<u16>,
     pub delivery_mode: Option<DeliveryModeDto>,
     pub min_price_minor: Option<i64>,
     pub max_price_minor: Option<i64>,
@@ -357,11 +374,13 @@ pub struct ActivityListQuery {
 }
 
 /// Sanitized, validated query ready for SQL execution.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct NormalizedActivityQuery {
     pub search: Option<String>,
     pub category_slug: Option<String>,
     pub city: Option<String>,
+    pub origin_coords: Option<(f64, f64)>,
+    pub radius_km: Option<u16>,
     pub delivery_mode: Option<DeliveryModeDto>,
     pub min_price_minor: Option<i64>,
     pub max_price_minor: Option<i64>,
@@ -409,6 +428,27 @@ impl ActivityListQuery {
             ),
             other => (other, self.delivery_mode),
         };
+
+        let origin_coords = match (self.lat, self.lon) {
+            (Some(lat), Some(lon)) => {
+                if !lat.is_finite()
+                    || !lon.is_finite()
+                    || !(-90.0..=90.0).contains(&lat)
+                    || !(-180.0..=180.0).contains(&lon)
+                {
+                    return Err("Nieprawidłowe współrzędne geograficzne.");
+                }
+                Some((lat, lon))
+            }
+            (None, None) => None,
+            _ => return Err("Współrzędne lokalizacji wymagają jednocześnie lat i lon."),
+        };
+
+        if let Some(radius) = self.radius_km
+            && !(1..=500).contains(&radius)
+        {
+            return Err("Promień wyszukiwania musi mieścić się w przedziale 1–500 km.");
+        }
 
         if let Some(min_p) = self.min_price_minor
             && min_p < 0
@@ -471,6 +511,8 @@ impl ActivityListQuery {
             search,
             category_slug,
             city,
+            origin_coords,
+            radius_km: self.radius_km,
             delivery_mode,
             min_price_minor: self.min_price_minor,
             max_price_minor: self.max_price_minor,
@@ -639,6 +681,32 @@ mod tests {
             ..Default::default()
         };
         assert!(invalid_age.normalize("pl").is_err());
+
+        let half_coords = ActivityListQuery {
+            lat: Some(52.23),
+            lon: None,
+            ..Default::default()
+        };
+        assert!(half_coords.normalize("pl").is_err());
+
+        let invalid_radius = ActivityListQuery {
+            radius_km: Some(0),
+            ..Default::default()
+        };
+        assert!(invalid_radius.normalize("pl").is_err());
+
+        let valid_nearby = ActivityListQuery {
+            lat: Some(52.2297),
+            lon: Some(21.0122),
+            radius_km: Some(20),
+            sort: Some(ActivitySort::Nearest),
+            ..Default::default()
+        }
+        .normalize("pl")
+        .expect("valid proximity query");
+        assert_eq!(valid_nearby.origin_coords, Some((52.2297, 21.0122)));
+        assert_eq!(valid_nearby.radius_km, Some(20));
+        assert_eq!(valid_nearby.sort, ActivitySort::Nearest);
     }
 
     #[test]
