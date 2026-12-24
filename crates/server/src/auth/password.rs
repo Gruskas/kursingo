@@ -1,5 +1,7 @@
 //! Argon2id password hashing executed on Tokio's blocking thread pool.
 
+use std::sync::OnceLock;
+
 use anyhow::anyhow;
 use argon2::{
     Argon2,
@@ -7,6 +9,37 @@ use argon2::{
 };
 
 use crate::error::AppError;
+
+static DUMMY_PASSWORD_HASH: OnceLock<String> = OnceLock::new();
+
+fn dummy_password_hash() -> Result<&'static str, anyhow::Error> {
+    if let Some(cached) = DUMMY_PASSWORD_HASH.get() {
+        return Ok(cached.as_str());
+    }
+    let mut salt_bytes = [0u8; 16];
+    getrandom::fill(&mut salt_bytes)
+        .map_err(|err| anyhow!("failed to generate dummy salt: {err}"))?;
+    let salt = SaltString::encode_b64(&salt_bytes)
+        .map_err(|err| anyhow!("failed to encode dummy salt: {err}"))?;
+    let hash = Argon2::default()
+        .hash_password(b"kursingo-dummy-password-for-timing", &salt)
+        .map_err(|err| anyhow!("failed to hash dummy password: {err}"))?
+        .to_string();
+    Ok(DUMMY_PASSWORD_HASH.get_or_init(|| hash).as_str())
+}
+
+/// Performs constant-work Argon2id verification when an email lookup misses,
+/// mitigating timing-based account enumeration during login.
+pub async fn verify_dummy_password(password: String) {
+    let _ = tokio::task::spawn_blocking(move || {
+        if let Ok(encoded) = dummy_password_hash()
+            && let Ok(parsed) = PasswordHash::new(encoded)
+        {
+            let _ = Argon2::default().verify_password(password.as_bytes(), &parsed);
+        }
+    })
+    .await;
+}
 
 /// Hashes a plaintext password using Argon2id with a CSPRNG 16-byte salt.
 pub async fn hash_password(password: String) -> Result<String, AppError> {
@@ -69,5 +102,10 @@ mod tests {
                 .await
                 .unwrap()
         );
+    }
+
+    #[tokio::test]
+    async fn dummy_password_verification_completes_cleanly() {
+        verify_dummy_password("dowolneHaslo123".to_string()).await;
     }
 }

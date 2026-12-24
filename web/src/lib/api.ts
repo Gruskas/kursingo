@@ -129,6 +129,10 @@ export function deleteJson<T>(url: string): Promise<T> {
   return sendJson<undefined, T>('DELETE', url);
 }
 
+export function deleteJsonWithBody<B, T = void>(url: string, payload: B): Promise<T> {
+  return sendJson<B, T>('DELETE', url, payload);
+}
+
 export async function deleteVoid(url: string): Promise<void> {
   await deleteJson<unknown>(url);
 }

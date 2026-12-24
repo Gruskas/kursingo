@@ -316,6 +316,12 @@ pub struct ActivityReviewDto {
     pub created_at: String,
     pub updated_at: String,
     pub is_own: bool,
+    #[serde(default)]
+    pub verified_attendance: bool,
+    #[serde(default)]
+    pub organizer_reply: Option<String>,
+    #[serde(default)]
+    pub organizer_replied_at: Option<String>,
 }
 
 /// `GET /api/v1/activities/{slug}/reviews` response.
@@ -324,7 +330,28 @@ pub struct ActivityReviewsResponse {
     pub average_rating: Option<f64>,
     pub reviews_count: i64,
     pub can_review: bool,
+    #[serde(default)]
+    pub can_reply_as_organizer: bool,
     pub items: Vec<ActivityReviewDto>,
+}
+
+/// `PUT /api/v1/organizer/reviews/{review_id}/reply` payload.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReplyReviewRequest {
+    #[serde(default)]
+    pub reply: Option<String>,
+}
+
+impl ReplyReviewRequest {
+    pub fn normalize(self) -> Result<Option<String>, &'static str> {
+        let reply = trim_non_empty(self.reply);
+        if let Some(ref text) = reply
+            && text.chars().count() > 2000
+        {
+            return Err("Odpowiedź organizatora może mieć maksymalnie 2000 znaków.");
+        }
+        Ok(reply)
+    }
 }
 
 /// `POST /api/v1/activities/{slug}/reviews` payload.
@@ -385,6 +412,10 @@ pub struct WaitlistEntryDto {
     pub participant_name: String,
     pub seats_left: i32,
     pub created_at: String,
+    #[serde(default)]
+    pub notified_at: Option<String>,
+    #[serde(default)]
+    pub queue_position: i64,
 }
 
 /// `GET /api/v1/waitlist` response.
@@ -763,5 +794,31 @@ mod tests {
         assert!(!is_valid_slug("-leading"));
         assert!(!is_valid_slug("UpperCase"));
         assert!(!is_valid_slug("has space"));
+    }
+
+    #[test]
+    fn normalizes_organizer_review_reply() {
+        assert_eq!(
+            ReplyReviewRequest {
+                reply: Some("  Dziękujemy za udział!  ".to_string())
+            }
+            .normalize(),
+            Ok(Some("Dziękujemy za udział!".to_string()))
+        );
+        assert_eq!(
+            ReplyReviewRequest {
+                reply: Some("   ".to_string())
+            }
+            .normalize(),
+            Ok(None)
+        );
+        assert_eq!(ReplyReviewRequest { reply: None }.normalize(), Ok(None));
+        assert!(
+            ReplyReviewRequest {
+                reply: Some("a".repeat(2001))
+            }
+            .normalize()
+            .is_err()
+        );
     }
 }

@@ -7,16 +7,20 @@ mod config;
 mod db;
 mod dev_store;
 mod error;
+mod rate_limit;
 mod routes;
+mod security;
 mod state;
 
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::time::Duration;
 
 use anyhow::Context;
 use axum::{
     Router,
     extract::DefaultBodyLimit,
+    middleware,
     routing::{delete, get, post, put},
 };
 use http::{HeaderValue, Method, header};
@@ -124,6 +128,10 @@ async fn main() -> anyhow::Result<()> {
 
     let pool_for_shutdown = pool.clone();
 
+    if let Some(cleanup_pool) = pool.clone() {
+        spawn_expired_token_cleanup(cleanup_pool);
+    }
+
     let (chat_events, _) = tokio::sync::broadcast::channel(512);
 
     let app_state = AppState {
@@ -147,9 +155,12 @@ async fn main() -> anyhow::Result<()> {
         "kurs-server listening"
     );
 
-    let serve_result = axum::serve(listener, router.into_make_service())
-        .with_graceful_shutdown(shutdown_signal())
-        .await;
+    let serve_result = axum::serve(
+        listener,
+        router.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown_signal())
+    .await;
 
     if let Some(pool) = pool_for_shutdown {
         pool.close().await;
@@ -168,11 +179,29 @@ async fn main() -> anyhow::Result<()> {
 fn build_router(state: AppState) -> Router {
     let is_dev = state.config.env == AppEnv::Dev;
     let cors_allowed_origins = state.config.cors_allowed_origins.clone();
+    let csrf_config = security::CsrfConfig::new(cors_allowed_origins.clone());
+
+    let auth_limiter = rate_limit::RateLimiter::new(15, Duration::from_secs(60));
+    let upload_limiter = rate_limit::RateLimiter::new(20, Duration::from_secs(60));
+    let action_limiter = rate_limit::RateLimiter::new(30, Duration::from_secs(60));
+
     let router = Router::new()
         .route("/health", get(health_check))
         .route("/health/ready", get(readiness_check))
-        .route("/api/v1/auth/register", post(auth_routes::register))
-        .route("/api/v1/auth/login", post(auth_routes::login))
+        .route(
+            "/api/v1/auth/register",
+            post(auth_routes::register).route_layer(middleware::from_fn_with_state(
+                auth_limiter.clone(),
+                rate_limit::rate_limit_middleware,
+            )),
+        )
+        .route(
+            "/api/v1/auth/login",
+            post(auth_routes::login).route_layer(middleware::from_fn_with_state(
+                auth_limiter,
+                rate_limit::rate_limit_middleware,
+            )),
+        )
         .route("/api/v1/auth/logout", post(auth_routes::logout))
         .route("/api/v1/auth/me", get(auth_routes::me))
         .route("/api/v1/auth/session", get(auth_routes::session_status))
@@ -220,7 +249,17 @@ fn build_router(state: AppState) -> Router {
             "/api/v1/waitlist/{id}",
             delete(engagement_routes::leave_waitlist),
         )
-        .route("/api/v1/reports", post(engagement_routes::create_report))
+        .route(
+            "/api/v1/reports",
+            post(engagement_routes::create_report).route_layer(middleware::from_fn_with_state(
+                action_limiter.clone(),
+                rate_limit::rate_limit_middleware,
+            )),
+        )
+        .route(
+            "/api/v1/organizer/reviews/{review_id}/reply",
+            put(engagement_routes::reply_to_review),
+        )
         .route(
             "/api/v1/bookings",
             get(booking_routes::list_bookings).post(booking_routes::create_booking),
@@ -235,7 +274,14 @@ fn build_router(state: AppState) -> Router {
         .route("/api/v1/chat/threads/{id}", get(chat_routes::get_thread))
         .route(
             "/api/v1/chat/threads/{id}/messages",
-            get(chat_routes::list_messages).post(chat_routes::send_message),
+            get(chat_routes::list_messages),
+        )
+        .route(
+            "/api/v1/chat/threads/{id}/messages",
+            post(chat_routes::send_message).route_layer(middleware::from_fn_with_state(
+                action_limiter,
+                rate_limit::rate_limit_middleware,
+            )),
         )
         .route(
             "/api/v1/chat/messages/{id}",
@@ -243,9 +289,18 @@ fn build_router(state: AppState) -> Router {
         )
         .route(
             "/api/v1/chat/uploads",
-            post(upload_routes::upload_chat_image).layer(DefaultBodyLimit::max(
-                upload_routes::MAX_UPLOAD_BYTES + 1024,
-            )),
+            post(upload_routes::upload_chat_image)
+                .route_layer(middleware::from_fn_with_state(
+                    upload_limiter.clone(),
+                    rate_limit::rate_limit_middleware,
+                ))
+                .layer(DefaultBodyLimit::max(
+                    upload_routes::MAX_UPLOAD_BYTES + 1024,
+                )),
+        )
+        .route(
+            "/api/v1/chat/uploads/{filename}",
+            get(upload_routes::serve_chat_image),
         )
         .route(
             "/api/v1/chat/threads/{id}/read",
@@ -260,9 +315,25 @@ fn build_router(state: AppState) -> Router {
             post(chat_routes::start_direct_thread),
         )
         .route(
+            "/api/v1/account",
+            delete(account_routes::delete_account),
+        )
+        .route(
+            "/api/v1/account/profile",
+            put(account_routes::update_account_profile),
+        )
+        .route(
+            "/api/v1/account/password",
+            put(account_routes::change_password),
+        )
+        .route(
             "/api/v1/account/avatar",
             post(avatar_routes::upload_avatar)
                 .delete(avatar_routes::delete_avatar)
+                .route_layer(middleware::from_fn_with_state(
+                    upload_limiter.clone(),
+                    rate_limit::rate_limit_middleware,
+                ))
                 .layer(DefaultBodyLimit::max(
                     upload_routes::MAX_UPLOAD_BYTES + 1024,
                 )),
@@ -323,9 +394,14 @@ fn build_router(state: AppState) -> Router {
         )
         .route(
             "/api/v1/organizer/uploads",
-            post(upload_routes::upload_activity_image).layer(DefaultBodyLimit::max(
-                upload_routes::MAX_UPLOAD_BYTES + 1024,
-            )),
+            post(upload_routes::upload_activity_image)
+                .route_layer(middleware::from_fn_with_state(
+                    upload_limiter,
+                    rate_limit::rate_limit_middleware,
+                ))
+                .layer(DefaultBodyLimit::max(
+                    upload_routes::MAX_UPLOAD_BYTES + 1024,
+                )),
         )
         .route("/api/v1/admin/overview", get(admin_routes::overview))
         .route("/api/v1/admin/users", get(admin_routes::list_users))
@@ -371,6 +447,10 @@ fn build_router(state: AppState) -> Router {
             get(upload_routes::serve_uploaded_image),
         )
         .fallback(api_not_found)
+        .layer(middleware::from_fn_with_state(
+            csrf_config,
+            security::csrf_origin_middleware,
+        ))
         .layer(SetResponseHeaderLayer::if_not_present(
             header::X_CONTENT_TYPE_OPTIONS,
             HeaderValue::from_static("nosniff"),
@@ -382,6 +462,14 @@ fn build_router(state: AppState) -> Router {
         .layer(SetResponseHeaderLayer::if_not_present(
             header::REFERRER_POLICY,
             HeaderValue::from_static("strict-origin-when-cross-origin"),
+        ))
+        .layer(SetResponseHeaderLayer::if_not_present(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static("default-src 'none'; frame-ancestors 'none'"),
+        ))
+        .layer(SetResponseHeaderLayer::if_not_present(
+            header::HeaderName::from_static("permissions-policy"),
+            HeaderValue::from_static("camera=(), microphone=(), geolocation=()"),
         ))
         .layer(CompressionLayer::new())
         .layer(TraceLayer::new_for_http())
@@ -399,8 +487,53 @@ fn build_router(state: AppState) -> Router {
             HeaderValue::from_static("no-cache, must-revalidate"),
         ))
     } else {
-        router
+        router.layer(SetResponseHeaderLayer::if_not_present(
+            header::STRICT_TRANSPORT_SECURITY,
+            HeaderValue::from_static("max-age=31536000; includeSubDomains"),
+        ))
     }
+}
+
+/// Periodically purges expired sessions and password reset tokens from PostgreSQL.
+fn spawn_expired_token_cleanup(pool: sqlx::PgPool) {
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        let mut interval = tokio::time::interval(Duration::from_secs(3600));
+        loop {
+            interval.tick().await;
+            match sqlx::query("DELETE FROM user_sessions WHERE expires_at < NOW()")
+                .execute(&pool)
+                .await
+            {
+                Ok(res) if res.rows_affected() > 0 => {
+                    tracing::info!(
+                        deleted = res.rows_affected(),
+                        "purged expired user sessions"
+                    );
+                }
+                Ok(_) => {}
+                Err(err) => {
+                    tracing::warn!(error = ?err, "failed to purge expired user sessions");
+                }
+            }
+
+            match sqlx::query("DELETE FROM password_reset_tokens WHERE expires_at < NOW()")
+                .execute(&pool)
+                .await
+            {
+                Ok(res) if res.rows_affected() > 0 => {
+                    tracing::info!(
+                        deleted = res.rows_affected(),
+                        "purged expired password reset tokens"
+                    );
+                }
+                Ok(_) => {}
+                Err(err) => {
+                    tracing::warn!(error = ?err, "failed to purge expired password reset tokens");
+                }
+            }
+        }
+    });
 }
 
 /// JSON `404` for unknown routes (the frontend is served by Next.js).

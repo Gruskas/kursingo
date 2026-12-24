@@ -24,6 +24,10 @@ export async function proxyRequest(
     'content-type',
     'accept',
     'authorization',
+    'origin',
+    'referer',
+    'x-forwarded-for',
+    'x-forwarded-host',
     'if-none-match',
     'if-modified-since',
     'user-agent',
@@ -32,6 +36,10 @@ export async function proxyRequest(
   for (const name of forwardHeaders) {
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
+  }
+  if (!headers.has('x-forwarded-host')) {
+    const host = request.headers.get('host');
+    if (host) headers.set('x-forwarded-host', host);
   }
 
   const method = request.method.toUpperCase();
@@ -66,6 +74,7 @@ export async function proxyRequest(
     'content-disposition',
     'x-content-type-options',
     'location',
+    'retry-after',
   ] as const;
 
   for (const name of passthroughHeaders) {

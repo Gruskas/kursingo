@@ -3,12 +3,22 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 
+import { Badge } from '@/components/design-system/Badge';
 import { composeButtonClasses } from '@/components/design-system/Button';
 import { Card } from '@/components/design-system/Card';
-import { IconStar, IconTrash } from '@/components/design-system/icons';
-import { deleteJson, errorMessage, getJson, postJson } from '@/lib/api';
+import {
+  IconCheckCircle,
+  IconMessage,
+  IconStar,
+  IconTrash,
+} from '@/components/design-system/icons';
+import { deleteJson, errorMessage, getJson, postJson, putJson } from '@/lib/api';
 import { formatDateLocalPl, initialOf } from '@/lib/format';
-import type { ActivityReviewsResponse, UpsertReviewRequest } from '@/lib/types';
+import type {
+  ActivityReviewsResponse,
+  ReplyReviewRequest,
+  UpsertReviewRequest,
+} from '@/lib/types';
 import { useAuth } from '@/providers/AuthProvider';
 import { useLocale } from '@/providers/LocaleProvider';
 
@@ -27,6 +37,9 @@ export function ActivityReviewsSection({
   const [comment, setComment] = useState('');
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [replyingId, setReplyingId] = useState<string | null>(null);
+  const [replyDraft, setReplyDraft] = useState('');
+  const [replySaving, setReplySaving] = useState(false);
   const [notice, setNotice] = useState<{ isError: boolean; message: string } | null>(
     null,
   );
@@ -105,6 +118,31 @@ export function ActivityReviewsSection({
       setNotice({ isError: true, message: errorMessage(err) });
     } finally {
       setDeletingId(null);
+    }
+  };
+
+  const onSaveReply = async (reviewId: string, clear = false) => {
+    if (replySaving) return;
+    setReplySaving(true);
+    setNotice(null);
+    try {
+      const updated = await putJson<ReplyReviewRequest, ActivityReviewsResponse>(
+        `/api/v1/organizer/reviews/${reviewId}/reply`,
+        { reply: clear ? null : replyDraft.trim() || null },
+      );
+      setData(updated);
+      setReplyingId(null);
+      setReplyDraft('');
+      setNotice({
+        isError: false,
+        message: clear
+          ? tr('Odpowiedź organizatora została usunięta.', 'Organizer reply removed.')
+          : tr('Odpowiedź organizatora została zapisana.', 'Organizer reply saved.'),
+      });
+    } catch (err) {
+      setNotice({ isError: true, message: errorMessage(err) });
+    } finally {
+      setReplySaving(false);
     }
   };
 
@@ -217,8 +255,15 @@ export function ActivityReviewsSection({
             {tr('Zaloguj się', 'Log in')}
           </Link>
           {tr(
-            ', aby wystawić opinię po zapisaniu się na zajęcia.',
-            ' to leave a review after booking this activity.',
+            ', aby wystawić opinię po odbyciu zarezerwowanych zajęć.',
+            ' to leave a review after attending a booked session.',
+          )}
+        </p>
+      ) : !data?.can_reply_as_organizer ? (
+        <p className="text-xs text-ink-muted">
+          {tr(
+            'Opinię mogą wystawić uczestnicy po zakończeniu lub potwierdzeniu udziału w zajęciach.',
+            'Reviews can be submitted by participants after attending a completed session.',
           )}
         </p>
       ) : null}
@@ -249,9 +294,17 @@ export function ActivityReviewsSection({
                       </span>
                     )}
                     <div>
-                      <p className="text-sm font-semibold text-ink">
-                        {review.author_name}
-                      </p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-sm font-semibold text-ink">
+                          {review.author_name}
+                        </p>
+                        {review.verified_attendance ? (
+                          <Badge tone="success">
+                            <IconCheckCircle className="h-3 w-3" />
+                            {tr('Potwierdzony udział', 'Verified attendance')}
+                          </Badge>
+                        ) : null}
+                      </div>
                       <div className="flex items-center gap-1.5">
                         <span className="inline-flex items-center gap-0.5">
                           {[1, 2, 3, 4, 5].map((star) => (
@@ -290,6 +343,92 @@ export function ActivityReviewsSection({
                   <p className="mt-3 whitespace-pre-line text-sm leading-relaxed text-ink-secondary">
                     {review.comment}
                   </p>
+                ) : null}
+
+                {review.organizer_reply && replyingId !== review.id ? (
+                  <div className="mt-3 rounded-xl border border-line bg-surface-subtle/70 p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink">
+                        <IconMessage className="h-3.5 w-3.5 text-brand-500" />
+                        {tr('Odpowiedź organizatora', 'Organizer reply')}
+                      </p>
+                      {review.organizer_replied_at ? (
+                        <span className="text-[11px] text-ink-muted">
+                          {formatDateLocalPl(review.organizer_replied_at, locale)}
+                        </span>
+                      ) : null}
+                    </div>
+                    <p className="mt-1.5 whitespace-pre-line text-sm leading-relaxed text-ink-secondary">
+                      {review.organizer_reply}
+                    </p>
+                  </div>
+                ) : null}
+
+                {data.can_reply_as_organizer ? (
+                  replyingId === review.id ? (
+                    <div className="mt-3 space-y-2 border-t border-line pt-3">
+                      <textarea
+                        rows={2}
+                        maxLength={2000}
+                        value={replyDraft}
+                        onChange={(event) => setReplyDraft(event.target.value)}
+                        placeholder={tr(
+                          'Napisz publiczną odpowiedź jako organizator...',
+                          'Write a public reply as the organizer...',
+                        )}
+                        className="w-full rounded-[var(--radius-control)] border border-line-strong bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-muted focus:border-brand-500 focus-ring"
+                      />
+                      <div className="flex flex-wrap items-center justify-end gap-2">
+                        {review.organizer_reply ? (
+                          <button
+                            type="button"
+                            disabled={replySaving}
+                            onClick={() => void onSaveReply(review.id, true)}
+                            className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-danger-600 hover:bg-danger-50 cursor-pointer"
+                          >
+                            {tr('Usuń odpowiedź', 'Delete reply')}
+                          </button>
+                        ) : null}
+                        <button
+                          type="button"
+                          disabled={replySaving}
+                          onClick={() => {
+                            setReplyingId(null);
+                            setReplyDraft('');
+                          }}
+                          className={composeButtonClasses('secondary', 'sm', false)}
+                        >
+                          {tr('Anuluj', 'Cancel')}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={replySaving || !replyDraft.trim()}
+                          onClick={() => void onSaveReply(review.id)}
+                          className={composeButtonClasses('primary', 'sm', false)}
+                        >
+                          {replySaving
+                            ? tr('Zapisywanie...', 'Saving...')
+                            : tr('Zapisz odpowiedź', 'Save reply')}
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="mt-2.5 flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReplyingId(review.id);
+                          setReplyDraft(review.organizer_reply ?? '');
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-brand-600 transition-colors hover:bg-brand-50 cursor-pointer"
+                      >
+                        <IconMessage className="h-3.5 w-3.5" />
+                        {review.organizer_reply
+                          ? tr('Edytuj odpowiedź', 'Edit reply')
+                          : tr('Odpowiedz jako organizator', 'Reply as organizer')}
+                      </button>
+                    </div>
+                  )
                 ) : null}
               </Card>
             );

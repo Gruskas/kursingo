@@ -18,7 +18,7 @@ use uuid::Uuid;
 use crate::{
     auth::{
         extractors::{AuthenticatedUser, fetch_user_roles, resolve_optional_user},
-        password::{hash_password, verify_password},
+        password::{hash_password, verify_dummy_password, verify_password},
         session::{
             SESSION_TTL_SECONDS, build_clear_cookie, build_session_cookie, extract_session_token,
             generate_session_token, hash_session_token,
@@ -247,6 +247,7 @@ async fn perform_login(
         .map_err(|err| AppError::Internal(err.into()))?;
 
         let Some(user) = user else {
+            verify_dummy_password(payload.password).await;
             return Err(invalid_credentials());
         };
 
@@ -283,6 +284,7 @@ async fn perform_login(
         }
     } else if let Some(dev_store) = state.dev_store.as_ref() {
         let Some((user, password_hash)) = dev_store.find_user_for_login(&email)? else {
+            verify_dummy_password(payload.password).await;
             return Err(invalid_credentials());
         };
 

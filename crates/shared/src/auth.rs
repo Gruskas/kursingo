@@ -81,6 +81,24 @@ pub struct LoginRequest {
     pub password: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpdateAccountProfileRequest {
+    pub display_name: String,
+    #[serde(default)]
+    pub preferred_locale: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChangePasswordRequest {
+    pub current_password: String,
+    pub new_password: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DeleteAccountRequest {
+    pub current_password: String,
+}
+
 /// Safe public representation of the authenticated account (never includes secrets).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AuthUserResponse {
@@ -157,6 +175,15 @@ pub fn normalize_and_validate_display_name(raw: &str) -> Result<String, &'static
     Ok(trimmed.to_string())
 }
 
+/// Normalizes and validates an interface locale (`pl` or `en`).
+pub fn normalize_and_validate_locale(raw: &str) -> Result<String, &'static str> {
+    let normalized = raw.trim().to_ascii_lowercase();
+    match normalized.as_str() {
+        "pl" | "en" => Ok(normalized),
+        _ => Err("Obsługiwane języki interfejsu to: pl, en."),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -202,5 +229,13 @@ mod tests {
             "Wpisz imię i nazwisko lub nazwę."
         );
         assert!(normalize_and_validate_display_name("A").is_err());
+    }
+
+    #[test]
+    fn validates_locale() {
+        assert_eq!(normalize_and_validate_locale(" PL ").unwrap(), "pl");
+        assert_eq!(normalize_and_validate_locale("en").unwrap(), "en");
+        assert!(normalize_and_validate_locale("de").is_err());
+        assert!(normalize_and_validate_locale("").is_err());
     }
 }

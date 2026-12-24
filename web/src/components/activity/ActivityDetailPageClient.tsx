@@ -728,29 +728,67 @@ function BookingSection(props: BookingSectionProps) {
             </button>
           )
         ) : (
-          <button
-            type="button"
-            disabled={
-              bookingBusy ||
-              !hasSessions ||
-              selectedSession === '' ||
-              selectedParticipant === ''
-            }
-            onClick={onBook}
-            className={composeButtonClasses('primary', 'md', true)}
-          >
-            {bookingBusy
-              ? tr('Rezerwowanie...', 'Booking...')
-              : tr('Zarezerwuj miejsce', 'Book a spot')}
-          </button>
+          <div className="space-y-2">
+            {selectedWaitlistEntry?.notified_at ? (
+              <p className="rounded-[var(--radius-control)] border border-success-600/25 bg-success-50 px-3 py-2 text-xs font-medium text-success-600">
+                {tr(
+                  'Twoja kolej! Zwolniło się miejsce na ten termin — zarezerwuj je poniżej.',
+                  'Your turn! A spot opened up for this session — book it below.',
+                )}
+              </p>
+            ) : null}
+            <button
+              type="button"
+              disabled={
+                bookingBusy ||
+                !hasSessions ||
+                selectedSession === '' ||
+                selectedParticipant === ''
+              }
+              onClick={onBook}
+              className={composeButtonClasses('primary', 'md', true)}
+            >
+              {bookingBusy
+                ? tr('Rezerwowanie...', 'Booking...')
+                : tr('Zarezerwuj miejsce', 'Book a spot')}
+            </button>
+          </div>
         )}
 
-        <p className="text-[11px] leading-relaxed text-ink-muted">
-          {tr(
-            'Rezerwacja jest bezpłatna — płatność ustalasz bezpośrednio z organizatorem.',
-            'Booking is free — you arrange payment directly with the organizer.',
-          )}
-        </p>
+        <div className="rounded-xl border border-line bg-surface-subtle/60 p-3 text-[11px] leading-relaxed text-ink-secondary">
+          <div className="flex items-start gap-2">
+            <IconShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-success-600" />
+            <ul className="space-y-1">
+              <li>
+                <strong className="font-semibold text-ink">
+                  {activity.price_minor === 0
+                    ? tr('Zajęcia bezpłatne', 'Free activity')
+                    : tr('Płatność na miejscu u organizatora', 'Pay directly to the organizer')}
+                </strong>
+                {' — '}
+                {activity.price_minor === 0
+                  ? tr(
+                      'nie pobieramy żadnej opłaty przy zapisie.',
+                      'no fee is charged when booking.',
+                    )
+                  : tr(
+                      'Kursingo nie obciąża Twojej karty przy rezerwacji.',
+                      'Kursingo does not charge your card at booking.',
+                    )}
+              </li>
+              <li>
+                <strong className="font-semibold text-ink">
+                  {tr('Bezpłatne anulowanie', 'Free cancellation')}
+                </strong>
+                {' — '}
+                {tr(
+                  'możesz zrezygnować w panelu konta w dowolnym momencie przed rozpoczęciem zajęć.',
+                  'cancel anytime from your account before the session starts.',
+                )}
+              </li>
+            </ul>
+          </div>
+        </div>
       </div>
     );
   }

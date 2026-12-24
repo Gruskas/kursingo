@@ -31,4 +31,5 @@ argon2.workspace = true
 sha2.workspace = true
 base64.workspace = true
 getrandom.workspace = true
+image.workspace = true
 postgresql_embedded = { version = "0.22.0", optional = true, default-features = false, features = ["tokio", "theseus", "tls-rustls-ring"] }

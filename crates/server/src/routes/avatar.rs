@@ -12,14 +12,12 @@ use crate::{
     auth::extractors::{AuthenticatedUser, fetch_user_roles},
     error::AppError,
     routes::uploads::{
-        MAX_UPLOAD_BYTES, detect_image_format, uploads_dir, validate_upload_filename,
+        MAX_AVATAR_DIMENSION, process_uploaded_image_async, uploads_dir, validate_upload_filename,
     },
     state::AppState,
 };
 
 const AVATAR_PREFIX: &str = "av-";
-const INVALID_IMAGE_MESSAGE: &str =
-    "Obsługiwane są tylko pliki graficzne JPG, PNG, WebP lub GIF (maks. 5 MB).";
 const EXPIRED_SESSION_MESSAGE: &str = "Sesja wygasła lub jest nieprawidłowa.";
 
 fn require_pg(state: &AppState) -> Result<&PgPool, AppError> {
@@ -89,7 +87,7 @@ fn avatar_filename(user_id: Uuid, extension: &str) -> String {
 ///
 /// Only server-generated `av-` files that pass the upload filename validator are
 /// eligible for cleanup; anything else is ignored so foreign uploads stay intact.
-fn previous_avatar_filename(avatar_url: &str) -> Option<&str> {
+pub(crate) fn previous_avatar_filename(avatar_url: &str) -> Option<&str> {
     let filename = avatar_url.strip_prefix("/uploads/")?;
     if !filename.starts_with(AVATAR_PREFIX) {
         return None;
@@ -98,7 +96,7 @@ fn previous_avatar_filename(avatar_url: &str) -> Option<&str> {
     Some(filename)
 }
 
-async fn remove_uploaded_file(filename: &str) {
+pub(crate) async fn remove_uploaded_file(filename: &str) {
     let _ = tokio::fs::remove_file(uploads_dir().join(filename)).await;
 }
 
@@ -111,19 +109,7 @@ pub async fn upload_avatar(
     let pool = require_pg(&state)?;
     let user_id = Uuid::parse_str(&user.id).map_err(|err| AppError::Internal(err.into()))?;
 
-    if body.is_empty() {
-        return Err(AppError::BadRequest(
-            "Wybierz plik graficzny do przesłania.".to_string(),
-        ));
-    }
-    if body.len() > MAX_UPLOAD_BYTES {
-        return Err(AppError::BadRequest(
-            "Zdjęcie jest za duże. Maksymalny rozmiar pliku to 5 MB.".to_string(),
-        ));
-    }
-
-    let format = detect_image_format(&body)
-        .ok_or_else(|| AppError::BadRequest(INVALID_IMAGE_MESSAGE.to_string()))?;
+    let processed = process_uploaded_image_async(body, MAX_AVATAR_DIMENSION).await?;
 
     let previous = load_avatar_url(pool, user_id).await?;
 
@@ -132,8 +118,8 @@ pub async fn upload_avatar(
         .await
         .map_err(|err| AppError::Internal(err.into()))?;
 
-    let filename = avatar_filename(user_id, format.extension);
-    tokio::fs::write(dir.join(&filename), &body)
+    let filename = avatar_filename(user_id, processed.extension);
+    tokio::fs::write(dir.join(&filename), &processed.bytes)
         .await
         .map_err(|err| AppError::Internal(err.into()))?;
 

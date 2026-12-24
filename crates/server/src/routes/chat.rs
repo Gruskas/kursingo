@@ -772,12 +772,12 @@ fn validate_attachment_url(raw: Option<String>) -> Result<Option<String>, AppErr
     let Some(url) = raw.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) else {
         return Ok(None);
     };
-    let Some(filename) = url.strip_prefix("/uploads/") else {
+    let Some(filename) = url.strip_prefix("/api/v1/chat/uploads/") else {
         return Err(AppError::BadRequest(
             "Nieprawidłowy adres załącznika.".to_string(),
         ));
     };
-    if validate_upload_filename(filename).is_none() {
+    if !filename.starts_with("chat-") || validate_upload_filename(filename).is_none() {
         return Err(AppError::BadRequest(
             "Nieprawidłowy plik załącznika.".to_string(),
         ));

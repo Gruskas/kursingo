@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useEffect, useState, type FormEvent } from 'react';
+import { Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 
@@ -172,12 +172,25 @@ function readPage(params: URLSearchParams): number {
   return Number.isInteger(page) && page > 0 ? page : 1;
 }
 
-function SearchContent() {
+interface SearchInitialProps {
+  initialCategories?: CategorySummary[] | null;
+  initialResponse?: ActivityListResponse | null;
+  initialQueryKey?: string;
+}
+
+function SearchContent({
+  initialCategories,
+  initialResponse,
+  initialQueryKey,
+}: SearchInitialProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { locale, tr } = useLocale();
   const urlKey = searchParams.toString();
   const filters = readFilters(new URLSearchParams(urlKey));
+  const usedSsrRef = useRef(
+    Boolean(initialResponse) && initialQueryKey === urlKey,
+  );
 
   const sortOptions: Array<[string, string]> = [
     ['featured', tr('Polecane', 'Featured')],
@@ -228,13 +241,20 @@ function SearchContent() {
   const [locating, setLocating] = useState(false);
   const [geoError, setGeoError] = useState<string | null>(null);
 
-  const [categories, setCategories] = useState<CategorySummary[]>([]);
-  const [items, setItems] = useState<ActivityListResponse | null>(null);
+  const [categories, setCategories] = useState<CategorySummary[]>(
+    () => initialCategories ?? [],
+  );
+  const [items, setItems] = useState<ActivityListResponse | null>(() =>
+    initialResponse && initialQueryKey === urlKey ? initialResponse : null,
+  );
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(
+    () => !(initialResponse && initialQueryKey === urlKey),
+  );
   const [reload, setReload] = useState(0);
 
   useEffect(() => {
+    if (initialCategories && initialCategories.length > 0) return;
     const controller = new AbortController();
     getJson<CategorySummary[]>('/api/v1/categories', { signal: controller.signal })
       .then((cats) => setCategories(cats))
@@ -242,7 +262,7 @@ function SearchContent() {
         // non-blocking
       });
     return () => controller.abort();
-  }, []);
+  }, [initialCategories]);
 
   useEffect(() => {
     const next = readFilters(new URLSearchParams(urlKey));
@@ -266,6 +286,10 @@ function SearchContent() {
   }, [urlKey]);
 
   useEffect(() => {
+    if (usedSsrRef.current && reload === 0 && urlKey === initialQueryKey) {
+      usedSsrRef.current = false;
+      return;
+    }
     const controller = new AbortController();
     const params = new URLSearchParams(urlKey);
     const currentFilters = readFilters(params);
@@ -295,7 +319,7 @@ function SearchContent() {
       });
 
     return () => controller.abort();
-  }, [urlKey, reload, tr]);
+  }, [urlKey, reload, tr, initialQueryKey]);
 
   const parseAgeFilter = (raw: string): number | null => {
     const trimmed = raw.trim();
@@ -990,10 +1014,10 @@ function SearchContent() {
   );
 }
 
-export default function SearchPage() {
+export default function SearchPage(props: SearchInitialProps = {}) {
   return (
     <Suspense fallback={null}>
-      <SearchContent />
+      <SearchContent {...props} />
     </Suspense>
   );
 }

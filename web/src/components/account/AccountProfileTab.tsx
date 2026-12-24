@@ -1,25 +1,43 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useRouter } from 'next/navigation';
 
 import { LanguageToggle } from '@/components/LanguageToggle';
 import { Badge } from '@/components/design-system/Badge';
 import { composeButtonClasses } from '@/components/design-system/Button';
 import { Card } from '@/components/design-system/Card';
+import { Modal } from '@/components/design-system/Modal';
 import {
   IconBriefcase,
   IconCamera,
+  IconCheckCircle,
   IconShieldCheck,
   IconSwitchHorizontal,
   IconTrash,
   IconUpload,
 } from '@/components/design-system/icons';
-import { deleteJson, errorMessage, uploadRawImage } from '@/lib/api';
+import {
+  deleteJson,
+  deleteJsonWithBody,
+  errorMessage,
+  putJson,
+  uploadRawImage,
+} from '@/lib/api';
 import { initialOf } from '@/lib/format';
 import type { Locale } from '@/lib/i18n';
-import type { AccountRole, AuthUserResponse } from '@/lib/types';
+import type {
+  AccountRole,
+  AuthUserResponse,
+  ChangePasswordRequest,
+  DeleteAccountRequest,
+  UpdateAccountProfileRequest,
+} from '@/lib/types';
 import { useAuth } from '@/providers/AuthProvider';
 import { useLocale } from '@/providers/LocaleProvider';
+
+const FIELD_CLASS =
+  'h-10 w-full rounded-[var(--radius-control)] border border-line-strong bg-surface px-3.5 text-sm text-ink placeholder:text-ink-muted shadow-xs transition-colors hover:border-brand-300 focus:border-brand-500 focus-ring';
 
 function roleLabelPl(role: AccountRole, locale: Locale): string {
   if (locale === 'en') {
@@ -48,14 +66,155 @@ export function AccountProfileTab({
   onNotify: (notice: { isError: boolean; message: string }) => void;
 }) {
   const auth = useAuth();
+  const router = useRouter();
   const { locale, tr } = useLocale();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
 
+  const [displayName, setDisplayName] = useState(auth.user?.display_name ?? '');
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [profileError, setProfileError] = useState<string | null>(null);
+
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [passwordSaving, setPasswordSaving] = useState(false);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deletePassword, setDeletePassword] = useState('');
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (auth.user?.display_name) {
+      setDisplayName(auth.user.display_name);
+    }
+  }, [auth.user?.display_name]);
+
   const user = auth.user;
   if (!user) return null;
+
+  const saveProfile = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (profileSaving) return;
+    const trimmed = displayName.trim();
+    if (trimmed.length < 2 || trimmed.length > 80) {
+      setProfileError(
+        tr(
+          'Imię lub nazwa musi mieć od 2 do 80 znaków.',
+          'Name must be between 2 and 80 characters.',
+        ),
+      );
+      return;
+    }
+    setProfileSaving(true);
+    setProfileError(null);
+    try {
+      const updated = await putJson<UpdateAccountProfileRequest, AuthUserResponse>(
+        '/api/v1/account/profile',
+        { display_name: trimmed, preferred_locale: locale },
+      );
+      auth.updateUser(() => updated);
+      onNotify({
+        isError: false,
+        message: tr(
+          'Dane profilu zostały zapisane.',
+          'Profile details saved.',
+        ),
+      });
+    } catch (err) {
+      setProfileError(errorMessage(err));
+    } finally {
+      setProfileSaving(false);
+    }
+  };
+
+  const submitPasswordChange = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (passwordSaving) return;
+    if (!currentPassword) {
+      setPasswordError(tr('Wpisz obecne hasło.', 'Enter your current password.'));
+      return;
+    }
+    if (newPassword.length < 8) {
+      setPasswordError(
+        tr(
+          'Nowe hasło musi mieć co najmniej 8 znaków.',
+          'New password must be at least 8 characters.',
+        ),
+      );
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPasswordError(
+        tr('Hasła nie są identyczne.', 'Passwords do not match.'),
+      );
+      return;
+    }
+    if (newPassword === currentPassword) {
+      setPasswordError(
+        tr(
+          'Nowe hasło musi różnić się od obecnego.',
+          'New password must be different from the current password.',
+        ),
+      );
+      return;
+    }
+
+    setPasswordSaving(true);
+    setPasswordError(null);
+    try {
+      await putJson<ChangePasswordRequest, void>('/api/v1/account/password', {
+        current_password: currentPassword,
+        new_password: newPassword,
+      });
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      onNotify({
+        isError: false,
+        message: tr(
+          'Hasło zostało zmienione. Inne aktywne sesje zostały wylogowane.',
+          'Password changed. Other active sessions have been signed out.',
+        ),
+      });
+    } catch (err) {
+      setPasswordError(errorMessage(err));
+    } finally {
+      setPasswordSaving(false);
+    }
+  };
+
+  const submitDeleteAccount = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (deleteBusy) return;
+    if (!deletePassword) {
+      setDeleteError(
+        tr(
+          'Wpisz hasło, aby potwierdzić usunięcie konta.',
+          'Enter your password to confirm account deletion.',
+        ),
+      );
+      return;
+    }
+    setDeleteBusy(true);
+    setDeleteError(null);
+    try {
+      await deleteJsonWithBody<DeleteAccountRequest, void>('/api/v1/account', {
+        current_password: deletePassword,
+      });
+      await auth.logout();
+      setDeleteOpen(false);
+      router.push('/');
+    } catch (err) {
+      setDeleteError(errorMessage(err));
+    } finally {
+      setDeleteBusy(false);
+    }
+  };
 
   const uploadFile = async (file: File | null | undefined) => {
     if (!file || avatarBusy) return;
@@ -226,12 +385,48 @@ export function AccountProfileTab({
         </div>
 
         <dl className="mt-6 grid gap-5 border-t border-line pt-6 sm:grid-cols-2">
-          <div className="rounded-xl border border-line bg-canvas/60 px-4 py-3">
-            <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
-              {tr('Imię i nazwisko', 'Full name')}
-            </dt>
-            <dd className="mt-1 text-sm font-semibold text-ink">{user.display_name}</dd>
-          </div>
+          <form
+            onSubmit={(event) => void saveProfile(event)}
+            className="rounded-xl border border-line bg-canvas/60 px-4 py-3 sm:col-span-2"
+          >
+            <label
+              htmlFor="account-display-name"
+              className="block text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted"
+            >
+              {tr('Imię i nazwisko / nazwa', 'Full name / display name')}
+            </label>
+            <div className="mt-2 flex flex-col gap-2.5 sm:flex-row sm:items-center">
+              <input
+                id="account-display-name"
+                type="text"
+                maxLength={80}
+                value={displayName}
+                onChange={(event) => {
+                  setDisplayName(event.target.value);
+                  setProfileError(null);
+                }}
+                className={FIELD_CLASS}
+              />
+              <button
+                type="submit"
+                disabled={
+                  profileSaving ||
+                  displayName.trim() === '' ||
+                  displayName.trim() === user.display_name
+                }
+                className={composeButtonClasses('primary', 'sm', false, 'shrink-0 h-10')}
+              >
+                {profileSaving
+                  ? tr('Zapisywanie...', 'Saving...')
+                  : tr('Zapisz nazwę', 'Save name')}
+              </button>
+            </div>
+            {profileError ? (
+              <p role="alert" className="mt-2 text-xs font-medium text-danger-600">
+                {profileError}
+              </p>
+            ) : null}
+          </form>
           <div className="rounded-xl border border-line bg-canvas/60 px-4 py-3">
             <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
               {tr('Adres e-mail', 'Email address')}
@@ -326,6 +521,182 @@ export function AccountProfileTab({
           </div>
         </div>
       </Card>
+
+      <Card padding="lg">
+        <div className="flex items-start gap-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-100 text-brand-600">
+            <IconCheckCircle className="h-5 w-5" />
+          </div>
+          <div>
+            <h2 className="font-display text-base font-semibold text-ink">
+              {tr('Zmiana hasła', 'Change password')}
+            </h2>
+            <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
+              {tr(
+                'Po zmianie hasła pozostałe urządzenia zostaną automatycznie wylogowane.',
+                'Changing your password will sign out your other active devices.',
+              )}
+            </p>
+          </div>
+        </div>
+
+        <form onSubmit={(event) => void submitPasswordChange(event)} className="mt-5 grid gap-4 sm:grid-cols-3">
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="pw-current" className="text-xs font-medium text-ink-secondary">
+              {tr('Obecne hasło', 'Current password')}
+            </label>
+            <input
+              id="pw-current"
+              type="password"
+              autoComplete="current-password"
+              value={currentPassword}
+              onChange={(event) => {
+                setCurrentPassword(event.target.value);
+                setPasswordError(null);
+              }}
+              className={FIELD_CLASS}
+            />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="pw-new" className="text-xs font-medium text-ink-secondary">
+              {tr('Nowe hasło', 'New password')}
+            </label>
+            <input
+              id="pw-new"
+              type="password"
+              autoComplete="new-password"
+              value={newPassword}
+              onChange={(event) => {
+                setNewPassword(event.target.value);
+                setPasswordError(null);
+              }}
+              placeholder={tr('Minimum 8 znaków', 'At least 8 characters')}
+              className={FIELD_CLASS}
+            />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="pw-confirm" className="text-xs font-medium text-ink-secondary">
+              {tr('Powtórz nowe hasło', 'Confirm new password')}
+            </label>
+            <input
+              id="pw-confirm"
+              type="password"
+              autoComplete="new-password"
+              value={confirmPassword}
+              onChange={(event) => {
+                setConfirmPassword(event.target.value);
+                setPasswordError(null);
+              }}
+              className={FIELD_CLASS}
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 sm:col-span-3">
+            {passwordError ? (
+              <p role="alert" className="text-xs font-medium text-danger-600">
+                {passwordError}
+              </p>
+            ) : (
+              <span />
+            )}
+            <button
+              type="submit"
+              disabled={passwordSaving}
+              className={composeButtonClasses('secondary', 'sm', false)}
+            >
+              {passwordSaving
+                ? tr('Zapisywanie...', 'Updating...')
+                : tr('Zmień hasło', 'Update password')}
+            </button>
+          </div>
+        </form>
+      </Card>
+
+      <Card padding="lg" className="border-danger-600/25 bg-danger-50/25">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="font-display text-base font-semibold text-danger-600">
+              {tr('Strefa niebezpieczna — usunięcie konta', 'Danger zone — delete account')}
+            </h2>
+            <p className="mt-1 max-w-xl text-xs leading-relaxed text-ink-secondary">
+              {tr(
+                'Trwale usuwa Twoje konto, profile uczestników (w tym dane dzieci), sesje oraz rezerwacje. Wiadomości na czacie zostaną zanonimizowane. Tej operacji nie można cofnąć.',
+                'Permanently deletes your account, participant profiles (including children’s data), sessions, and bookings. Chat messages will be anonymized. This action cannot be undone.',
+              )}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setDeletePassword('');
+              setDeleteError(null);
+              setDeleteOpen(true);
+            }}
+            className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-[var(--radius-control)] border border-danger-600/40 bg-surface px-4 text-sm font-semibold text-danger-600 transition-colors hover:bg-danger-50 focus-ring cursor-pointer"
+          >
+            <IconTrash className="h-4 w-4" />
+            {tr('Usuń konto', 'Delete account')}
+          </button>
+        </div>
+      </Card>
+
+      <Modal
+        open={deleteOpen}
+        onClose={() => {
+          if (!deleteBusy) setDeleteOpen(false);
+        }}
+        title={tr('Potwierdź trwałe usunięcie konta', 'Confirm permanent account deletion')}
+        subtitle={tr(
+          'Wpisz swoje hasło, aby trwale usunąć konto i powiązane dane osobowe.',
+          'Enter your password to permanently delete your account and associated personal data.',
+        )}
+        size="sm"
+      >
+        <form onSubmit={(event) => void submitDeleteAccount(event)} className="space-y-4">
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="delete-account-password" className="text-xs font-medium text-ink-secondary">
+              {tr('Obecne hasło', 'Current password')}
+            </label>
+            <input
+              id="delete-account-password"
+              type="password"
+              autoComplete="current-password"
+              value={deletePassword}
+              onChange={(event) => {
+                setDeletePassword(event.target.value);
+                setDeleteError(null);
+              }}
+              className={FIELD_CLASS}
+            />
+          </div>
+
+          {deleteError ? (
+            <p role="alert" className="text-xs font-medium text-danger-600">
+              {deleteError}
+            </p>
+          ) : null}
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              disabled={deleteBusy}
+              onClick={() => setDeleteOpen(false)}
+              className={composeButtonClasses('secondary', 'sm', false)}
+            >
+              {tr('Anuluj', 'Cancel')}
+            </button>
+            <button
+              type="submit"
+              disabled={deleteBusy || !deletePassword}
+              className="inline-flex h-9 items-center justify-center rounded-[var(--radius-control)] bg-danger-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-danger-700 disabled:opacity-50 focus-ring cursor-pointer"
+            >
+              {deleteBusy
+                ? tr('Usuwanie...', 'Deleting...')
+                : tr('Usuń konto na zawsze', 'Delete account permanently')}
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

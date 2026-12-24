@@ -159,7 +159,16 @@ export function AccountFavoritesTab({
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        {entry.seats_left > 0 ? (
+                        {entry.notified_at && entry.seats_left > 0 ? (
+                          <Badge tone="success">
+                            {tr(
+                              `Twoja kolej — miejsce jest wolne (${entry.seats_left})!`,
+                              entry.seats_left === 1
+                                ? 'Your turn — a spot is open (1)!'
+                                : `Your turn — spots are open (${entry.seats_left})!`,
+                            )}
+                          </Badge>
+                        ) : entry.seats_left > 0 ? (
                           <Badge tone="success">
                             {tr(
                               `Zwolniło się miejsce (${entry.seats_left})!`,
@@ -170,7 +179,12 @@ export function AccountFavoritesTab({
                           </Badge>
                         ) : (
                           <Badge tone="brand">
-                            {tr('Oczekiwanie na miejsce', 'Waiting for a spot')}
+                            {entry.queue_position && entry.queue_position > 0
+                              ? tr(
+                                  `Oczekiwanie · #${entry.queue_position} w kolejce`,
+                                  `Waiting · #${entry.queue_position} in queue`,
+                                )
+                              : tr('Oczekiwanie na miejsce', 'Waiting for a spot')}
                           </Badge>
                         )}
                         <span className="text-xs text-ink-muted">

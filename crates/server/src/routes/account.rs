@@ -3,14 +3,34 @@
 use axum::{
     Json,
     extract::{Path, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode, header},
+    response::{IntoResponse, Response},
 };
 use chrono::{Datelike, Utc};
-use kurs_shared::participants::{ParticipantDto, ParticipantInput, ParticipantListResponse};
+use kurs_shared::{
+    auth::{
+        AuthUserResponse, ChangePasswordRequest, DeleteAccountRequest, UpdateAccountProfileRequest,
+        normalize_and_validate_display_name, normalize_and_validate_locale, validate_password,
+    },
+    participants::{ParticipantDto, ParticipantInput, ParticipantListResponse},
+};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::{auth::extractors::AuthenticatedUser, error::AppError, state::AppState};
+use crate::{
+    auth::{
+        extractors::{AuthenticatedUser, fetch_user_roles},
+        password::{hash_password, verify_password},
+        session::{build_clear_cookie, extract_session_token, hash_session_token},
+    },
+    config::AppEnv,
+    error::AppError,
+    routes::{
+        avatar::{previous_avatar_filename, remove_uploaded_file},
+        engagement::promote_next_waitlist_entry,
+    },
+    state::AppState,
+};
 
 fn require_pg(state: &AppState) -> Result<&PgPool, AppError> {
     if let Some(pool) = state.db.as_ref() {
@@ -221,6 +241,298 @@ pub async fn delete_participant(
         .map_err(|err| AppError::Internal(err.into()))?;
 
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(sqlx::FromRow)]
+struct AccountRow {
+    id: Uuid,
+    email: String,
+    display_name: String,
+    preferred_locale: String,
+    avatar_url: Option<String>,
+}
+
+/// `PUT /api/v1/account/profile` — updates the signed-in user's display name and preferred locale.
+pub async fn update_account_profile(
+    AuthenticatedUser(user): AuthenticatedUser,
+    State(state): State<AppState>,
+    Json(payload): Json<UpdateAccountProfileRequest>,
+) -> Result<Json<AuthUserResponse>, AppError> {
+    let pool = require_pg(&state)?;
+    let user_id = Uuid::parse_str(&user.id).map_err(|err| AppError::Internal(err.into()))?;
+    let display_name = normalize_and_validate_display_name(&payload.display_name)
+        .map_err(|msg| AppError::BadRequest(msg.to_string()))?;
+    let preferred_locale = match payload.preferred_locale.as_deref() {
+        Some(raw) if !raw.trim().is_empty() => {
+            Some(normalize_and_validate_locale(raw).map_err(|msg| AppError::BadRequest(msg.to_string()))?)
+        }
+        _ => None,
+    };
+
+    let row = sqlx::query_as::<_, AccountRow>(
+        "UPDATE users
+         SET display_name = $2,
+             preferred_locale = COALESCE($3, preferred_locale),
+             updated_at = NOW()
+         WHERE id = $1
+         RETURNING id, email, display_name, preferred_locale, avatar_url",
+    )
+    .bind(user_id)
+    .bind(&display_name)
+    .bind(&preferred_locale)
+    .fetch_optional(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?
+    .ok_or_else(|| AppError::Unauthorized("Sesja wygasła lub jest nieprawidłowa.".to_string()))?;
+
+    let roles = fetch_user_roles(pool, row.id).await?;
+    Ok(Json(AuthUserResponse {
+        id: row.id.to_string(),
+        email: row.email,
+        display_name: row.display_name,
+        preferred_locale: row.preferred_locale,
+        roles,
+        avatar_url: row.avatar_url,
+    }))
+}
+
+/// `PUT /api/v1/account/password` — verifies current password, sets new password, and revokes
+/// all other active sessions for the user.
+pub async fn change_password(
+    AuthenticatedUser(user): AuthenticatedUser,
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(payload): Json<ChangePasswordRequest>,
+) -> Result<StatusCode, AppError> {
+    let pool = require_pg(&state)?;
+    let user_id = Uuid::parse_str(&user.id).map_err(|err| AppError::Internal(err.into()))?;
+
+    if payload.current_password.is_empty() {
+        return Err(AppError::BadRequest("Wpisz obecne hasło.".to_string()));
+    }
+    validate_password(&payload.new_password)
+        .map_err(|msg| AppError::BadRequest(msg.to_string()))?;
+    if payload.current_password == payload.new_password {
+        return Err(AppError::BadRequest(
+            "Nowe hasło musi różnić się od obecnego.".to_string(),
+        ));
+    }
+
+    let current_hash =
+        sqlx::query_scalar::<_, String>("SELECT password_hash FROM users WHERE id = $1")
+            .bind(user_id)
+            .fetch_optional(pool)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))?
+            .ok_or_else(|| {
+                AppError::Unauthorized("Sesja wygasła lub jest nieprawidłowa.".to_string())
+            })?;
+
+    let valid = verify_password(payload.current_password, current_hash).await?;
+    if !valid {
+        return Err(AppError::BadRequest(
+            "Obecne hasło jest nieprawidłowe.".to_string(),
+        ));
+    }
+
+    let new_hash = hash_password(payload.new_password).await?;
+    let current_token_hash = extract_session_token(&headers).map(|raw| hash_session_token(&raw));
+
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+    sqlx::query("UPDATE users SET password_hash = $2, updated_at = NOW() WHERE id = $1")
+        .bind(user_id)
+        .bind(&new_hash)
+        .execute(&mut *tx)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+    if let Some(hash) = current_token_hash {
+        sqlx::query("DELETE FROM user_sessions WHERE user_id = $1 AND token_hash <> $2")
+            .bind(user_id)
+            .bind(hash.as_slice())
+            .execute(&mut *tx)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))?;
+    } else {
+        sqlx::query("DELETE FROM user_sessions WHERE user_id = $1")
+            .bind(user_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))?;
+    }
+
+    tx.commit()
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `DELETE /api/v1/account` — permanently deletes the account (GDPR), verifying password,
+/// anonymizing chat messages, releasing future bookings and promoting waitlist entries.
+pub async fn delete_account(
+    AuthenticatedUser(user): AuthenticatedUser,
+    State(state): State<AppState>,
+    Json(payload): Json<DeleteAccountRequest>,
+) -> Result<Response, AppError> {
+    let pool = require_pg(&state)?;
+    let user_id = Uuid::parse_str(&user.id).map_err(|err| AppError::Internal(err.into()))?;
+
+    if payload.current_password.is_empty() {
+        return Err(AppError::BadRequest(
+            "Wpisz hasło, aby potwierdzić usunięcie konta.".to_string(),
+        ));
+    }
+
+    let (current_hash, avatar_url) = sqlx::query_as::<_, (String, Option<String>)>(
+        "SELECT password_hash, avatar_url FROM users WHERE id = $1",
+    )
+    .bind(user_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?
+    .ok_or_else(|| AppError::Unauthorized("Sesja wygasła lub jest nieprawidłowa.".to_string()))?;
+
+    let valid = verify_password(payload.current_password, current_hash).await?;
+    if !valid {
+        return Err(AppError::BadRequest(
+            "Podane hasło jest nieprawidłowe.".to_string(),
+        ));
+    }
+
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+    // Check if the user owns an organizer profile with upcoming confirmed bookings.
+    let organizer_id =
+        sqlx::query_scalar::<_, Uuid>("SELECT id FROM organizer_profiles WHERE user_id = $1")
+            .bind(user_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))?;
+
+    if let Some(org_id) = organizer_id {
+        let has_upcoming = sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(
+                SELECT 1
+                FROM bookings b
+                INNER JOIN activities a ON a.id = b.activity_id
+                INNER JOIN activity_sessions s ON s.id = b.session_id
+                WHERE a.organizer_id = $1
+                  AND b.status = 'confirmed'
+                  AND s.starts_at > NOW()
+            )",
+        )
+        .bind(org_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+        if has_upcoming {
+            return Err(AppError::Conflict(
+                "Nie możesz usunąć konta, dopóki masz nadchodzące potwierdzone zapisy na prowadzone przez Ciebie zajęcia."
+                    .to_string(),
+            ));
+        }
+    }
+
+    // Collect future sessions where this user holds a confirmed booking so waitlist entries get promoted.
+    let affected_sessions: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT DISTINCT b.session_id
+         FROM bookings b
+         INNER JOIN activity_sessions s ON s.id = b.session_id
+         WHERE b.user_id = $1 AND b.status = 'confirmed' AND s.starts_at > NOW()",
+    )
+    .bind(user_id)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    sqlx::query("DELETE FROM bookings WHERE user_id = $1")
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+    for session_id in affected_sessions {
+        promote_next_waitlist_entry(&mut tx, session_id).await?;
+    }
+
+    // Anonymize chat messages so threads remain consistent without retaining personal content.
+    sqlx::query(
+        "UPDATE chat_messages
+         SET body = '',
+             attachment_url = NULL,
+             attachment_name = NULL,
+             deleted_at = COALESCE(deleted_at, NOW()),
+             author_user_id = NULL
+         WHERE author_user_id = $1",
+    )
+    .bind(user_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    if let Some(org_id) = organizer_id {
+        sqlx::query(
+            "DELETE FROM bookings
+             WHERE activity_id IN (SELECT id FROM activities WHERE organizer_id = $1)",
+        )
+        .bind(org_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+        sqlx::query("DELETE FROM activities WHERE organizer_id = $1")
+            .bind(org_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))?;
+
+        sqlx::query("DELETE FROM organizer_profiles WHERE id = $1")
+            .bind(org_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))?;
+    }
+
+    sqlx::query("DELETE FROM user_sessions WHERE user_id = $1")
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+    sqlx::query("DELETE FROM participants WHERE owner_user_id = $1")
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+    sqlx::query("DELETE FROM users WHERE id = $1")
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+    tx.commit()
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+    if let Some(url) = avatar_url
+        && let Some(filename) = previous_avatar_filename(&url)
+    {
+        remove_uploaded_file(filename).await;
+    }
+
+    let secure = !matches!(state.config.env, AppEnv::Dev);
+    let clear = build_clear_cookie(secure)?;
+    Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE, clear)]).into_response())
 }
 
 #[cfg(test)]

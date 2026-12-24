@@ -192,6 +192,7 @@ struct BookableSessionRow {
 struct CancellableBookingRow {
     activity_id: Uuid,
     group_id: Uuid,
+    session_id: Uuid,
     status: String,
     starts_at: DateTime<Utc>,
 }
@@ -373,6 +374,13 @@ pub async fn create_booking(
         Err(err) => return Err(AppError::Internal(err.into())),
     };
 
+    sqlx::query("DELETE FROM session_waitlist WHERE session_id = $1 AND participant_id = $2")
+        .bind(session.id)
+        .bind(participant_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
     enroll_in_activity_chats(
         &mut tx,
         session.activity_id,
@@ -408,7 +416,7 @@ pub async fn cancel_booking(
         .map_err(|err| AppError::Internal(err.into()))?;
 
     let booking = sqlx::query_as::<_, CancellableBookingRow>(
-        "SELECT b.activity_id, b.group_id, b.status, s.starts_at
+        "SELECT b.activity_id, b.group_id, b.session_id, b.status, s.starts_at
          FROM bookings b
          INNER JOIN activity_sessions s ON s.id = b.session_id
          WHERE b.id = $1 AND b.user_id = $2
@@ -466,6 +474,8 @@ pub async fn cancel_booking(
         user_id,
     )
     .await?;
+
+    crate::routes::engagement::promote_next_waitlist_entry(&mut tx, booking.session_id).await?;
 
     tx.commit()
         .await

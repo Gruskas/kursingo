@@ -18,8 +18,8 @@ use kurs_shared::{
     marketplace::{
         ActivityReviewDto, ActivityReviewsResponse, ActivitySummary, DeliveryModeDto,
         FavoriteIdsResponse, FavoriteListResponse, PriceUnitDto, PublicOrganizerProfile,
-        PublicOrganizerReview, PublicOrganizerSession, UpsertReviewRequest, WaitlistEntryDto,
-        WaitlistJoinRequest, WaitlistListResponse, is_valid_slug,
+        PublicOrganizerReview, PublicOrganizerSession, ReplyReviewRequest, UpsertReviewRequest,
+        WaitlistEntryDto, WaitlistJoinRequest, WaitlistListResponse, is_valid_slug,
     },
 };
 use sqlx::PgPool;
@@ -410,6 +410,9 @@ struct ReviewRow {
     comment: Option<String>,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
+    verified_attendance: bool,
+    organizer_reply: Option<String>,
+    organizer_replied_at: Option<DateTime<Utc>>,
 }
 
 async fn user_can_review_activity(
@@ -417,17 +420,18 @@ async fn user_can_review_activity(
     activity_id: Uuid,
     user_id: Uuid,
 ) -> Result<bool, AppError> {
-    // Eligible if the user has an attended booking OR a confirmed booking on this activity.
+    // Eligible only after attending OR after a confirmed session has already ended.
     sqlx::query_scalar::<_, bool>(
         "SELECT EXISTS(
             SELECT 1
             FROM bookings b
+            INNER JOIN activity_sessions s ON s.id = b.session_id
             INNER JOIN activities a ON a.id = b.activity_id
             INNER JOIN organizer_profiles op ON op.id = a.organizer_id
             WHERE b.activity_id = $1
               AND b.user_id = $2
-              AND b.status IN ('attended', 'confirmed')
               AND op.user_id <> $2
+              AND (b.status = 'attended' OR (b.status = 'confirmed' AND s.ends_at <= NOW()))
          )",
     )
     .bind(activity_id)
@@ -452,7 +456,17 @@ async fn load_reviews_response(
             r.rating,
             r.comment,
             r.created_at,
-            r.updated_at
+            r.updated_at,
+            EXISTS(
+                SELECT 1
+                FROM bookings b
+                INNER JOIN activity_sessions s ON s.id = b.session_id
+                WHERE b.activity_id = r.activity_id
+                  AND b.user_id = r.user_id
+                  AND (b.status = 'attended' OR (b.status = 'confirmed' AND s.ends_at <= NOW()))
+            ) AS verified_attendance,
+            r.organizer_reply,
+            r.organizer_replied_at
          FROM activity_reviews r
          INNER JOIN users u ON u.id = r.user_id
          WHERE r.activity_id = $1
@@ -471,9 +485,25 @@ async fn load_reviews_response(
         None
     };
 
-    let can_review = match viewer_user_id {
-        Some(uid) => user_can_review_activity(pool, activity_id, uid).await?,
-        None => false,
+    let (can_review, can_reply_as_organizer) = match viewer_user_id {
+        Some(uid) => {
+            let can_rev = user_can_review_activity(pool, activity_id, uid).await?;
+            let is_owner = sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS(
+                    SELECT 1
+                    FROM activities a
+                    INNER JOIN organizer_profiles op ON op.id = a.organizer_id
+                    WHERE a.id = $1 AND op.user_id = $2
+                )",
+            )
+            .bind(activity_id)
+            .bind(uid)
+            .fetch_one(pool)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))?;
+            (can_rev, is_owner)
+        }
+        None => (false, false),
     };
 
     let items = rows
@@ -489,6 +519,9 @@ async fn load_reviews_response(
             created_at: r.created_at.to_rfc3339(),
             updated_at: r.updated_at.to_rfc3339(),
             is_own: viewer_user_id == Some(r.user_id),
+            verified_attendance: r.verified_attendance,
+            organizer_reply: r.organizer_reply,
+            organizer_replied_at: r.organizer_replied_at.map(|ts| ts.to_rfc3339()),
         })
         .collect();
 
@@ -496,6 +529,7 @@ async fn load_reviews_response(
         average_rating,
         reviews_count,
         can_review,
+        can_reply_as_organizer,
         items,
     })
 }
@@ -554,7 +588,7 @@ pub async fn upsert_activity_review(
 
     if !user_can_review_activity(pool, activity_id, user_id).await? {
         return Err(AppError::Forbidden(
-            "Opinię mogą wystawić wyłącznie zapisani uczestnicy tych zajęć.".to_string(),
+            "Opinię można wystawić dopiero po odbyciu się zarezerwowanych zajęć.".to_string(),
         ));
     }
 
@@ -628,8 +662,57 @@ pub async fn delete_activity_review(
     ))
 }
 
-// ---------------------------------------------------------------------------
-// Favorites / Wishlist
+/// `PUT /api/v1/organizer/reviews/{review_id}/reply` — post, update, or clear an organizer reply.
+pub async fn reply_to_review(
+    AuthenticatedUser(user): AuthenticatedUser,
+    State(state): State<AppState>,
+    Path(review_id): Path<String>,
+    Json(payload): Json<ReplyReviewRequest>,
+) -> Result<Json<ActivityReviewsResponse>, AppError> {
+    let pool = require_pg(&state)?;
+    let user_id = Uuid::parse_str(&user.id).map_err(|err| AppError::Internal(err.into()))?;
+    let review_id = parse_uuid(&review_id, "opinii")?;
+    let reply = payload
+        .normalize()
+        .map_err(|msg| AppError::BadRequest(msg.to_string()))?;
+    let is_admin = user.roles.contains(&AccountRole::Admin);
+
+    let meta = sqlx::query_as::<_, (Uuid, Uuid)>(
+        "SELECT r.activity_id, op.user_id
+         FROM activity_reviews r
+         INNER JOIN activities a ON a.id = r.activity_id
+         INNER JOIN organizer_profiles op ON op.id = a.organizer_id
+         WHERE r.id = $1",
+    )
+    .bind(review_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?
+    .ok_or(AppError::NotFound)?;
+
+    let (activity_id, organizer_user_id) = meta;
+    if !is_admin && organizer_user_id != user_id {
+        return Err(AppError::Forbidden(
+            "Tylko organizator tych zajęć może odpowiedzieć na opinię.".to_string(),
+        ));
+    }
+
+    sqlx::query(
+        "UPDATE activity_reviews
+         SET organizer_reply = $2,
+             organizer_replied_at = CASE WHEN $2 IS NULL THEN NULL ELSE NOW() END
+         WHERE id = $1",
+    )
+    .bind(review_id)
+    .bind(&reply)
+    .execute(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    Ok(Json(
+        load_reviews_response(pool, activity_id, Some(user_id)).await?,
+    ))
+}
 // ---------------------------------------------------------------------------
 
 /// `GET /api/v1/favorites/ids`
@@ -761,6 +844,62 @@ struct WaitlistRow {
     capacity: i32,
     booked_count: i32,
     created_at: DateTime<Utc>,
+    notified_at: Option<DateTime<Utc>>,
+    queue_position: i64,
+}
+
+/// Promotes the earliest unnotified waitlist entry for `session_id` when a seat opens up.
+/// Must be called inside the booking cancellation / deletion transaction.
+pub(crate) async fn promote_next_waitlist_entry(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    session_id: Uuid,
+) -> Result<(), AppError> {
+    let session_seats = sqlx::query_as::<_, (i32, i64)>(
+        "SELECT
+            COALESCE(s.capacity_override, g.capacity) AS capacity,
+            (
+                SELECT COUNT(*)::BIGINT
+                FROM bookings b
+                WHERE b.session_id = s.id AND b.status = 'confirmed'
+            ) AS booked_count
+         FROM activity_sessions s
+         INNER JOIN activity_groups g ON g.id = s.group_id
+         WHERE s.id = $1 AND s.status = 'scheduled' AND s.starts_at > NOW()",
+    )
+    .bind(session_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    let Some((capacity, booked_count)) = session_seats else {
+        return Ok(());
+    };
+    if booked_count >= i64::from(capacity) {
+        return Ok(());
+    }
+
+    let next_entry_id = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id
+         FROM session_waitlist
+         WHERE session_id = $1 AND notified_at IS NULL
+         ORDER BY created_at ASC
+         LIMIT 1
+         FOR UPDATE SKIP LOCKED",
+    )
+    .bind(session_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    if let Some(entry_id) = next_entry_id {
+        sqlx::query("UPDATE session_waitlist SET notified_at = NOW() WHERE id = $1")
+            .bind(entry_id)
+            .execute(&mut **tx)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))?;
+    }
+
+    Ok(())
 }
 
 /// `GET /api/v1/waitlist`
@@ -790,7 +929,13 @@ pub async fn list_waitlist(
                 FROM bookings b
                 WHERE b.session_id = s.id AND b.status = 'confirmed'
             ) AS booked_count,
-            w.created_at
+            w.created_at,
+            w.notified_at,
+            (
+                SELECT COUNT(*)::BIGINT
+                FROM session_waitlist w2
+                WHERE w2.session_id = w.session_id AND w2.created_at <= w.created_at
+            ) AS queue_position
          FROM session_waitlist w
          INNER JOIN activity_sessions s ON s.id = w.session_id
          INNER JOIN activity_groups g ON g.id = s.group_id
@@ -821,6 +966,8 @@ pub async fn list_waitlist(
             participant_name: row.participant_name,
             seats_left: (row.capacity - row.booked_count).max(0),
             created_at: row.created_at.to_rfc3339(),
+            notified_at: row.notified_at.map(|ts| ts.to_rfc3339()),
+            queue_position: row.queue_position.max(1),
         })
         .collect();
 

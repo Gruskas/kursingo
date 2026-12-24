@@ -195,13 +195,35 @@ export interface ActivityReviewDto {
   created_at: string;
   updated_at: string;
   is_own: boolean;
+  verified_attendance?: boolean;
+  organizer_reply?: string | null;
+  organizer_replied_at?: string | null;
 }
 
 export interface ActivityReviewsResponse {
   average_rating: number | null;
   reviews_count: number;
   can_review: boolean;
+  can_reply_as_organizer?: boolean;
   items: ActivityReviewDto[];
+}
+
+export interface ReplyReviewRequest {
+  reply: string | null;
+}
+
+export interface UpdateAccountProfileRequest {
+  display_name: string;
+  preferred_locale?: string | null;
+}
+
+export interface ChangePasswordRequest {
+  current_password: string;
+  new_password: string;
+}
+
+export interface DeleteAccountRequest {
+  current_password: string;
 }
 
 export interface UpsertReviewRequest {
@@ -236,6 +258,8 @@ export interface WaitlistEntryDto {
   participant_name: string;
   seats_left: number;
   created_at: string;
+  notified_at?: string | null;
+  queue_position?: number;
 }
 
 export interface WaitlistListResponse {

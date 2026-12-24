@@ -1472,6 +1472,7 @@ pub async fn update_booking_status(
     struct BookingMetaRow {
         activity_id: Uuid,
         group_id: Uuid,
+        session_id: Uuid,
         user_id: Uuid,
     }
 
@@ -1481,7 +1482,7 @@ pub async fn update_booking_status(
         .map_err(|err| AppError::Internal(err.into()))?;
 
     let meta = sqlx::query_as::<_, BookingMetaRow>(
-        "SELECT b.activity_id, b.group_id, b.user_id
+        "SELECT b.activity_id, b.group_id, b.session_id, b.user_id
          FROM bookings b
          INNER JOIN activities a ON a.id = b.activity_id
          WHERE b.id = $1 AND a.organizer_id = $2
@@ -1520,6 +1521,7 @@ pub async fn update_booking_status(
             meta.user_id,
         )
         .await?;
+        crate::routes::engagement::promote_next_waitlist_entry(&mut tx, meta.session_id).await?;
     }
 
     tx.commit()
