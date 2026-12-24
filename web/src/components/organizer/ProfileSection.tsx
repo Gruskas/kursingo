@@ -23,11 +23,10 @@ import {
   INPUT_CLASS,
   LABEL_CLASS,
   TEXTAREA_CLASS,
-  displayInitial,
   trimmedOption,
 } from '@/components/organizer/shared';
 import { deleteJson, errorMessage, putJson, uploadRawImage } from '@/lib/api';
-import { safeWebsiteUrl } from '@/lib/format';
+import { initialOf, safeWebsiteUrl } from '@/lib/format';
 import type {
   AuthUserResponse,
   OrganizerProfileDto,
@@ -423,7 +422,7 @@ export function OrganizerProfileView({
                     />
                   ) : (
                     <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-brand-100 font-display text-lg font-bold text-brand-700 ring-2 ring-surface">
-                      {displayInitial(previewName)}
+                      {initialOf(previewName)}
                     </div>
                   )}
                   <div className="min-w-0">
@@ -741,7 +740,7 @@ export function OrganizerProfileView({
                 />
               ) : (
                 <div className="relative -mt-8 flex h-16 w-16 items-center justify-center rounded-full bg-brand-100 font-display text-xl font-bold text-brand-700 ring-4 ring-surface shadow-xs">
-                  {displayInitial(previewName)}
+                  {initialOf(previewName)}
                 </div>
               )}
 

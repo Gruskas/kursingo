@@ -1,5 +1,5 @@
-//! Shared marketplace DTOs, filter queries, validation, and display formatters
-//! used by both the Axum API and the Leptos frontend.
+//! Shared marketplace DTOs, filter queries, and validation
+//! for the Kursingo Axum API.
 
 use serde::{Deserialize, Serialize};
 
@@ -33,14 +33,6 @@ impl DeliveryModeDto {
             "online" => Some(Self::Online),
             "hybrid" => Some(Self::Hybrid),
             _ => None,
-        }
-    }
-
-    pub const fn label_pl(self) -> &'static str {
-        match self {
-            Self::InPerson => "Stacjonarnie",
-            Self::Online => "Online",
-            Self::Hybrid => "Hybrydowo",
         }
     }
 }
@@ -80,17 +72,6 @@ impl PriceUnitDto {
             _ => None,
         }
     }
-
-    pub const fn suffix_pl(self) -> &'static str {
-        match self {
-            Self::Session => "/ zajęcia",
-            Self::Week => "/ tydzień",
-            Self::Month => "/ miesiąc",
-            Self::Year => "/ rok",
-            Self::Course => "/ kurs",
-            Self::Workshop => "/ warsztat",
-        }
-    }
 }
 
 /// Supported catalog sort orders.
@@ -103,18 +84,6 @@ pub enum ActivitySort {
     Newest,
     PriceAsc,
     PriceDesc,
-}
-
-impl ActivitySort {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Featured => "featured",
-            Self::Nearest => "nearest",
-            Self::Newest => "newest",
-            Self::PriceAsc => "price_asc",
-            Self::PriceDesc => "price_desc",
-        }
-    }
 }
 
 /// Autocomplete suggestion returned by `GET /api/v1/cities`.
@@ -619,43 +588,6 @@ pub struct ActivityListResponse {
     pub available_cities: Vec<String>,
 }
 
-/// Formats integer minor-unit monetary amounts cleanly for UI presentation.
-pub fn format_price_minor(price_minor: i64, currency: &str) -> String {
-    let major = price_minor / 100;
-    let minor = (price_minor % 100).abs();
-    let sign = if price_minor < 0 && major == 0 {
-        "-"
-    } else {
-        ""
-    };
-
-    if currency.eq_ignore_ascii_case("PLN") {
-        if minor == 0 {
-            format!("{sign}{major} zł")
-        } else {
-            format!("{sign}{major},{minor:02} zł")
-        }
-    } else {
-        let code = currency.to_ascii_uppercase();
-        if minor == 0 {
-            format!("{sign}{major} {code}")
-        } else {
-            format!("{sign}{major}.{minor:02} {code}")
-        }
-    }
-}
-
-/// Formats optional min/max age bounds into concise Polish display copy.
-pub fn format_age_range_pl(min_age: Option<i16>, max_age: Option<i16>) -> Option<String> {
-    match (min_age, max_age) {
-        (Some(min), Some(max)) => Some(format!("{min}–{max} lat")),
-        (Some(18), None) => Some("Dorośli 18+".to_string()),
-        (Some(min), None) => Some(format!("{min}+ lat")),
-        (None, Some(max)) => Some(format!("do {max} lat")),
-        (None, None) => None,
-    }
-}
-
 /// Validates a public URL slug before querying the database.
 pub fn is_valid_slug(slug: &str) -> bool {
     let len = slug.len();
@@ -687,36 +619,6 @@ fn trim_non_empty(value: Option<String>) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn formats_pln_and_foreign_currencies() {
-        assert_eq!(format_price_minor(9500, "PLN"), "95 zł");
-        assert_eq!(format_price_minor(12950, "PLN"), "129,50 zł");
-        assert_eq!(format_price_minor(0, "PLN"), "0 zł");
-        assert_eq!(format_price_minor(2500, "EUR"), "25 EUR");
-        assert_eq!(format_price_minor(2550, "eur"), "25.50 EUR");
-    }
-
-    #[test]
-    fn formats_age_ranges_in_polish() {
-        assert_eq!(
-            format_age_range_pl(Some(6), Some(15)),
-            Some("6–15 lat".to_string())
-        );
-        assert_eq!(
-            format_age_range_pl(Some(18), None),
-            Some("Dorośli 18+".to_string())
-        );
-        assert_eq!(
-            format_age_range_pl(Some(16), None),
-            Some("16+ lat".to_string())
-        );
-        assert_eq!(
-            format_age_range_pl(None, Some(12)),
-            Some("do 12 lat".to_string())
-        );
-        assert_eq!(format_age_range_pl(None, None), None);
-    }
 
     #[test]
     fn normalizes_and_validates_list_query() {

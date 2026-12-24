@@ -198,12 +198,11 @@ fn build_router(state: AppState) -> Router {
         .route(
             "/api/v1/auth/login",
             post(auth_routes::login).route_layer(middleware::from_fn_with_state(
-                auth_limiter,
+                auth_limiter.clone(),
                 rate_limit::rate_limit_middleware,
             )),
         )
         .route("/api/v1/auth/logout", post(auth_routes::logout))
-        .route("/api/v1/auth/me", get(auth_routes::me))
         .route("/api/v1/auth/session", get(auth_routes::session_status))
         .route("/api/v1/auth/mode", post(auth_routes::switch_mode))
         .route(
@@ -307,16 +306,15 @@ fn build_router(state: AppState) -> Router {
             post(chat_routes::mark_read),
         )
         .route(
-            "/api/v1/chat/activities/{slug}/thread",
-            post(chat_routes::ensure_activity_thread),
-        )
-        .route(
             "/api/v1/chat/activities/{slug}/direct",
             post(chat_routes::start_direct_thread),
         )
         .route(
             "/api/v1/account",
-            delete(account_routes::delete_account),
+            delete(account_routes::delete_account).route_layer(middleware::from_fn_with_state(
+                auth_limiter.clone(),
+                rate_limit::rate_limit_middleware,
+            )),
         )
         .route(
             "/api/v1/account/profile",
@@ -324,7 +322,10 @@ fn build_router(state: AppState) -> Router {
         )
         .route(
             "/api/v1/account/password",
-            put(account_routes::change_password),
+            put(account_routes::change_password).route_layer(middleware::from_fn_with_state(
+                auth_limiter,
+                rate_limit::rate_limit_middleware,
+            )),
         )
         .route(
             "/api/v1/account/avatar",

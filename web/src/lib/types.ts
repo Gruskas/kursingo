@@ -36,7 +36,6 @@ export interface SessionStatusResponse {
 
 export type DeliveryModeDto = 'in_person' | 'online' | 'hybrid';
 export type PriceUnitDto = 'session' | 'week' | 'month' | 'year' | 'course' | 'workshop';
-export type ActivitySort = 'featured' | 'nearest' | 'newest' | 'price_asc' | 'price_desc';
 
 export interface CitySuggestion {
   name: string;

@@ -1,6 +1,5 @@
 'use client';
 
-import { IconGlobe } from '@/components/design-system/icons';
 import type { Locale } from '@/lib/i18n';
 import { useLocale } from '@/providers/LocaleProvider';
 
@@ -8,7 +7,7 @@ export function LanguageToggle({
   variant = 'navbar',
   className = '',
 }: {
-  variant?: 'navbar' | 'footer' | 'settings';
+  variant?: 'navbar' | 'settings';
   className?: string;
 }) {
   const { locale, setLocale, tr } = useLocale();
@@ -16,46 +15,6 @@ export function LanguageToggle({
   const select = (next: Locale) => {
     if (next !== locale) setLocale(next);
   };
-
-  if (variant === 'footer') {
-    return (
-      <div
-        role="group"
-        aria-label={tr('Wybierz język', 'Choose language')}
-        className={`inline-flex items-center gap-1.5 rounded-full border border-line bg-canvas px-2.5 py-1 text-xs font-medium text-ink-secondary ${className}`.trim()}
-      >
-        <IconGlobe className="h-3.5 w-3.5 text-ink-muted" />
-        <button
-          type="button"
-          onClick={() => select('pl')}
-          aria-pressed={locale === 'pl'}
-          className={`rounded-full px-1.5 py-0.5 transition-colors cursor-pointer focus-ring ${
-            locale === 'pl'
-              ? 'bg-brand-500 text-white font-semibold'
-              : 'text-ink-secondary hover:text-ink'
-          }`}
-        >
-          PL
-        </button>
-        <span className="text-ink-muted/60" aria-hidden="true">
-          /
-        </span>
-        <button
-          type="button"
-          onClick={() => select('en')}
-          aria-pressed={locale === 'en'}
-          className={`rounded-full px-1.5 py-0.5 transition-colors cursor-pointer focus-ring ${
-            locale === 'en'
-              ? 'bg-brand-500 text-white font-semibold'
-              : 'text-ink-secondary hover:text-ink'
-          }`}
-        >
-          EN
-        </button>
-        <span className="ml-0.5 text-ink-muted">· PLN</span>
-      </div>
-    );
-  }
 
   if (variant === 'settings') {
     return (

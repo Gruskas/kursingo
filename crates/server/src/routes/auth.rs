@@ -1,5 +1,4 @@
-//! Authentication API handlers (`/api/v1/auth/*`) and progressive-enhancement HTML form handlers
-//! (`POST /logowanie`, `POST /rejestracja`, `POST /wyloguj`).
+//! Authentication API handlers (`/api/v1/auth/*`).
 
 use axum::{
     Json,
@@ -17,7 +16,7 @@ use uuid::Uuid;
 
 use crate::{
     auth::{
-        extractors::{AuthenticatedUser, fetch_user_roles, resolve_optional_user},
+        extractors::{AuthenticatedUser, fetch_user_roles, parse_role_strings, resolve_optional_user},
         password::{hash_password, verify_dummy_password, verify_password},
         session::{
             SESSION_TTL_SECONDS, build_clear_cookie, build_session_cookie, extract_session_token,
@@ -116,6 +115,7 @@ struct LoginUserRow {
     preferred_locale: String,
     is_active: bool,
     avatar_url: Option<String>,
+    roles: Vec<String>,
 }
 
 async fn perform_register(
@@ -237,9 +237,22 @@ async fn perform_login(
 
     let response_body = if let Some(pool) = state.db.as_ref() {
         let user = sqlx::query_as::<_, LoginUserRow>(
-            "SELECT id, email, password_hash, display_name, preferred_locale, is_active, avatar_url
-             FROM users
-             WHERE LOWER(email) = $1",
+            "SELECT
+                u.id,
+                u.email,
+                u.password_hash,
+                u.display_name,
+                u.preferred_locale,
+                u.is_active,
+                u.avatar_url,
+                ARRAY(
+                    SELECT ur.role
+                    FROM user_roles ur
+                    WHERE ur.user_id = u.id
+                    ORDER BY ur.role ASC
+                ) AS roles
+             FROM users u
+             WHERE LOWER(u.email) = $1",
         )
         .bind(&email)
         .fetch_optional(pool)
@@ -252,6 +265,7 @@ async fn perform_login(
         };
 
         if !user.is_active {
+            verify_dummy_password(payload.password).await;
             return Err(invalid_credentials());
         }
 
@@ -260,7 +274,7 @@ async fn perform_login(
             return Err(invalid_credentials());
         }
 
-        let roles = fetch_user_roles(pool, user.id).await?;
+        let roles = parse_role_strings(user.roles)?;
 
         sqlx::query(
             "INSERT INTO user_sessions (user_id, token_hash, user_agent, expires_at)
@@ -356,11 +370,6 @@ pub async fn logout(
 ) -> Result<Response, AppError> {
     let clear = perform_logout(&state, &headers).await?;
     Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE, clear)]).into_response())
-}
-
-/// `GET /api/v1/auth/me` — strictly requires a valid session (`401` if unauthenticated).
-pub async fn me(AuthenticatedUser(user): AuthenticatedUser) -> Json<AuthUserResponse> {
-    Json(user)
 }
 
 /// `GET /api/v1/auth/session` — non-failing session probe (`200` with `user: null` for guests).

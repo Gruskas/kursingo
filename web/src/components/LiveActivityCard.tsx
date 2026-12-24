@@ -1,5 +1,6 @@
 'use client';
 
+import { memo } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 
@@ -20,7 +21,7 @@ import {
 } from '@/lib/format';
 import { translateCategoryName, type Locale } from '@/lib/i18n';
 import type { ActivitySummary } from '@/lib/types';
-import { useFavorites } from '@/lib/useFavorites';
+import { useIsFavorite } from '@/lib/useFavorites';
 import { useAuth } from '@/providers/AuthProvider';
 import { useLocale } from '@/providers/LocaleProvider';
 
@@ -41,13 +42,16 @@ function locationLabel(activity: ActivitySummary, locale: Locale): string {
   return base;
 }
 
-export function LiveActivityCard({ activity }: { activity: ActivitySummary }) {
+export const LiveActivityCard = memo(function LiveActivityCard({
+  activity,
+}: {
+  activity: ActivitySummary;
+}) {
   const router = useRouter();
   const { isLoggedIn } = useAuth();
   const { locale, tr } = useLocale();
-  const { isFavorite, toggleFavorite } = useFavorites();
+  const { isFavorite: fav, toggleFavorite } = useIsFavorite(activity.id);
 
-  const fav = isFavorite(activity.id);
   const location = locationLabel(activity, locale);
   const schedule =
     activity.next_schedule_label ?? tr('Elastyczny grafik', 'Flexible schedule');
@@ -69,7 +73,7 @@ export function LiveActivityCard({ activity }: { activity: ActivitySummary }) {
       router.push('/logowanie');
       return;
     }
-    void toggleFavorite(activity.id);
+    void toggleFavorite();
   };
 
   return (
@@ -191,4 +195,4 @@ export function LiveActivityCard({ activity }: { activity: ActivitySummary }) {
       </Card>
     </Link>
   );
-}
+});

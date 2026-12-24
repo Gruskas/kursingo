@@ -6,16 +6,17 @@
 
 use std::io::Cursor;
 use std::path::PathBuf;
+use std::time::UNIX_EPOCH;
 
 use axum::{
     Json,
-    body::Bytes,
+    body::{Body, Bytes},
     extract::{Path, State},
-    http::{HeaderValue, StatusCode, header},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
 use image::{
-    DynamicImage, ImageFormat,
+    ImageFormat, ImageReader,
     codecs::{jpeg::JpegEncoder, webp::WebPEncoder},
     imageops::FilterType,
 };
@@ -23,6 +24,8 @@ use kurs_shared::{
     auth::{AccountRole, AuthUserResponse},
     organizer::UploadedImageResponse,
 };
+use tokio::io::AsyncReadExt;
+use tokio_stream::wrappers::ReceiverStream;
 use uuid::Uuid;
 
 use crate::{
@@ -33,6 +36,12 @@ use crate::{
 
 /// Maximum accepted image payload size (5 MiB).
 pub const MAX_UPLOAD_BYTES: usize = 5 * 1024 * 1024;
+/// Maximum source image dimension (guards against decompression bombs).
+const MAX_SOURCE_DIMENSION: u32 = 10_000;
+/// Maximum total decoded pixels (40 MP).
+const MAX_SOURCE_PIXELS: u64 = 40_000_000;
+/// Chunk size used when streaming uploaded files to HTTP responses.
+const STREAM_CHUNK_SIZE: usize = 64 * 1024;
 /// Maximum width or height for activity cover and gallery images.
 pub const MAX_COVER_DIMENSION: u32 = 1600;
 /// Maximum width or height for chat image attachments.
@@ -46,15 +55,9 @@ pub(crate) struct ProcessedImage {
     pub(crate) extension: &'static str,
 }
 
-fn image_has_alpha_transparency(img: &DynamicImage) -> bool {
-    if !img.color().has_alpha() {
-        return false;
-    }
-    img.to_rgba8().pixels().any(|px| px[3] < 255)
-}
-
-/// Validates magic bytes, decodes (stripping EXIF/GPS/comment metadata), resizes if larger
-/// than `max_dimension`, and re-encodes as WebP (when alpha transparency is used) or JPEG q82.
+/// Validates magic bytes, checks dimensions, decodes (stripping EXIF/GPS/comment metadata),
+/// resizes if larger than `max_dimension`, and re-encodes as WebP (when alpha transparency
+/// is used) or JPEG q82.
 pub(crate) fn process_uploaded_image(
     raw_bytes: &[u8],
     max_dimension: u32,
@@ -88,6 +91,25 @@ pub(crate) fn process_uploaded_image(
         }
     };
 
+    let (src_w, src_h) = ImageReader::with_format(Cursor::new(raw_bytes), image_format)
+        .into_dimensions()
+        .map_err(|_| {
+            AppError::BadRequest(
+                "Nie udało się odczytać pliku graficznego. Plik może być uszkodzony.".to_string(),
+            )
+        })?;
+
+    if src_w == 0
+        || src_h == 0
+        || src_w > MAX_SOURCE_DIMENSION
+        || src_h > MAX_SOURCE_DIMENSION
+        || u64::from(src_w) * u64::from(src_h) > MAX_SOURCE_PIXELS
+    {
+        return Err(AppError::BadRequest(
+            "Rozdzielczość zdjęcia jest zbyt duża. Wybierz mniejszy plik graficzny.".to_string(),
+        ));
+    }
+
     let decoded = image::load_from_memory_with_format(raw_bytes, image_format).map_err(|_| {
         AppError::BadRequest(
             "Nie udało się odczytać pliku graficznego. Plik może być uszkodzony.".to_string(),
@@ -101,37 +123,39 @@ pub(crate) fn process_uploaded_image(
     };
 
     let mut out = Vec::new();
-    if image_has_alpha_transparency(&resized) {
+    if resized.color().has_alpha() {
         let rgba = resized.to_rgba8();
-        let encoder = WebPEncoder::new_lossless(Cursor::new(&mut out));
-        encoder
-            .encode(
-                rgba.as_raw(),
-                rgba.width(),
-                rgba.height(),
-                image::ExtendedColorType::Rgba8,
-            )
-            .map_err(|err| AppError::Internal(anyhow::anyhow!("webp encode failed: {err}")))?;
-        Ok(ProcessedImage {
-            bytes: out,
-            extension: "webp",
-        })
-    } else {
-        let rgb = resized.to_rgb8();
-        let mut encoder = JpegEncoder::new_with_quality(Cursor::new(&mut out), 82);
-        encoder
-            .encode(
-                rgb.as_raw(),
-                rgb.width(),
-                rgb.height(),
-                image::ExtendedColorType::Rgb8,
-            )
-            .map_err(|err| AppError::Internal(anyhow::anyhow!("jpeg encode failed: {err}")))?;
-        Ok(ProcessedImage {
-            bytes: out,
-            extension: "jpg",
-        })
+        if rgba.pixels().any(|px| px[3] < 255) {
+            let encoder = WebPEncoder::new_lossless(Cursor::new(&mut out));
+            encoder
+                .encode(
+                    rgba.as_raw(),
+                    rgba.width(),
+                    rgba.height(),
+                    image::ExtendedColorType::Rgba8,
+                )
+                .map_err(|err| AppError::Internal(anyhow::anyhow!("webp encode failed: {err}")))?;
+            return Ok(ProcessedImage {
+                bytes: out,
+                extension: "webp",
+            });
+        }
     }
+
+    let rgb = resized.to_rgb8();
+    let mut encoder = JpegEncoder::new_with_quality(Cursor::new(&mut out), 82);
+    encoder
+        .encode(
+            rgb.as_raw(),
+            rgb.width(),
+            rgb.height(),
+            image::ExtendedColorType::Rgb8,
+        )
+        .map_err(|err| AppError::Internal(anyhow::anyhow!("jpeg encode failed: {err}")))?;
+    Ok(ProcessedImage {
+        bytes: out,
+        extension: "jpg",
+    })
 }
 
 pub(crate) async fn process_uploaded_image_async(
@@ -146,7 +170,6 @@ pub(crate) async fn process_uploaded_image_async(
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct DetectedImage {
     pub(crate) extension: &'static str,
-    pub(crate) mime: &'static str,
 }
 
 fn require_organizer(user: &AuthUserResponse) -> Result<(), AppError> {
@@ -172,28 +195,16 @@ pub fn uploads_dir() -> PathBuf {
 /// Sniffs supported raster image formats (JPEG, PNG, WebP, GIF) from file header bytes.
 pub(crate) fn detect_image_format(bytes: &[u8]) -> Option<DetectedImage> {
     if bytes.len() >= 3 && bytes[0..3] == [0xFF, 0xD8, 0xFF] {
-        return Some(DetectedImage {
-            extension: "jpg",
-            mime: "image/jpeg",
-        });
+        return Some(DetectedImage { extension: "jpg" });
     }
     if bytes.len() >= 8 && bytes[0..8] == [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A] {
-        return Some(DetectedImage {
-            extension: "png",
-            mime: "image/png",
-        });
+        return Some(DetectedImage { extension: "png" });
     }
     if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
-        return Some(DetectedImage {
-            extension: "webp",
-            mime: "image/webp",
-        });
+        return Some(DetectedImage { extension: "webp" });
     }
     if bytes.len() >= 6 && (&bytes[0..6] == b"GIF87a" || &bytes[0..6] == b"GIF89a") {
-        return Some(DetectedImage {
-            extension: "gif",
-            mime: "image/gif",
-        });
+        return Some(DetectedImage { extension: "gif" });
     }
     None
 }
@@ -284,12 +295,89 @@ pub async fn upload_chat_image(
     ))
 }
 
+async fn stream_file_response(
+    path: PathBuf,
+    mime: &'static str,
+    cache_control: &'static str,
+    req_headers: &HeaderMap,
+) -> Result<Response, AppError> {
+    let mut file = tokio::fs::File::open(&path).await.map_err(|err| {
+        if err.kind() == std::io::ErrorKind::NotFound {
+            AppError::NotFound
+        } else {
+            AppError::Internal(err.into())
+        }
+    })?;
+
+    let meta = file
+        .metadata()
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+    let file_len = meta.len();
+    let mtime_secs = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let etag = format!("\"{file_len:x}-{mtime_secs:x}\"");
+
+    if req_headers
+        .get(header::IF_NONE_MATCH)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.trim() == etag)
+    {
+        let mut resp = StatusCode::NOT_MODIFIED.into_response();
+        let headers = resp.headers_mut();
+        headers.insert(header::CACHE_CONTROL, HeaderValue::from_static(cache_control));
+        if let Ok(val) = HeaderValue::from_str(&etag) {
+            headers.insert(header::ETAG, val);
+        }
+        return Ok(resp);
+    }
+
+    let (tx, rx) = tokio::sync::mpsc::channel::<Result<Bytes, std::io::Error>>(4);
+    tokio::spawn(async move {
+        let mut buf = vec![0u8; STREAM_CHUNK_SIZE];
+        loop {
+            match file.read(&mut buf).await {
+                Ok(0) => break,
+                Ok(n) => {
+                    if tx.send(Ok(Bytes::copy_from_slice(&buf[..n]))).await.is_err() {
+                        break;
+                    }
+                }
+                Err(err) => {
+                    let _ = tx.send(Err(err)).await;
+                    break;
+                }
+            }
+        }
+    });
+
+    let mut response = Response::new(Body::from_stream(ReceiverStream::new(rx)));
+    let headers = response.headers_mut();
+    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(mime));
+    headers.insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static(cache_control),
+    );
+    if let Ok(len_val) = HeaderValue::from_str(&file_len.to_string()) {
+        headers.insert(header::CONTENT_LENGTH, len_val);
+    }
+    if let Ok(etag_val) = HeaderValue::from_str(&etag) {
+        headers.insert(header::ETAG, etag_val);
+    }
+    Ok(response)
+}
+
 /// `GET /api/v1/chat/uploads/{filename}` — serves a private chat attachment only to
 /// authorized thread members, the original uploader, or admins.
 pub async fn serve_chat_image(
     AuthenticatedUser(user): AuthenticatedUser,
     State(state): State<AppState>,
     Path(filename): Path<String>,
+    req_headers: HeaderMap,
 ) -> Result<Response, AppError> {
     if !filename.starts_with("chat-") {
         return Err(AppError::NotFound);
@@ -330,51 +418,34 @@ pub async fn serve_chat_image(
         return Err(AppError::NotFound);
     }
 
-    let path = uploads_dir().join(&filename);
-    let bytes = tokio::fs::read(&path).await.map_err(|err| {
-        if err.kind() == std::io::ErrorKind::NotFound {
-            AppError::NotFound
-        } else {
-            AppError::Internal(err.into())
-        }
-    })?;
-
-    let mut response = (StatusCode::OK, bytes).into_response();
-    let headers = response.headers_mut();
-    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(mime));
-    headers.insert(
-        header::CACHE_CONTROL,
-        HeaderValue::from_static("private, max-age=3600"),
-    );
-    Ok(response)
+    stream_file_response(
+        uploads_dir().join(&filename),
+        mime,
+        "private, max-age=3600",
+        &req_headers,
+    )
+    .await
 }
 
 /// `GET /uploads/{filename}` — serves previously uploaded public images (covers & avatars).
 /// Private chat attachments (`chat-*`) are explicitly rejected here and must go through
 /// `GET /api/v1/chat/uploads/{filename}`.
-pub async fn serve_uploaded_image(Path(filename): Path<String>) -> Result<Response, AppError> {
+pub async fn serve_uploaded_image(
+    Path(filename): Path<String>,
+    req_headers: HeaderMap,
+) -> Result<Response, AppError> {
     if filename.starts_with("chat-") {
         return Err(AppError::NotFound);
     }
     let mime = validate_upload_filename(&filename).ok_or(AppError::NotFound)?;
-    let path = uploads_dir().join(&filename);
 
-    let bytes = tokio::fs::read(&path).await.map_err(|err| {
-        if err.kind() == std::io::ErrorKind::NotFound {
-            AppError::NotFound
-        } else {
-            AppError::Internal(err.into())
-        }
-    })?;
-
-    let mut response = (StatusCode::OK, bytes).into_response();
-    let headers = response.headers_mut();
-    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(mime));
-    headers.insert(
-        header::CACHE_CONTROL,
-        HeaderValue::from_static("public, max-age=31536000, immutable"),
-    );
-    Ok(response)
+    stream_file_response(
+        uploads_dir().join(&filename),
+        mime,
+        "public, max-age=31536000, immutable",
+        &req_headers,
+    )
+    .await
 }
 
 #[cfg(test)]
@@ -471,10 +542,13 @@ mod tests {
 
     #[tokio::test]
     async fn public_upload_endpoint_blocks_chat_prefix() {
-        let result = serve_uploaded_image(Path(
-            "chat-550e8400-e29b-41d4-a716-446655440000-0123456789abcdef0123456789abcdef.jpg"
-                .to_string(),
-        ))
+        let result = serve_uploaded_image(
+            Path(
+                "chat-550e8400-e29b-41d4-a716-446655440000-0123456789abcdef0123456789abcdef.jpg"
+                    .to_string(),
+            ),
+            HeaderMap::new(),
+        )
         .await;
         assert!(matches!(result, Err(AppError::NotFound)));
     }

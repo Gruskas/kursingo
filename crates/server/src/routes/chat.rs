@@ -3,6 +3,7 @@
 //! Access is derived from `chat_thread_members`, never from client-supplied IDs.
 
 use std::convert::Infallible;
+use std::sync::Arc;
 use std::time::Duration as StdDuration;
 
 use axum::{
@@ -846,6 +847,17 @@ pub async fn list_messages(
     }))
 }
 
+async fn load_thread_member_ids(pool: &PgPool, thread_id: Uuid) -> Arc<Vec<Uuid>> {
+    let ids = sqlx::query_scalar::<_, Uuid>(
+        "SELECT user_id FROM chat_thread_members WHERE thread_id = $1",
+    )
+    .bind(thread_id)
+    .fetch_all(pool)
+    .await
+    .unwrap_or_default();
+    Arc::new(ids)
+}
+
 /// `POST /api/v1/chat/threads/{id}/messages` — post a plain-text message and/or image attachment.
 pub async fn send_message(
     AuthenticatedUser(user): AuthenticatedUser,
@@ -909,10 +921,12 @@ pub async fn send_message(
         .await
         .map_err(|err| AppError::Internal(err.into()))?;
 
+    let recipient_user_ids = load_thread_member_ids(pool, thread_id).await;
     let _ = state.chat_events.send(ChatBroadcast {
         thread_id,
         kind: "message_created".to_string(),
         message_id: Some(inserted.id),
+        recipient_user_ids,
     });
 
     Ok((
@@ -970,10 +984,12 @@ pub async fn edit_message(
     .map_err(|err| AppError::Internal(err.into()))?
     .ok_or(AppError::NotFound)?;
 
+    let recipient_user_ids = load_thread_member_ids(pool, row.thread_id).await;
     let _ = state.chat_events.send(ChatBroadcast {
         thread_id: row.thread_id,
         kind: "message_updated".to_string(),
         message_id: Some(row.id),
+        recipient_user_ids,
     });
 
     Ok(Json(into_message_dto(row)))
@@ -1046,10 +1062,12 @@ pub async fn delete_message(
     .await
     .map_err(|err| AppError::Internal(err.into()))?;
 
+    let recipient_user_ids = load_thread_member_ids(pool, meta.thread_id).await;
     let _ = state.chat_events.send(ChatBroadcast {
         thread_id: meta.thread_id,
         kind: "message_deleted".to_string(),
         message_id: Some(row.id),
+        recipient_user_ids,
     });
 
     Ok(Json(into_message_dto(row)))
@@ -1060,47 +1078,53 @@ pub async fn chat_events_stream(
     AuthenticatedUser(user): AuthenticatedUser,
     State(state): State<AppState>,
 ) -> Result<Sse<impl tokio_stream::Stream<Item = Result<Event, Infallible>>>, AppError> {
-    let pool = require_pg(&state)?.clone();
+    let _ = require_pg(&state)?;
     let user_id = Uuid::parse_str(&user.id).map_err(|err| AppError::Internal(err.into()))?;
     let mut rx = state.chat_events.subscribe();
     let (tx, stream_rx) = tokio::sync::mpsc::channel::<Result<Event, Infallible>>(32);
 
     tokio::spawn(async move {
         loop {
-            match rx.recv().await {
-                Ok(broadcast) => {
-                    let is_member = sqlx::query_scalar::<_, bool>(
-                        "SELECT EXISTS(
-                            SELECT 1 FROM chat_thread_members
-                            WHERE thread_id = $1 AND user_id = $2
-                         )",
-                    )
-                    .bind(broadcast.thread_id)
-                    .bind(user_id)
-                    .fetch_one(&pool)
-                    .await
-                    .unwrap_or(false);
+            tokio::select! {
+                biased;
+                () = tx.closed() => break,
+                received = rx.recv() => match received {
+                    Ok(broadcast) => {
+                        if !broadcast.recipient_user_ids.contains(&user_id) {
+                            continue;
+                        }
 
-                    if !is_member {
-                        continue;
+                        let payload = ChatStreamEvent {
+                            kind: broadcast.kind,
+                            thread_id: broadcast.thread_id.to_string(),
+                            message_id: broadcast.message_id.map(|id| id.to_string()),
+                        };
+                        if let Ok(json) = serde_json::to_string(&payload)
+                            && tx
+                                .send(Ok(Event::default().event("chat").data(json)))
+                                .await
+                                .is_err()
+                        {
+                            break;
+                        }
                     }
-
-                    let payload = ChatStreamEvent {
-                        kind: broadcast.kind,
-                        thread_id: broadcast.thread_id.to_string(),
-                        message_id: broadcast.message_id.map(|id| id.to_string()),
-                    };
-                    if let Ok(json) = serde_json::to_string(&payload)
-                        && tx
-                            .send(Ok(Event::default().event("chat").data(json)))
-                            .await
-                            .is_err()
-                    {
-                        break;
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                        let payload = ChatStreamEvent {
+                            kind: "sync".to_string(),
+                            thread_id: String::new(),
+                            message_id: None,
+                        };
+                        if let Ok(json) = serde_json::to_string(&payload)
+                            && tx
+                                .send(Ok(Event::default().event("chat").data(json)))
+                                .await
+                                .is_err()
+                        {
+                            break;
+                        }
                     }
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                 }
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
             }
         }
     });
@@ -1137,75 +1161,6 @@ pub async fn mark_read(
     Ok(Json(ChatUnreadResponse {
         unread_total: load_unread_total(pool, user_id).await?,
     }))
-}
-
-/// `POST /api/v1/chat/activities/{slug}/thread` — open (or join) the activity chat.
-pub async fn ensure_activity_thread(
-    AuthenticatedUser(user): AuthenticatedUser,
-    State(state): State<AppState>,
-    Path(slug): Path<String>,
-) -> Result<Json<ChatThreadSummary>, AppError> {
-    let pool = require_pg(&state)?;
-    let user_id = Uuid::parse_str(&user.id).map_err(|err| AppError::Internal(err.into()))?;
-
-    let activity = sqlx::query_as::<_, ActivityThreadRow>(
-        "SELECT a.id AS activity_id, op.user_id AS organizer_user_id
-         FROM activities a
-         INNER JOIN organizer_profiles op ON op.id = a.organizer_id
-         WHERE a.slug = $1 AND a.status = 'published'",
-    )
-    .bind(slug.trim())
-    .fetch_optional(pool)
-    .await
-    .map_err(|err| AppError::Internal(err.into()))?
-    .ok_or(AppError::NotFound)?;
-
-    let is_organizer = user_id == activity.organizer_user_id;
-
-    if !is_organizer {
-        let booking = sqlx::query_scalar::<_, Uuid>(
-            "SELECT id FROM bookings
-             WHERE activity_id = $1 AND user_id = $2 AND status IN ('confirmed', 'attended')
-             LIMIT 1",
-        )
-        .bind(activity.activity_id)
-        .bind(user_id)
-        .fetch_optional(pool)
-        .await
-        .map_err(|err| AppError::Internal(err.into()))?;
-
-        if booking.is_none() {
-            return Err(AppError::Forbidden(
-                "Czat grupy jest dostępny po zapisaniu się na zajęcia.".to_string(),
-            ));
-        }
-    }
-
-    let mut tx = pool
-        .begin()
-        .await
-        .map_err(|err| AppError::Internal(err.into()))?;
-
-    let thread_id =
-        ensure_general_thread(&mut tx, activity.activity_id, activity.organizer_user_id).await?;
-
-    if !is_organizer {
-        enroll_member_in_thread(
-            &mut tx,
-            thread_id,
-            user_id,
-            &format!("{} dołączył(a) do czatu ogólnego.", user.display_name),
-        )
-        .await?;
-    }
-
-    tx.commit()
-        .await
-        .map_err(|err| AppError::Internal(err.into()))?;
-
-    let summary = load_thread_summary(pool, user_id, thread_id).await?;
-
-    Ok(Json(summary))
 }
 
 /// `POST /api/v1/chat/activities/{slug}/direct` — start or open a private 1-on-1 chat with the organizer.
@@ -1256,17 +1211,20 @@ pub async fn start_direct_thread(
     )
     .await?;
 
+    let mut created_message_id: Option<Uuid> = None;
     if let Some(body) = initial_body {
-        sqlx::query(
+        let msg_id = sqlx::query_scalar::<_, Uuid>(
             "INSERT INTO chat_messages (thread_id, author_user_id, body, is_system)
-             VALUES ($1, $2, $3, FALSE)",
+             VALUES ($1, $2, $3, FALSE)
+             RETURNING id",
         )
         .bind(thread_id)
         .bind(user_id)
         .bind(body)
-        .execute(&mut *tx)
+        .fetch_one(&mut *tx)
         .await
         .map_err(|err| AppError::Internal(err.into()))?;
+        created_message_id = Some(msg_id);
 
         sqlx::query(
             "UPDATE chat_thread_members SET last_read_at = NOW()
@@ -1282,6 +1240,15 @@ pub async fn start_direct_thread(
     tx.commit()
         .await
         .map_err(|err| AppError::Internal(err.into()))?;
+
+    if let Some(message_id) = created_message_id {
+        let _ = state.chat_events.send(ChatBroadcast {
+            thread_id,
+            kind: "message_created".to_string(),
+            message_id: Some(message_id),
+            recipient_user_ids: Arc::new(vec![user_id, activity.organizer_user_id]),
+        });
+    }
 
     let summary = load_thread_summary(pool, user_id, thread_id).await?;
     Ok(Json(summary))

@@ -20,7 +20,7 @@ import {
 import { Container } from '@/components/design-system/Layout';
 import { encodeQuery, errorMessage, getJson } from '@/lib/api';
 import { deliveryModeLabelPl, resultsCountLabel } from '@/lib/format';
-import { translateCategoryName } from '@/lib/i18n';
+import { translateCategoryName, trCurrent } from '@/lib/i18n';
 import type {
   ActivityListResponse,
   CategorySummary,
@@ -310,7 +310,7 @@ function SearchContent({
         setLoadError(
           errorMessage(
             error,
-            tr('Nie udało się pobrać wyników.', 'Failed to load results.'),
+            trCurrent('Nie udało się pobrać wyników.', 'Failed to load results.'),
           ),
         );
       })
@@ -319,7 +319,7 @@ function SearchContent({
       });
 
     return () => controller.abort();
-  }, [urlKey, reload, tr, initialQueryKey]);
+  }, [urlKey, reload, initialQueryKey]);
 
   const parseAgeFilter = (raw: string): number | null => {
     const trimmed = raw.trim();
@@ -812,7 +812,7 @@ function SearchContent({
             {geoError ? (
               <div
                 role="alert"
-                className="mt-3 flex items-center justify-between gap-3 rounded-[var(--radius-control)] border border-warning-600/30 bg-warning-50 px-3.5 py-2.5 text-xs text-warning-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200"
+                className="mt-3 flex items-center justify-between gap-3 rounded-[var(--radius-control)] border border-warning-600/30 bg-warning-50 px-3.5 py-2.5 text-xs text-warning-600 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200"
               >
                 <span>{geoError}</span>
                 <button

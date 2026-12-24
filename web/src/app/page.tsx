@@ -6,8 +6,10 @@ export const dynamic = 'force-dynamic';
 
 export default async function HomePage() {
   const [categories, list] = await Promise.all([
-    fetchApiServer<CategorySummary[]>('/api/v1/categories'),
-    fetchApiServer<ActivityListResponse>('/api/v1/activities?per_page=24'),
+    fetchApiServer<CategorySummary[]>('/api/v1/categories', { revalidate: 60 }),
+    fetchApiServer<ActivityListResponse>('/api/v1/activities?per_page=24', {
+      revalidate: 30,
+    }),
   ]);
 
   const initialData: ClientHomeCache | null =

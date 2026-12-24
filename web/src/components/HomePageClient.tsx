@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 
 import { Footer } from '@/components/Footer';
 import { HeroSection } from '@/components/HeroSection';
@@ -20,11 +21,18 @@ import {
   HomeParallaxMedallions,
   ScrollProgressBar,
 } from '@/components/ParallaxBackdrop';
-import { OrganizerHomeView } from '@/components/organizer/OrganizerHomeView';
 import { getJson } from '@/lib/api';
 import type { ActivityListResponse, ActivitySummary, CategorySummary } from '@/lib/types';
 import { useHomeParallax } from '@/lib/useHomeParallax';
 import { modeNavFadeClass, modeStageClass, useAuth } from '@/providers/AuthProvider';
+
+const OrganizerHomeView = dynamic(
+  () =>
+    import('@/components/organizer/OrganizerHomeView').then(
+      (mod) => mod.OrganizerHomeView,
+    ),
+  { ssr: false },
+);
 
 export interface ClientHomeCache {
   categories: CategorySummary[];
@@ -58,10 +66,9 @@ function ClientHomeView({ initialData }: { initialData?: ClientHomeCache | null 
   useEffect(() => {
     if (initialData) {
       clientHomeCache = initialData;
+      return;
     }
-  }, [initialData]);
 
-  useEffect(() => {
     const controller = new AbortController();
 
     Promise.all([
@@ -90,7 +97,7 @@ function ClientHomeView({ initialData }: { initialData?: ClientHomeCache | null 
       });
 
     return () => controller.abort();
-  }, []);
+  }, [initialData]);
 
   useHomeParallax(stageRef, `${loading ? 0 : 1}-${categories.length}-${activities.length}`);
 

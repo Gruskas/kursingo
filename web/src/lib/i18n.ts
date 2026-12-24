@@ -4,18 +4,12 @@ export const DEFAULT_LOCALE: Locale = 'pl';
 export const LOCALE_STORAGE_KEY = 'kurs_locale';
 
 export const SITE_TITLE = 'Kursingo — Odkrywaj zajęcia, kursy i warsztaty';
-export const SITE_TITLE_EN = 'Kursingo — Discover classes, courses and workshops';
+const SITE_TITLE_EN = 'Kursingo — Discover classes, courses and workshops';
 
 export const SITE_DESCRIPTION =
   'Platforma łącząca uczestników i rodziców z organizatorami zajęć, kursów, lekcji oraz warsztatów.';
-export const SITE_DESCRIPTION_EN =
-  'A platform connecting participants and parents with organizers of classes, courses, lessons, and workshops.';
 
-export const NOT_FOUND_TITLE = 'Nie znaleziono strony';
-export const NOT_FOUND_BODY = 'Sprawdź adres URL lub wróć na stronę główną.';
-export const BACK_TO_HOME = 'Wróć na stronę główną';
-
-export function normalizeLocale(raw: string | null | undefined): Locale {
+function normalizeLocale(raw: string | null | undefined): Locale {
   if (!raw) return DEFAULT_LOCALE;
   const lower = raw.trim().toLowerCase();
   if (lower === 'en' || lower.startsWith('en-')) return 'en';
@@ -23,7 +17,6 @@ export function normalizeLocale(raw: string | null | undefined): Locale {
 }
 
 let activeLocale: Locale = DEFAULT_LOCALE;
-const listeners = new Set<() => void>();
 
 export function getCurrentLocale(): Locale {
   return activeLocale;
@@ -31,7 +24,6 @@ export function getCurrentLocale(): Locale {
 
 export function setCurrentLocale(next: Locale): void {
   const normalized = normalizeLocale(next);
-  const changed = activeLocale !== normalized;
   activeLocale = normalized;
 
   if (typeof document !== 'undefined') {
@@ -49,17 +41,6 @@ export function setCurrentLocale(next: Locale): void {
       // ignore storage failures
     }
   }
-
-  if (changed) {
-    listeners.forEach((listener) => listener());
-  }
-}
-
-export function subscribeLocale(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
 }
 
 export function readStoredLocale(): Locale {

@@ -9,7 +9,6 @@ import {
 import { getCurrentLocale, trLocale, type Locale } from '@/lib/i18n';
 import type { BadgeTone } from '@/components/design-system/Badge';
 import type {
-  AccountRole,
   ActivityStatusDto,
   ActivityUpsertRequest,
   BookingStatus,
@@ -341,10 +340,6 @@ export function parseOptionalPositiveInt(
   return value;
 }
 
-export function hasOrganizerAccess(roles: AccountRole[] | undefined): boolean {
-  return Boolean(roles?.some((role) => role === 'organizer' || role === 'admin'));
-}
-
 export function validateGroup(
   group: GroupUpsertRequest,
   locale: Locale = getCurrentLocale(),
@@ -594,11 +589,6 @@ export function rosterStatusTone(raw: string): BadgeTone {
   if (value === 'attended') return 'brand';
   if (value === 'no_show') return 'warning';
   return 'outline';
-}
-
-export function displayInitial(name: string): string {
-  const first = Array.from(name.trim())[0];
-  return first ? first.toUpperCase() : '?';
 }
 
 export function priceLabel(

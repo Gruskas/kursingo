@@ -34,6 +34,7 @@ import {
   isValidSlug,
   safeWebsiteUrl,
 } from '@/lib/format';
+import { trCurrent } from '@/lib/i18n';
 import type {
   ChatThreadSummary,
   PublicOrganizerProfile,
@@ -42,15 +43,23 @@ import type {
 import { useAuth } from '@/providers/AuthProvider';
 import { useLocale } from '@/providers/LocaleProvider';
 
-export default function OrganizerPublicProfileClient() {
+export default function OrganizerPublicProfileClient({
+  initialProfile = null,
+}: {
+  initialProfile?: PublicOrganizerProfile | null;
+}) {
   const auth = useAuth();
   const router = useRouter();
   const { locale, tr } = useLocale();
   const params = useParams<{ slug: string }>();
-  const slug = params?.slug ?? '';
+  const slug = params?.slug ?? initialProfile?.slug ?? '';
 
-  const [profile, setProfile] = useState<PublicOrganizerProfile | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [profile, setProfile] = useState<PublicOrganizerProfile | null>(() =>
+    initialProfile && initialProfile.slug === slug ? initialProfile : null,
+  );
+  const [loading, setLoading] = useState(
+    () => !(initialProfile && initialProfile.slug === slug),
+  );
   const [error, setError] = useState<string | null>(null);
 
   const [dmBusy, setDmBusy] = useState(false);
@@ -60,38 +69,49 @@ export default function OrganizerPublicProfileClient() {
 
   useEffect(() => {
     if (!isValidSlug(slug)) {
-      setError(tr('Nie znaleziono takiego organizatora.', 'Organizer not found.'));
+      setError(trCurrent('Nie znaleziono takiego organizatora.', 'Organizer not found.'));
       setLoading(false);
       return;
     }
 
-    let active = true;
+    if (initialProfile && initialProfile.slug === slug) {
+      setProfile(initialProfile);
+      setError(null);
+      setLoading(false);
+      setActiveCategory('all');
+      return;
+    }
+
+    const controller = new AbortController();
     setLoading(true);
     setError(null);
     setActiveCategory('all');
 
-    getJson<PublicOrganizerProfile>(`/api/v1/organizers/${slug}`)
+    getJson<PublicOrganizerProfile>(`/api/v1/organizers/${slug}`, {
+      signal: controller.signal,
+    })
       .then((res) => {
-        if (active) setProfile(res);
+        if (!controller.signal.aborted) setProfile(res);
       })
       .catch((err: unknown) => {
-        if (active) {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        if (!controller.signal.aborted) {
           setError(
             errorMessage(
               err,
-              tr('Nie znaleziono takiego organizatora.', 'Organizer not found.'),
+              trCurrent('Nie znaleziono takiego organizatora.', 'Organizer not found.'),
             ),
           );
         }
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       });
 
     return () => {
-      active = false;
+      controller.abort();
     };
-  }, [slug, tr]);
+  }, [slug, initialProfile]);
 
   const categories = useMemo(() => {
     if (!profile) return [];

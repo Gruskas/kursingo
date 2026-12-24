@@ -14,7 +14,6 @@ kurs-shared.workspace = true
 axum.workspace = true
 tokio.workspace = true
 tokio-stream.workspace = true
-tower.workspace = true
 tower-http.workspace = true
 http.workspace = true
 serde.workspace = true

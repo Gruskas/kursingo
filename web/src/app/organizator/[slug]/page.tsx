@@ -1,5 +1,6 @@
 import { cache } from 'react';
 import type { Metadata } from 'next';
+import { notFound } from 'next/navigation';
 
 import OrganizerPublicProfileClient from '@/components/organizer/OrganizerPublicProfileClient';
 import { fetchApiServer, getSiteUrl, safeJsonLd, toAbsoluteUrl } from '@/lib/seo';
@@ -55,49 +56,46 @@ export default async function Page({
 }) {
   const { slug } = await params;
   const profile = await getOrganizer(slug);
+  if (!profile) notFound();
 
-  const jsonLd = profile
-    ? (() => {
-        const siteUrl = getSiteUrl();
-        const url = `${siteUrl}/organizator/${encodeURIComponent(profile.slug)}`;
-        const logo = toAbsoluteUrl(profile.avatar_url);
-        const schema: Record<string, unknown> = {
-          '@context': 'https://schema.org',
-          '@type': 'Organization',
-          name: profile.display_name,
-          description:
-            profile.bio ??
-            `Zajęcia, kursy i warsztaty prowadzone przez ${profile.display_name}.`,
-          url,
-        };
-        if (logo) schema.logo = logo;
-        if (profile.city) {
-          schema.address = {
-            '@type': 'PostalAddress',
-            addressLocality: profile.city,
-            addressCountry: 'PL',
-          };
-        }
-        if (profile.reviews_count > 0 && profile.average_rating !== null) {
-          schema.aggregateRating = {
-            '@type': 'AggregateRating',
-            ratingValue: Number(profile.average_rating.toFixed(1)),
-            reviewCount: profile.reviews_count,
-          };
-        }
-        return schema;
-      })()
-    : null;
+  const jsonLd = (() => {
+    const siteUrl = getSiteUrl();
+    const url = `${siteUrl}/organizator/${encodeURIComponent(profile.slug)}`;
+    const logo = toAbsoluteUrl(profile.avatar_url);
+    const schema: Record<string, unknown> = {
+      '@context': 'https://schema.org',
+      '@type': 'Organization',
+      name: profile.display_name,
+      description:
+        profile.bio ??
+        `Zajęcia, kursy i warsztaty prowadzone przez ${profile.display_name}.`,
+      url,
+    };
+    if (logo) schema.logo = logo;
+    if (profile.city) {
+      schema.address = {
+        '@type': 'PostalAddress',
+        addressLocality: profile.city,
+        addressCountry: 'PL',
+      };
+    }
+    if (profile.reviews_count > 0 && profile.average_rating !== null) {
+      schema.aggregateRating = {
+        '@type': 'AggregateRating',
+        ratingValue: Number(profile.average_rating.toFixed(1)),
+        reviewCount: profile.reviews_count,
+      };
+    }
+    return schema;
+  })();
 
   return (
     <>
-      {jsonLd ? (
-        <script
-          type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: safeJsonLd(jsonLd) }}
-        />
-      ) : null}
-      <OrganizerPublicProfileClient />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: safeJsonLd(jsonLd) }}
+      />
+      <OrganizerPublicProfileClient initialProfile={profile} />
     </>
   );
 }

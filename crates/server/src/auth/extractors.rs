@@ -83,6 +83,17 @@ struct SessionUserRow {
     display_name: String,
     preferred_locale: String,
     avatar_url: Option<String>,
+    roles: Vec<String>,
+}
+
+pub fn parse_role_strings(role_strings: Vec<String>) -> Result<Vec<AccountRole>, AppError> {
+    let mut roles = Vec::with_capacity(role_strings.len());
+    for raw in role_strings {
+        let mapped = AccountRole::parse(&raw)
+            .ok_or_else(|| AppError::Internal(anyhow::anyhow!("invalid user role in DB: {raw}")))?;
+        roles.push(mapped);
+    }
+    Ok(roles)
 }
 
 async fn load_user_by_session_hash(
@@ -90,7 +101,18 @@ async fn load_user_by_session_hash(
     token_hash: &[u8; 32],
 ) -> Result<Option<AuthUserResponse>, AppError> {
     let user_row = sqlx::query_as::<_, SessionUserRow>(
-        "SELECT u.id, u.email, u.display_name, u.preferred_locale, u.avatar_url
+        "SELECT
+            u.id,
+            u.email,
+            u.display_name,
+            u.preferred_locale,
+            u.avatar_url,
+            ARRAY(
+                SELECT ur.role
+                FROM user_roles ur
+                WHERE ur.user_id = u.id
+                ORDER BY ur.role ASC
+            ) AS roles
          FROM user_sessions s
          INNER JOIN users u ON u.id = s.user_id
          WHERE s.token_hash = $1
@@ -107,7 +129,7 @@ async fn load_user_by_session_hash(
         return Ok(None);
     };
 
-    let roles = fetch_user_roles(pool, user.id).await?;
+    let roles = parse_role_strings(user.roles)?;
 
     Ok(Some(AuthUserResponse {
         id: user.id.to_string(),
@@ -127,12 +149,5 @@ pub async fn fetch_user_roles(pool: &PgPool, user_id: Uuid) -> Result<Vec<Accoun
             .await
             .map_err(|err| AppError::Internal(err.into()))?;
 
-    let mut roles = Vec::with_capacity(role_strings.len());
-    for raw in role_strings {
-        let mapped = AccountRole::parse(&raw)
-            .ok_or_else(|| AppError::Internal(anyhow::anyhow!("invalid user role in DB: {raw}")))?;
-        roles.push(mapped);
-    }
-
-    Ok(roles)
+    parse_role_strings(role_strings)
 }

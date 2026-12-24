@@ -9,7 +9,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
-    auth::extractors::{AuthenticatedUser, fetch_user_roles},
+    auth::extractors::AuthenticatedUser,
     error::AppError,
     routes::uploads::{
         MAX_AVATAR_DIMENSION, process_uploaded_image_async, uploads_dir, validate_upload_filename,
@@ -33,46 +33,6 @@ fn require_pg(state: &AppState) -> Result<&PgPool, AppError> {
             "Baza danych nie jest obecnie skonfigurowana.".to_string(),
         ))
     }
-}
-
-#[derive(sqlx::FromRow)]
-struct AccountRow {
-    id: Uuid,
-    email: String,
-    display_name: String,
-    preferred_locale: String,
-    avatar_url: Option<String>,
-}
-
-async fn load_account(pool: &PgPool, user_id: Uuid) -> Result<AuthUserResponse, AppError> {
-    let row = sqlx::query_as::<_, AccountRow>(
-        "SELECT id, email, display_name, preferred_locale, avatar_url FROM users WHERE id = $1",
-    )
-    .bind(user_id)
-    .fetch_optional(pool)
-    .await
-    .map_err(|err| AppError::Internal(err.into()))?
-    .ok_or_else(|| AppError::Unauthorized(EXPIRED_SESSION_MESSAGE.to_string()))?;
-
-    let roles = fetch_user_roles(pool, row.id).await?;
-
-    Ok(AuthUserResponse {
-        id: row.id.to_string(),
-        email: row.email,
-        display_name: row.display_name,
-        preferred_locale: row.preferred_locale,
-        roles,
-        avatar_url: row.avatar_url,
-    })
-}
-
-async fn load_avatar_url(pool: &PgPool, user_id: Uuid) -> Result<Option<String>, AppError> {
-    sqlx::query_scalar::<_, Option<String>>("SELECT avatar_url FROM users WHERE id = $1")
-        .bind(user_id)
-        .fetch_optional(pool)
-        .await
-        .map_err(|err| AppError::Internal(err.into()))?
-        .ok_or_else(|| AppError::Unauthorized(EXPIRED_SESSION_MESSAGE.to_string()))
 }
 
 /// Server-generated avatar filename: `av-{user_id}-{uuid}.{extension}`.
@@ -102,7 +62,7 @@ pub(crate) async fn remove_uploaded_file(filename: &str) {
 
 /// `POST /api/v1/account/avatar` — stores a new avatar for the signed-in account.
 pub async fn upload_avatar(
-    AuthenticatedUser(user): AuthenticatedUser,
+    AuthenticatedUser(mut user): AuthenticatedUser,
     State(state): State<AppState>,
     body: Bytes,
 ) -> Result<Json<AuthUserResponse>, AppError> {
@@ -110,8 +70,7 @@ pub async fn upload_avatar(
     let user_id = Uuid::parse_str(&user.id).map_err(|err| AppError::Internal(err.into()))?;
 
     let processed = process_uploaded_image_async(body, MAX_AVATAR_DIMENSION).await?;
-
-    let previous = load_avatar_url(pool, user_id).await?;
+    let previous = user.avatar_url.take();
 
     let dir = uploads_dir();
     tokio::fs::create_dir_all(&dir)
@@ -151,24 +110,29 @@ pub async fn upload_avatar(
         remove_uploaded_file(old_filename).await;
     }
 
-    Ok(Json(load_account(pool, user_id).await?))
+    user.avatar_url = Some(url);
+    Ok(Json(user))
 }
 
 /// `DELETE /api/v1/account/avatar` — removes the signed-in account's avatar.
 pub async fn delete_avatar(
-    AuthenticatedUser(user): AuthenticatedUser,
+    AuthenticatedUser(mut user): AuthenticatedUser,
     State(state): State<AppState>,
 ) -> Result<Json<AuthUserResponse>, AppError> {
     let pool = require_pg(&state)?;
     let user_id = Uuid::parse_str(&user.id).map_err(|err| AppError::Internal(err.into()))?;
 
-    let previous = load_avatar_url(pool, user_id).await?;
+    let previous = user.avatar_url.take();
 
-    sqlx::query("UPDATE users SET avatar_url = NULL WHERE id = $1")
+    let updated = sqlx::query("UPDATE users SET avatar_url = NULL WHERE id = $1")
         .bind(user_id)
         .execute(pool)
         .await
         .map_err(|err| AppError::Internal(err.into()))?;
+
+    if updated.rows_affected() == 0 {
+        return Err(AppError::Unauthorized(EXPIRED_SESSION_MESSAGE.to_string()));
+    }
 
     if let Some(previous_url) = previous
         && let Some(filename) = previous_avatar_filename(&previous_url)
@@ -176,7 +140,7 @@ pub async fn delete_avatar(
         remove_uploaded_file(filename).await;
     }
 
-    Ok(Json(load_account(pool, user_id).await?))
+    Ok(Json(user))
 }
 
 #[cfg(test)]

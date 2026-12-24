@@ -14,6 +14,7 @@ pub struct ChatBroadcast {
     pub thread_id: Uuid,
     pub kind: String,
     pub message_id: Option<Uuid>,
+    pub recipient_user_ids: Arc<Vec<Uuid>>,
 }
 
 #[derive(Clone, Debug)]

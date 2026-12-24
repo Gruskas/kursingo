@@ -25,7 +25,6 @@ import {
   INPUT_CLASS,
   LABEL_CLASS,
   datetimeLocalToRfc3339,
-  displayInitial,
   isoToDatetimeLocal,
   parseOptionalPositiveInt,
   priceLabel,
@@ -38,6 +37,7 @@ import {
 import { deleteJson, deleteVoid, errorMessage, postJson, putJson } from '@/lib/api';
 import {
   activityStatusLabelPl,
+  initialOf,
   deliveryModeLabelPl,
   formatAgeRangePl,
   formatDatetimeLocalPl,
@@ -234,7 +234,7 @@ export function ActivitiesCatalogView({
                       />
                     ) : (
                       <div className="flex h-full w-full items-center justify-center font-display text-xl font-bold text-brand-700">
-                        {displayInitial(activity.title)}
+                        {initialOf(activity.title)}
                       </div>
                     )}
                   </button>
@@ -1094,7 +1094,7 @@ export function ActivityWorkspaceView({
                   />
                 ) : (
                   <div className="flex h-full w-full items-center justify-center font-display text-xl font-bold text-brand-700">
-                    {displayInitial(activity.title)}
+                    {initialOf(activity.title)}
                   </div>
                 )}
               </div>

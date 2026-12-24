@@ -23,8 +23,8 @@ export function createHomeParallax(): HomeParallaxHandle {
     speed: number;
     xSpeed: number;
     rotate: number;
-    mode: string;
     center: number;
+    visible: boolean;
   }
 
   interface PendingReveal {
@@ -73,6 +73,9 @@ export function createHomeParallax(): HomeParallaxHandle {
     docMaxScroll = Math.max(1, docH - viewportH);
 
     for (const item of items) {
+      const visible = item.el.getClientRects().length > 0;
+      item.visible = visible;
+      if (!visible) continue;
       const top = getOffsetTop(item.el);
       const h = item.el.offsetHeight || 0;
       item.center = top + h * 0.5;
@@ -113,25 +116,15 @@ export function createHomeParallax(): HomeParallaxHandle {
     }
 
     for (const item of items) {
-      let ty: number;
-      let tx: number;
-      let rot: number;
+      if (!item.visible) continue;
+      let delta = viewCenter - item.center;
+      const maxRange = vh * 1.65;
+      if (delta > maxRange) delta = maxRange;
+      else if (delta < -maxRange) delta = -maxRange;
 
-      if (item.mode === 'scroll') {
-        const progress = scrollY / docMaxScroll;
-        ty = (progress - 0.5) * item.speed * vh;
-        tx = (progress - 0.5) * item.xSpeed * 120;
-        rot = progress * item.rotate;
-      } else {
-        let delta = viewCenter - item.center;
-        const maxRange = vh * 1.65;
-        if (delta > maxRange) delta = maxRange;
-        else if (delta < -maxRange) delta = -maxRange;
-
-        ty = delta * item.speed;
-        tx = delta * item.xSpeed;
-        rot = (delta / 900) * item.rotate;
-      }
+      const ty = delta * item.speed;
+      const tx = delta * item.xSpeed;
+      const rot = (delta / 900) * item.rotate;
 
       item.el.style.transform =
         `translate3d(${tx.toFixed(2)}px,${ty.toFixed(2)}px,0)` +
@@ -241,8 +234,8 @@ export function createHomeParallax(): HomeParallaxHandle {
       speed: Number.parseFloat(el.dataset.parallaxSpeed || '0.2'),
       xSpeed: Number.parseFloat(el.dataset.parallaxX || '0'),
       rotate: Number.parseFloat(el.dataset.parallaxRotate || '0'),
-      mode: el.dataset.parallaxMode || 'anchor',
       center: 0,
+      visible: true,
     }));
 
     const initialY = readScrollY();

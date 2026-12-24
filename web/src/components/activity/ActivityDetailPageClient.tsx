@@ -803,16 +803,24 @@ function BookingSection(props: BookingSectionProps) {
   );
 }
 
-export default function ActivityDetailPage() {
+export default function ActivityDetailPage({
+  initialDetail = null,
+}: {
+  initialDetail?: ActivityDetail | null;
+}) {
   const auth = useAuth();
   const { tr } = useLocale();
   const router = useRouter();
   const params = useParams<{ slug: string }>();
-  const slug = params?.slug ?? '';
+  const slug = params?.slug ?? initialDetail?.slug ?? '';
+  const authUserId = auth.user?.id ?? null;
 
-  const [detail, setDetail] = useState<ActivityDetail | null>(null);
+  const [detail, setDetail] = useState<ActivityDetail | null>(() =>
+    initialDetail && initialDetail.slug === slug ? initialDetail : null,
+  );
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
+  const [detailReloadToken, setDetailReloadToken] = useState(0);
 
   const [dmBusy, setDmBusy] = useState(false);
   const [dmError, setDmError] = useState<string | null>(null);
@@ -849,17 +857,31 @@ export default function ActivityDetailPage() {
       return;
     }
 
-    let active = true;
+    if (
+      initialDetail &&
+      initialDetail.slug === slug &&
+      reloadToken === 0 &&
+      detailReloadToken === 0
+    ) {
+      setDetail(initialDetail);
+      setLoadError(null);
+      return;
+    }
+
+    const controller = new AbortController();
     setLoadError(null);
 
-    getJson<ActivityDetail>(`/api/v1/activities/${slug}`)
+    getJson<ActivityDetail>(`/api/v1/activities/${slug}`, {
+      signal: controller.signal,
+    })
       .then((payload) => {
-        if (!active) return;
+        if (controller.signal.aborted) return;
         setDetail(payload);
         setLoadError(null);
       })
       .catch((error: unknown) => {
-        if (!active) return;
+        if (error instanceof DOMException && error.name === 'AbortError') return;
+        if (controller.signal.aborted) return;
         setLoadError(
           errorMessage(
             error,
@@ -869,9 +891,9 @@ export default function ActivityDetailPage() {
       });
 
     return () => {
-      active = false;
+      controller.abort();
     };
-  }, [slug, reloadToken]);
+  }, [slug, reloadToken, detailReloadToken, initialDetail]);
 
   useEffect(() => {
     if (detail?.title) {
@@ -885,7 +907,7 @@ export default function ActivityDetailPage() {
   }, [detail?.title, loadError, tr]);
 
   useEffect(() => {
-    if (!auth.user) {
+    if (!authUserId) {
       setParticipants(null);
       setParticipantsError(null);
       setParticipantsLoading(false);
@@ -894,55 +916,58 @@ export default function ActivityDetailPage() {
     }
     if (participants !== null) return;
 
-    let active = true;
+    const controller = new AbortController();
     setParticipantsLoading(true);
-    getJson<ParticipantListResponse>('/api/v1/participants')
+    getJson<ParticipantListResponse>('/api/v1/participants', {
+      signal: controller.signal,
+    })
       .then((payload) => {
-        if (!active) return;
+        if (controller.signal.aborted) return;
         setParticipants(payload.items);
         setParticipantsError(null);
       })
       .catch((error: unknown) => {
-        if (!active) return;
+        if (error instanceof DOMException && error.name === 'AbortError') return;
+        if (controller.signal.aborted) return;
         setParticipantsError(errorMessage(error));
       })
       .finally(() => {
-        if (active) setParticipantsLoading(false);
+        if (!controller.signal.aborted) setParticipantsLoading(false);
       });
 
     return () => {
-      active = false;
+      controller.abort();
     };
-  }, [auth.user, participants]);
+  }, [authUserId, participants]);
 
   useEffect(() => {
-    if (!auth.user) {
+    if (!authUserId) {
       setAllBookings([]);
       setWaitlistEntries([]);
       return;
     }
 
-    let active = true;
-    getJson<BookingListResponse>('/api/v1/bookings')
+    const controller = new AbortController();
+    getJson<BookingListResponse>('/api/v1/bookings', { signal: controller.signal })
       .then((payload) => {
-        if (active) setAllBookings(payload.items);
+        if (!controller.signal.aborted) setAllBookings(payload.items);
       })
       .catch(() => {
         // non-blocking
       });
 
-    getJson<WaitlistListResponse>('/api/v1/waitlist')
+    getJson<WaitlistListResponse>('/api/v1/waitlist', { signal: controller.signal })
       .then((payload) => {
-        if (active) setWaitlistEntries(payload.items);
+        if (!controller.signal.aborted) setWaitlistEntries(payload.items);
       })
       .catch(() => {
         // non-blocking
       });
 
     return () => {
-      active = false;
+      controller.abort();
     };
-  }, [auth.user, reloadToken]);
+  }, [authUserId, reloadToken]);
 
   useEffect(() => {
     if (!participants) return;
@@ -1149,7 +1174,7 @@ export default function ActivityDetailPage() {
               dmBusy={dmBusy}
               dmError={dmError}
               onMessageOrganizer={onMessageOrganizer}
-              onReviewsChanged={() => setReloadToken((t) => t + 1)}
+              onReviewsChanged={() => setDetailReloadToken((t) => t + 1)}
             />
           ) : loadError ? (
             <Card padding="lg" className="mt-6 text-center">

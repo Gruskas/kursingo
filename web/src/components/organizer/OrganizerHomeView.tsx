@@ -27,12 +27,11 @@ import {
 } from '@/components/design-system/icons';
 import { Container } from '@/components/design-system/Layout';
 import {
-  displayInitial,
   priceLabel,
   statusTone,
 } from '@/components/organizer/shared';
 import { errorMessage, getJson } from '@/lib/api';
-import { activityStatusLabelPl } from '@/lib/format';
+import { activityStatusLabelPl, initialOf } from '@/lib/format';
 import type {
   ChatThreadListResponse,
   ChatThreadSummary,
@@ -481,7 +480,7 @@ export function OrganizerHomeView() {
                               />
                             ) : (
                               <div className="flex h-full w-full items-center justify-center font-display text-sm font-bold text-brand-700">
-                                {displayInitial(act.title)}
+                                {initialOf(act.title)}
                               </div>
                             )}
                           </div>

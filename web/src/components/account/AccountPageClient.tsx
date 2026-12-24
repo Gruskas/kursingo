@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 
@@ -8,10 +9,26 @@ import { Footer } from '@/components/Footer';
 import { ModeSwitcherPill } from '@/components/ModeSwitcherPill';
 import { Navbar } from '@/components/Navbar';
 import { AccountBookingsTab } from '@/components/account/AccountBookingsTab';
-import { AccountFavoritesTab } from '@/components/account/AccountFavoritesTab';
-import { AccountParticipantsTab } from '@/components/account/AccountParticipantsTab';
-import { AccountProfileTab } from '@/components/account/AccountProfileTab';
 import { LinkButton, composeButtonClasses } from '@/components/design-system/Button';
+
+const AccountFavoritesTab = dynamic(
+  () =>
+    import('@/components/account/AccountFavoritesTab').then(
+      (mod) => mod.AccountFavoritesTab,
+    ),
+);
+const AccountParticipantsTab = dynamic(
+  () =>
+    import('@/components/account/AccountParticipantsTab').then(
+      (mod) => mod.AccountParticipantsTab,
+    ),
+);
+const AccountProfileTab = dynamic(
+  () =>
+    import('@/components/account/AccountProfileTab').then(
+      (mod) => mod.AccountProfileTab,
+    ),
+);
 import { Card } from '@/components/design-system/Card';
 import { Container } from '@/components/design-system/Layout';
 import {
@@ -146,10 +163,12 @@ export default function AccountPage() {
     }
   };
 
+  const authUserId = auth.user?.id ?? null;
+
   useEffect(() => {
-    if (!auth.loaded || !auth.user) return;
-    let active = true;
-    const userId = auth.user.id;
+    if (!auth.loaded || !authUserId) return;
+    const controller = new AbortController();
+    const userId = authUserId;
     const hasWarmCache = accountCache?.userId === userId;
 
     if (hasWarmCache && accountCache) {
@@ -166,9 +185,11 @@ export default function AccountPage() {
     setParticipantsError(null);
 
     Promise.all([
-      getJson<BookingListResponse>('/api/v1/bookings')
+      getJson<BookingListResponse>('/api/v1/bookings', {
+        signal: controller.signal,
+      })
         .then((res) => {
-          if (active) {
+          if (!controller.signal.aborted) {
             setBookings(res.items);
             accountCache = {
               userId,
@@ -179,14 +200,17 @@ export default function AccountPage() {
           }
         })
         .catch((err) => {
-          if (active) setBookingsError(errorMessage(err));
+          if (err instanceof DOMException && err.name === 'AbortError') return;
+          if (!controller.signal.aborted) setBookingsError(errorMessage(err));
         })
         .finally(() => {
-          if (active) setBookingsLoading(false);
+          if (!controller.signal.aborted) setBookingsLoading(false);
         }),
-      getJson<ParticipantListResponse>('/api/v1/participants')
+      getJson<ParticipantListResponse>('/api/v1/participants', {
+        signal: controller.signal,
+      })
         .then((res) => {
-          if (active) {
+          if (!controller.signal.aborted) {
             setParticipants(res.items);
             accountCache = {
               userId,
@@ -197,17 +221,18 @@ export default function AccountPage() {
           }
         })
         .catch((err) => {
-          if (active) setParticipantsError(errorMessage(err));
+          if (err instanceof DOMException && err.name === 'AbortError') return;
+          if (!controller.signal.aborted) setParticipantsError(errorMessage(err));
         })
         .finally(() => {
-          if (active) setParticipantsLoading(false);
+          if (!controller.signal.aborted) setParticipantsLoading(false);
         }),
     ]);
 
     return () => {
-      active = false;
+      controller.abort();
     };
-  }, [auth.loaded, auth.user, reloadTick]);
+  }, [auth.loaded, authUserId, reloadTick]);
 
   useEffect(() => {
     router.prefetch('/organizer');

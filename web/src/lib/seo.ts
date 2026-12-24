@@ -25,14 +25,19 @@ export function toAbsoluteUrl(pathOrUrl: string | null | undefined): string | un
 /** Safely fetches JSON from the backend API in Server Components / route metadata. */
 export async function fetchApiServer<T>(
   path: string,
-  timeoutMs = 3000,
+  options?: number | { timeoutMs?: number; revalidate?: number },
 ): Promise<T | null> {
+  const timeoutMs =
+    typeof options === 'number' ? options : (options?.timeoutMs ?? 3000);
+  const revalidate =
+    typeof options === 'object' ? options.revalidate : undefined;
   try {
     const normalized = path.startsWith('/') ? path : `/${path}`;
-    const response = await fetch(`${getApiOrigin()}${normalized}`, {
-      cache: 'no-store',
-      signal: AbortSignal.timeout(timeoutMs),
-    });
+    const init: RequestInit & { next?: { revalidate: number } } =
+      revalidate !== undefined
+        ? { next: { revalidate }, signal: AbortSignal.timeout(timeoutMs) }
+        : { cache: 'no-store', signal: AbortSignal.timeout(timeoutMs) };
+    const response = await fetch(`${getApiOrigin()}${normalized}`, init);
     if (!response.ok) return null;
     return (await response.json()) as T;
   } catch {

@@ -34,14 +34,6 @@ impl ActivityStatusDto {
             _ => None,
         }
     }
-
-    pub const fn label_pl(self) -> &'static str {
-        match self {
-            Self::Draft => "Szkic",
-            Self::Published => "Opublikowane",
-            Self::Archived => "Zarchiwizowane",
-        }
-    }
 }
 
 /// Public organizer profile plus commercial defaults.

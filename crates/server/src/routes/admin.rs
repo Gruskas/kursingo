@@ -22,7 +22,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
-    auth::extractors::{AuthenticatedUser, fetch_user_roles, require_role},
+    auth::extractors::{AuthenticatedUser, parse_role_strings, require_role},
     error::AppError,
     state::AppState,
 };
@@ -103,12 +103,24 @@ pub async fn list_users(
         display_name: String,
         is_active: bool,
         created_at: DateTime<Utc>,
+        roles: Vec<String>,
     }
 
     let rows = sqlx::query_as::<_, Row>(
-        "SELECT id, email, display_name, is_active, created_at
-         FROM users
-         ORDER BY created_at DESC
+        "SELECT
+            u.id,
+            u.email,
+            u.display_name,
+            u.is_active,
+            u.created_at,
+            ARRAY(
+                SELECT ur.role
+                FROM user_roles ur
+                WHERE ur.user_id = u.id
+                ORDER BY ur.role ASC
+            ) AS roles
+         FROM users u
+         ORDER BY u.created_at DESC
          LIMIT 200",
     )
     .fetch_all(pool)
@@ -117,7 +129,7 @@ pub async fn list_users(
 
     let mut out = Vec::with_capacity(rows.len());
     for row in rows {
-        let roles = fetch_user_roles(pool, row.id).await?;
+        let roles = parse_role_strings(row.roles)?;
         out.push(AdminUserRow {
             id: row.id.to_string(),
             email: row.email,
@@ -558,7 +570,7 @@ pub async fn update_category(
         .await
         .map_err(|err| AppError::Internal(err.into()))?;
 
-    let updated = sqlx::query(
+    let updated = match sqlx::query(
         "UPDATE categories
          SET slug = $2, icon_key = $3, sort_order = $4, is_active = $5
          WHERE id = $1",
@@ -574,7 +586,15 @@ pub async fn update_category(
     .bind(payload.is_active)
     .execute(&mut *tx)
     .await
-    .map_err(|err| AppError::Internal(err.into()))?;
+    {
+        Ok(res) => res,
+        Err(sqlx::Error::Database(db_err)) if db_err.code().as_deref() == Some("23505") => {
+            return Err(AppError::Conflict(
+                "Kategoria z tym slugiem już istnieje.".to_string(),
+            ));
+        }
+        Err(err) => return Err(AppError::Internal(err.into())),
+    };
 
     if updated.rows_affected() == 0 {
         return Err(AppError::NotFound);

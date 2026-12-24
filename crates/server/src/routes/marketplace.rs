@@ -11,6 +11,8 @@ use anyhow::anyhow;
 use axum::{
     Json,
     extract::{Path, Query, State},
+    http::{HeaderValue, header},
+    response::{IntoResponse, Response},
 };
 use chrono::{DateTime, NaiveDate, Utc};
 use kurs_shared::cities::{find_city_coords, normalize_pl};
@@ -23,9 +25,24 @@ use serde::Deserialize;
 use sqlx::{PgPool, Postgres, QueryBuilder};
 use uuid::Uuid;
 
-use crate::{error::AppError, state::AppState};
+use crate::{config::AppEnv, error::AppError, state::AppState};
 
 const MAX_UPCOMING_SESSIONS_PER_GROUP: usize = 12;
+
+fn cached_json<T: serde::Serialize>(
+    state: &AppState,
+    payload: T,
+    prod_cache_control: &'static str,
+) -> Response {
+    let mut resp = Json(payload).into_response();
+    if state.config.env != AppEnv::Dev {
+        resp.headers_mut().insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static(prod_cache_control),
+        );
+    }
+    resp
+}
 
 fn require_db(state: &AppState) -> Result<&PgPool, AppError> {
     state.db.as_ref().ok_or_else(|| {
@@ -84,11 +101,15 @@ struct CategoryQueryRow {
 pub async fn list_categories(
     State(state): State<AppState>,
     Query(params): Query<LocaleQuery>,
-) -> Result<Json<Vec<CategorySummary>>, AppError> {
+) -> Result<Response, AppError> {
     if state.db.is_none()
         && let Some(dev_store) = state.dev_store.as_ref()
     {
-        return Ok(Json(dev_store.list_categories()));
+        return Ok(cached_json(
+            &state,
+            dev_store.list_categories(),
+            "public, max-age=60, stale-while-revalidate=300",
+        ));
     }
     let pool = require_db(&state)?;
     let locale = resolve_locale(params.locale.as_deref(), &state.config.default_locale);
@@ -116,7 +137,7 @@ pub async fn list_categories(
     .await
     .map_err(|err| AppError::Internal(err.into()))?;
 
-    let categories = rows
+    let categories: Vec<CategorySummary> = rows
         .into_iter()
         .map(|row| CategorySummary {
             slug: row.slug,
@@ -127,7 +148,11 @@ pub async fn list_categories(
         })
         .collect();
 
-    Ok(Json(categories))
+    Ok(cached_json(
+        &state,
+        categories,
+        "public, max-age=60, stale-while-revalidate=300",
+    ))
 }
 
 #[derive(Debug, Deserialize)]
@@ -149,18 +174,26 @@ struct CitySuggestionRow {
 pub async fn list_cities(
     State(state): State<AppState>,
     Query(params): Query<CitySearchQuery>,
-) -> Result<Json<Vec<CitySuggestion>>, AppError> {
+) -> Result<Response, AppError> {
     let raw = params.q.unwrap_or_default();
     let needle = normalize_pl(&raw);
     if needle.chars().count() < 2 {
-        return Ok(Json(Vec::new()));
+        return Ok(cached_json(
+            &state,
+            Vec::<CitySuggestion>::new(),
+            "public, max-age=60, stale-while-revalidate=300",
+        ));
     }
     let limit = i64::from(params.limit.unwrap_or(8).clamp(1, 20));
 
     if state.db.is_none()
         && let Some(dev_store) = state.dev_store.as_ref()
     {
-        return Ok(Json(dev_store.search_cities(&raw, limit as usize)));
+        return Ok(cached_json(
+            &state,
+            dev_store.search_cities(&raw, limit as usize),
+            "public, max-age=60, stale-while-revalidate=300",
+        ));
     }
     let pool = require_db(&state)?;
 
@@ -237,7 +270,7 @@ pub async fn list_cities(
     .await
     .map_err(|err| AppError::Internal(err.into()))?;
 
-    let suggestions = rows
+    let suggestions: Vec<CitySuggestion> = rows
         .into_iter()
         .map(|row| CitySuggestion {
             name: row.name,
@@ -248,7 +281,11 @@ pub async fn list_cities(
         })
         .collect();
 
-    Ok(Json(suggestions))
+    Ok(cached_json(
+        &state,
+        suggestions,
+        "public, max-age=60, stale-while-revalidate=300",
+    ))
 }
 
 #[derive(sqlx::FromRow)]
@@ -419,7 +456,7 @@ fn push_activity_filters(
 pub async fn list_activities(
     State(state): State<AppState>,
     Query(raw_query): Query<ActivityListQuery>,
-) -> Result<Json<ActivityListResponse>, AppError> {
+) -> Result<Response, AppError> {
     let filter = raw_query
         .normalize(&state.config.default_locale)
         .map_err(|msg| AppError::BadRequest(msg.to_string()))?;
@@ -427,34 +464,36 @@ pub async fn list_activities(
     if state.db.is_none()
         && let Some(dev_store) = state.dev_store.as_ref()
     {
-        return Ok(Json(dev_store.list_activities(&filter)));
+        return Ok(cached_json(
+            &state,
+            dev_store.list_activities(&filter),
+            "public, max-age=30, stale-while-revalidate=120",
+        ));
     }
     let pool = require_db(&state)?;
 
     let escaped_search = filter.search.as_deref().map(escape_ilike_pattern);
     let proximity_origin = resolve_proximity_origin(&filter);
 
-    // 1. Total matching rows for pagination metadata.
+    // 1. Total matching rows for pagination metadata (join city_coordinates only for proximity).
     let mut count_qb: QueryBuilder<Postgres> = QueryBuilder::new(
         "SELECT COUNT(*)::BIGINT
          FROM activities a
          INNER JOIN categories c ON c.id = a.category_id
-         INNER JOIN organizer_profiles o ON o.id = a.organizer_id
-         LEFT JOIN city_coordinates cc
-            ON cc.normalized_name = normalize_pl_search(COALESCE(a.city, ''))",
+         INNER JOIN organizer_profiles o ON o.id = a.organizer_id",
     );
+    if proximity_origin.is_some() {
+        count_qb.push(
+            " LEFT JOIN city_coordinates cc
+                ON cc.normalized_name = normalize_pl_search(COALESCE(a.city, ''))",
+        );
+    }
     push_activity_filters(
         &mut count_qb,
         &filter,
         escaped_search.as_deref(),
         proximity_origin,
     );
-
-    let total: i64 = count_qb
-        .build_query_scalar()
-        .fetch_one(pool)
-        .await
-        .map_err(|err| AppError::Internal(err.into()))?;
 
     // 2. Paginated activity summary rows.
     let mut list_qb: QueryBuilder<Postgres> = QueryBuilder::new(
@@ -495,10 +534,16 @@ pub async fn list_activities(
     list_qb.push(
         " FROM activities a
          INNER JOIN categories c ON c.id = a.category_id
-         INNER JOIN organizer_profiles o ON o.id = a.organizer_id
-         LEFT JOIN city_coordinates cc
-            ON cc.normalized_name = normalize_pl_search(COALESCE(a.city, ''))
-         LEFT JOIN category_translations t_req
+         INNER JOIN organizer_profiles o ON o.id = a.organizer_id",
+    );
+    if proximity_origin.is_some() {
+        list_qb.push(
+            " LEFT JOIN city_coordinates cc
+                ON cc.normalized_name = normalize_pl_search(COALESCE(a.city, ''))",
+        );
+    }
+    list_qb.push(
+        " LEFT JOIN category_translations t_req
             ON t_req.category_id = c.id AND t_req.locale = ",
     );
     list_qb.push_bind(filter.locale.clone());
@@ -562,11 +607,33 @@ pub async fn list_activities(
     list_qb.push(" OFFSET ");
     list_qb.push_bind(offset);
 
-    let rows = list_qb
-        .build_query_as::<ActivityListRow>()
-        .fetch_all(pool)
-        .await
-        .map_err(|err| AppError::Internal(err.into()))?;
+    let (total, rows, available_cities) = tokio::try_join!(
+        async {
+            count_qb
+                .build_query_scalar::<i64>()
+                .fetch_one(pool)
+                .await
+                .map_err(|err| AppError::Internal(err.into()))
+        },
+        async {
+            list_qb
+                .build_query_as::<ActivityListRow>()
+                .fetch_all(pool)
+                .await
+                .map_err(|err| AppError::Internal(err.into()))
+        },
+        async {
+            sqlx::query_scalar::<_, String>(
+                "SELECT DISTINCT city
+                 FROM activities
+                 WHERE status = 'published' AND city IS NOT NULL AND char_length(trim(city)) > 0
+                 ORDER BY city ASC",
+            )
+            .fetch_all(pool)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))
+        },
+    )?;
 
     let mut items = Vec::with_capacity(rows.len());
     for row in rows {
@@ -603,27 +670,20 @@ pub async fn list_activities(
         });
     }
 
-    // 3. Available cities across published activities for location filter chips.
-    let available_cities: Vec<String> = sqlx::query_scalar(
-        "SELECT DISTINCT city
-         FROM activities
-         WHERE status = 'published' AND city IS NOT NULL AND char_length(trim(city)) > 0
-         ORDER BY city ASC",
-    )
-    .fetch_all(pool)
-    .await
-    .map_err(|err| AppError::Internal(err.into()))?;
-
     let total_pages = compute_total_pages(total, filter.per_page);
 
-    Ok(Json(ActivityListResponse {
-        items,
-        total,
-        page: filter.page,
-        per_page: filter.per_page,
-        total_pages,
-        available_cities,
-    }))
+    Ok(cached_json(
+        &state,
+        ActivityListResponse {
+            items,
+            total,
+            page: filter.page,
+            per_page: filter.per_page,
+            total_pages,
+            available_cities,
+        },
+        "public, max-age=30, stale-while-revalidate=120",
+    ))
 }
 
 #[derive(sqlx::FromRow)]
@@ -685,7 +745,7 @@ pub async fn get_activity(
     State(state): State<AppState>,
     Path(slug): Path<String>,
     Query(params): Query<LocaleQuery>,
-) -> Result<Json<ActivityDetail>, AppError> {
+) -> Result<Response, AppError> {
     if !is_valid_slug(&slug) {
         return Err(AppError::NotFound);
     }
@@ -695,7 +755,13 @@ pub async fn get_activity(
     {
         return dev_store
             .get_activity(&slug)
-            .map(Json)
+            .map(|detail| {
+                cached_json(
+                    &state,
+                    detail,
+                    "public, max-age=30, stale-while-revalidate=120",
+                )
+            })
             .ok_or(AppError::NotFound);
     }
     let pool = require_db(&state)?;
@@ -764,41 +830,70 @@ pub async fn get_activity(
     let price_unit = PriceUnitDto::parse(&row.price_unit)
         .ok_or_else(|| AppError::Internal(anyhow!("invalid price_unit in DB")))?;
 
-    let group_rows = sqlx::query_as::<_, GroupRow>(
-        "SELECT id, name, schedule_label, capacity, starts_on, ends_on
-         FROM activity_groups
-         WHERE activity_id = $1 AND is_active = TRUE
-         ORDER BY created_at ASC",
-    )
-    .bind(row.id)
-    .fetch_all(pool)
-    .await
-    .map_err(|err| AppError::Internal(err.into()))?;
+    let (group_rows, gallery_images) = tokio::try_join!(
+        async {
+            sqlx::query_as::<_, GroupRow>(
+                "SELECT id, name, schedule_label, capacity, starts_on, ends_on
+                 FROM activity_groups
+                 WHERE activity_id = $1 AND is_active = TRUE
+                 ORDER BY created_at ASC",
+            )
+            .bind(row.id)
+            .fetch_all(pool)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))
+        },
+        async {
+            sqlx::query_scalar::<_, String>(
+                "SELECT image_url
+                 FROM activity_images
+                 WHERE activity_id = $1
+                 ORDER BY sort_order ASC, created_at ASC",
+            )
+            .bind(row.id)
+            .fetch_all(pool)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))
+        },
+    )?;
 
     let group_ids: Vec<Uuid> = group_rows.iter().map(|g| g.id).collect();
     let mut sessions_by_group: HashMap<Uuid, Vec<ActivitySessionDto>> = HashMap::new();
 
     if !group_ids.is_empty() {
         let session_rows = sqlx::query_as::<_, SessionRow>(
-            "SELECT
-                s.id,
-                s.group_id,
-                s.starts_at,
-                s.ends_at,
-                s.capacity_override,
-                s.status,
+            "WITH ranked_sessions AS (
+                SELECT
+                    s.id,
+                    s.group_id,
+                    s.starts_at,
+                    s.ends_at,
+                    s.capacity_override,
+                    s.status,
+                    ROW_NUMBER() OVER (PARTITION BY s.group_id ORDER BY s.starts_at ASC) AS rn
+                FROM activity_sessions s
+                WHERE s.group_id = ANY($1)
+                  AND s.status = 'scheduled'
+                  AND s.starts_at >= NOW()
+             )
+             SELECT
+                rs.id,
+                rs.group_id,
+                rs.starts_at,
+                rs.ends_at,
+                rs.capacity_override,
+                rs.status,
                 (
                     SELECT COUNT(*)::INT
                     FROM bookings b
-                    WHERE b.session_id = s.id AND b.status = 'confirmed'
+                    WHERE b.session_id = rs.id AND b.status = 'confirmed'
                 ) AS booked_count
-             FROM activity_sessions s
-             WHERE s.group_id = ANY($1)
-               AND s.status = 'scheduled'
-               AND s.starts_at >= NOW()
-             ORDER BY s.starts_at ASC",
+             FROM ranked_sessions rs
+             WHERE rs.rn <= $2
+             ORDER BY rs.starts_at ASC",
         )
         .bind(&group_ids)
+        .bind(MAX_UPCOMING_SESSIONS_PER_GROUP as i64)
         .fetch_all(pool)
         .await
         .map_err(|err| AppError::Internal(err.into()))?;
@@ -808,9 +903,6 @@ pub async fn get_activity(
 
         for s in session_rows {
             let entry = sessions_by_group.entry(s.group_id).or_default();
-            if entry.len() >= MAX_UPCOMING_SESSIONS_PER_GROUP {
-                continue;
-            }
             let effective_capacity = s
                 .capacity_override
                 .unwrap_or_else(|| *group_capacities.get(&s.group_id).unwrap_or(&0));
@@ -839,52 +931,45 @@ pub async fn get_activity(
         })
         .collect();
 
-    let gallery_images: Vec<String> = sqlx::query_scalar(
-        "SELECT image_url
-         FROM activity_images
-         WHERE activity_id = $1
-         ORDER BY sort_order ASC, created_at ASC",
-    )
-    .bind(row.id)
-    .fetch_all(pool)
-    .await
-    .map_err(|err| AppError::Internal(err.into()))?;
-
-    Ok(Json(ActivityDetail {
-        id: row.id.to_string(),
-        slug: row.slug,
-        title: row.title,
-        summary: row.summary,
-        description: row.description,
-        category_slug: row.category_slug,
-        category_name: row.category_name,
-        organizer: OrganizerSummary {
-            user_id: Some(row.organizer_user_id.to_string()),
-            slug: row.organizer_slug,
-            display_name: row.organizer_name,
-            bio: row.organizer_bio,
-            website_url: row.organizer_website_url,
-            city: row.organizer_city,
-            verified: row.organizer_verified,
+    Ok(cached_json(
+        &state,
+        ActivityDetail {
+            id: row.id.to_string(),
+            slug: row.slug,
+            title: row.title,
+            summary: row.summary,
+            description: row.description,
+            category_slug: row.category_slug,
+            category_name: row.category_name,
+            organizer: OrganizerSummary {
+                user_id: Some(row.organizer_user_id.to_string()),
+                slug: row.organizer_slug,
+                display_name: row.organizer_name,
+                bio: row.organizer_bio,
+                website_url: row.organizer_website_url,
+                city: row.organizer_city,
+                verified: row.organizer_verified,
+            },
+            delivery_mode,
+            locale: row.locale,
+            currency: row.currency,
+            price_minor: row.price_minor,
+            price_unit,
+            min_age_years: row.min_age_years,
+            max_age_years: row.max_age_years,
+            country_code: row.country_code,
+            city: row.city,
+            address_line: row.address_line,
+            timezone: row.timezone,
+            cover_image_url: row.cover_image_url,
+            gallery_images,
+            is_featured: row.is_featured,
+            average_rating: row.average_rating,
+            reviews_count: row.reviews_count,
+            groups,
         },
-        delivery_mode,
-        locale: row.locale,
-        currency: row.currency,
-        price_minor: row.price_minor,
-        price_unit,
-        min_age_years: row.min_age_years,
-        max_age_years: row.max_age_years,
-        country_code: row.country_code,
-        city: row.city,
-        address_line: row.address_line,
-        timezone: row.timezone,
-        cover_image_url: row.cover_image_url,
-        gallery_images,
-        is_featured: row.is_featured,
-        average_rating: row.average_rating,
-        reviews_count: row.reviews_count,
-        groups,
-    }))
+        "public, max-age=30, stale-while-revalidate=120",
+    ))
 }
 
 #[cfg(test)]

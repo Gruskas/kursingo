@@ -688,7 +688,7 @@ export function AccountProfileTab({
             <button
               type="submit"
               disabled={deleteBusy || !deletePassword}
-              className="inline-flex h-9 items-center justify-center rounded-[var(--radius-control)] bg-danger-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-danger-700 disabled:opacity-50 focus-ring cursor-pointer"
+              className="inline-flex h-9 items-center justify-center rounded-[var(--radius-control)] bg-danger-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-danger-600/90 disabled:opacity-50 focus-ring cursor-pointer"
             >
               {deleteBusy
                 ? tr('Usuwanie...', 'Deleting...')

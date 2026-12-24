@@ -479,7 +479,3 @@ export function priceInputValue(priceMinor: number): string {
   const cents = Math.abs(priceMinor % 100);
   return cents === 0 ? String(major) : `${major},${pad2(cents)}`;
 }
-
-export function currentYear(): number {
-  return new Date().getFullYear();
-}

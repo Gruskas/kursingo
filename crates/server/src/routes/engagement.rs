@@ -9,7 +9,8 @@ use anyhow::anyhow;
 use axum::{
     Json,
     extract::{Path, State},
-    http::{HeaderMap, StatusCode},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
+    response::{IntoResponse, Response},
 };
 use chrono::{DateTime, Utc};
 use kurs_shared::{
@@ -27,6 +28,7 @@ use uuid::Uuid;
 
 use crate::{
     auth::extractors::{AuthenticatedUser, resolve_optional_user},
+    config::AppEnv,
     error::AppError,
     state::AppState,
 };
@@ -218,7 +220,7 @@ struct PublicOrganizerReviewRow {
 pub async fn get_public_organizer(
     State(state): State<AppState>,
     Path(slug): Path<String>,
-) -> Result<Json<PublicOrganizerProfile>, AppError> {
+) -> Result<Response, AppError> {
     if !is_valid_slug(&slug) {
         return Err(AppError::NotFound);
     }
@@ -267,81 +269,89 @@ pub async fn get_public_organizer(
          WHERE a.organizer_id = $1 AND a.status = 'published'
          ORDER BY a.is_featured DESC, a.published_at DESC NULLS LAST, a.created_at DESC"
     );
-    let rows = sqlx::query_as::<_, ActivityCardRow>(sqlx::AssertSqlSafe(sql))
-        .bind(org.id)
-        .fetch_all(pool)
-        .await
-        .map_err(|err| AppError::Internal(err.into()))?;
+
+    let (rows, participants_count, session_rows, review_rows) = tokio::try_join!(
+        async {
+            sqlx::query_as::<_, ActivityCardRow>(sqlx::AssertSqlSafe(sql))
+                .bind(org.id)
+                .fetch_all(pool)
+                .await
+                .map_err(|err| AppError::Internal(err.into()))
+        },
+        async {
+            sqlx::query_scalar::<_, i64>(
+                "SELECT COUNT(DISTINCT b.participant_id)::BIGINT
+                 FROM bookings b
+                 INNER JOIN activities a ON a.id = b.activity_id
+                 WHERE a.organizer_id = $1 AND b.status IN ('confirmed', 'attended')",
+            )
+            .bind(org.id)
+            .fetch_one(pool)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))
+        },
+        async {
+            sqlx::query_as::<_, PublicOrganizerSessionRow>(
+                "SELECT
+                    a.slug AS activity_slug,
+                    a.title AS activity_title,
+                    a.cover_image_url,
+                    g.name AS group_name,
+                    s.starts_at,
+                    s.ends_at,
+                    GREATEST(
+                        COALESCE(s.capacity_override, g.capacity) - (
+                            SELECT COUNT(*)
+                            FROM bookings b
+                            WHERE b.session_id = s.id AND b.status IN ('confirmed', 'attended')
+                        ),
+                        0
+                    )::BIGINT AS spots_left
+                 FROM activity_sessions s
+                 INNER JOIN activity_groups g ON g.id = s.group_id
+                 INNER JOIN activities a ON a.id = g.activity_id
+                 WHERE a.organizer_id = $1
+                   AND a.status = 'published'
+                   AND g.is_active = TRUE
+                   AND s.status = 'scheduled'
+                   AND s.starts_at > NOW()
+                 ORDER BY s.starts_at ASC
+                 LIMIT 6",
+            )
+            .bind(org.id)
+            .fetch_all(pool)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))
+        },
+        async {
+            sqlx::query_as::<_, PublicOrganizerReviewRow>(
+                "SELECT
+                    ar.id,
+                    u.display_name AS author_name,
+                    u.avatar_url AS author_avatar_url,
+                    ar.rating,
+                    ar.comment,
+                    ar.created_at,
+                    a.slug AS activity_slug,
+                    a.title AS activity_title
+                 FROM activity_reviews ar
+                 INNER JOIN activities a ON a.id = ar.activity_id
+                 INNER JOIN users u ON u.id = ar.user_id
+                 WHERE a.organizer_id = $1 AND a.status = 'published'
+                 ORDER BY ar.created_at DESC
+                 LIMIT 6",
+            )
+            .bind(org.id)
+            .fetch_all(pool)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))
+        },
+    )?;
 
     let mut activities = Vec::with_capacity(rows.len());
     for row in rows {
         activities.push(map_card_row(row)?);
     }
-
-    let participants_count = sqlx::query_scalar::<_, i64>(
-        "SELECT COUNT(DISTINCT b.participant_id)::BIGINT
-         FROM bookings b
-         INNER JOIN activities a ON a.id = b.activity_id
-         WHERE a.organizer_id = $1 AND b.status IN ('confirmed', 'attended')",
-    )
-    .bind(org.id)
-    .fetch_one(pool)
-    .await
-    .map_err(|err| AppError::Internal(err.into()))?;
-
-    let session_rows = sqlx::query_as::<_, PublicOrganizerSessionRow>(
-        "SELECT
-            a.slug AS activity_slug,
-            a.title AS activity_title,
-            a.cover_image_url,
-            g.name AS group_name,
-            s.starts_at,
-            s.ends_at,
-            GREATEST(
-                COALESCE(s.capacity_override, g.capacity) - (
-                    SELECT COUNT(*)
-                    FROM bookings b
-                    WHERE b.session_id = s.id AND b.status IN ('confirmed', 'attended')
-                ),
-                0
-            )::BIGINT AS spots_left
-         FROM activity_sessions s
-         INNER JOIN activity_groups g ON g.id = s.group_id
-         INNER JOIN activities a ON a.id = g.activity_id
-         WHERE a.organizer_id = $1
-           AND a.status = 'published'
-           AND g.is_active = TRUE
-           AND s.status = 'scheduled'
-           AND s.starts_at > NOW()
-         ORDER BY s.starts_at ASC
-         LIMIT 6",
-    )
-    .bind(org.id)
-    .fetch_all(pool)
-    .await
-    .map_err(|err| AppError::Internal(err.into()))?;
-
-    let review_rows = sqlx::query_as::<_, PublicOrganizerReviewRow>(
-        "SELECT
-            ar.id,
-            u.display_name AS author_name,
-            u.avatar_url AS author_avatar_url,
-            ar.rating,
-            ar.comment,
-            ar.created_at,
-            a.slug AS activity_slug,
-            a.title AS activity_title
-         FROM activity_reviews ar
-         INNER JOIN activities a ON a.id = ar.activity_id
-         INNER JOIN users u ON u.id = ar.user_id
-         WHERE a.organizer_id = $1 AND a.status = 'published'
-         ORDER BY ar.created_at DESC
-         LIMIT 6",
-    )
-    .bind(org.id)
-    .fetch_all(pool)
-    .await
-    .map_err(|err| AppError::Internal(err.into()))?;
 
     let upcoming_sessions = session_rows
         .into_iter()
@@ -370,7 +380,7 @@ pub async fn get_public_organizer(
         })
         .collect();
 
-    Ok(Json(PublicOrganizerProfile {
+    let mut resp = Json(PublicOrganizerProfile {
         slug: org.slug,
         display_name: org.display_name,
         tagline: org.tagline,
@@ -392,7 +402,15 @@ pub async fn get_public_organizer(
         participants_count,
         upcoming_sessions,
         recent_reviews,
-    }))
+    })
+    .into_response();
+    if state.config.env != AppEnv::Dev {
+        resp.headers_mut().insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("public, max-age=30, stale-while-revalidate=120"),
+        );
+    }
+    Ok(resp)
 }
 
 // ---------------------------------------------------------------------------

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 
@@ -29,7 +30,6 @@ import {
   IconUsers,
   IconX,
 } from '@/components/design-system/icons';
-import { ActivityEditor } from '@/components/organizer/ActivityEditor';
 import {
   ActivitiesCatalogView,
   ActivityWorkspaceView,
@@ -44,15 +44,20 @@ import {
 import {
   activityFormFromSummary,
   activityRequestFromSummary,
-  displayInitial,
-  hasOrganizerAccess,
   newActivityForm,
   priceLabel,
   statusTone,
   type ActivityForm,
 } from '@/components/organizer/shared';
 import { ApiError, errorMessage, getJson, putJson } from '@/lib/api';
-import { activityStatusLabelPl } from '@/lib/format';
+import { activityStatusLabelPl, initialOf } from '@/lib/format';
+
+const ActivityEditor = dynamic(
+  () =>
+    import('@/components/organizer/ActivityEditor').then(
+      (mod) => mod.ActivityEditor,
+    ),
+);
 import type {
   ActivityStatusDto,
   CategorySummary,
@@ -262,8 +267,7 @@ export default function OrganizerPage() {
   const [dashboardError, setDashboardError] = useState<string | null>(null);
   const [linkCopied, setLinkCopied] = useState(false);
 
-  const allowed =
-    auth.loaded && Boolean(auth.user) && hasOrganizerAccess(auth.user?.roles);
+  const allowed = auth.loaded && Boolean(auth.user) && auth.hasOrganizerAccess;
 
   useEffect(() => {
     if (!allowed || !auth.user) return;
@@ -461,10 +465,7 @@ export default function OrganizerPage() {
     setStatusBusy(activity.id);
     setNotice(null);
     try {
-      const detail = await getJson<OrganizerActivityDetail>(
-        `/api/v1/organizer/activities/${activity.id}`,
-      );
-      const payload = activityRequestFromSummary(detail.activity, target, locale);
+      const payload = activityRequestFromSummary(activity, target, locale);
       const updated = await putJson<typeof payload, OrganizerActivityDetail>(
         `/api/v1/organizer/activities/${activity.id}`,
         payload,
@@ -613,7 +614,7 @@ export default function OrganizerPage() {
                         />
                       ) : (
                         <div className="flex h-12 w-12 items-center justify-center rounded-full bg-brand-100 font-display text-base font-bold text-brand-700">
-                          {displayInitial(profile?.display_name ?? auth.user.display_name)}
+                          {initialOf(profile?.display_name ?? auth.user.display_name)}
                         </div>
                       )}
                     </button>
@@ -939,7 +940,7 @@ export default function OrganizerPage() {
                                     />
                                   ) : (
                                     <div className="flex h-full w-full items-center justify-center font-display text-sm font-bold text-brand-700">
-                                      {displayInitial(act.title)}
+                                      {initialOf(act.title)}
                                     </div>
                                   )}
                                 </div>

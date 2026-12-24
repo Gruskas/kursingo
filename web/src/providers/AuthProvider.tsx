@@ -46,17 +46,11 @@ export function modeStageClass(
       motion.originPath !== null &&
       currentPath !== motion.originPath
     ) {
-      return motion.target === 'organizer'
-        ? 'mode-stage-enter-to-organizer'
-        : 'mode-stage-enter-to-customer';
+      return 'mode-stage-enter';
     }
-    return motion.target === 'organizer'
-      ? 'mode-stage-leave-to-organizer'
-      : 'mode-stage-leave-to-customer';
+    return 'mode-stage-leave';
   }
-  return motion.target === 'organizer'
-    ? 'mode-stage-enter-to-organizer'
-    : 'mode-stage-enter-to-customer';
+  return 'mode-stage-enter';
 }
 
 export function modeNavFadeClass(

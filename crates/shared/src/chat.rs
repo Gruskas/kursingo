@@ -1,4 +1,4 @@
-//! Chat thread contracts shared by the Axum API and the Leptos frontend.
+//! Chat thread contracts for the Kursingo Axum API.
 //!
 //! Each activity has:
 //! - one `activity_general` thread for all participants and the organizer,
@@ -21,28 +21,12 @@ pub enum ChatThreadKind {
 }
 
 impl ChatThreadKind {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::ActivityGeneral => "activity_general",
-            Self::Group => "group",
-            Self::Direct => "direct",
-        }
-    }
-
     pub fn parse(raw: &str) -> Option<Self> {
         match raw.trim().to_ascii_lowercase().as_str() {
             "activity_general" => Some(Self::ActivityGeneral),
             "group" => Some(Self::Group),
             "direct" => Some(Self::Direct),
             _ => None,
-        }
-    }
-
-    pub const fn label_pl(self) -> &'static str {
-        match self {
-            Self::ActivityGeneral => "Ogólny",
-            Self::Group => "Grupa",
-            Self::Direct => "Prywatna",
         }
     }
 }

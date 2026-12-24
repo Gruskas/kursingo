@@ -1,4 +1,4 @@
-//! Booking contracts shared by the Axum API and the Leptos frontend.
+//! Booking contracts for the Kursingo Axum API.
 
 use serde::{Deserialize, Serialize};
 
@@ -30,15 +30,6 @@ impl BookingStatus {
             "attended" => Some(Self::Attended),
             "no_show" => Some(Self::NoShow),
             _ => None,
-        }
-    }
-
-    pub const fn label_pl(self) -> &'static str {
-        match self {
-            Self::Confirmed => "Potwierdzona",
-            Self::Cancelled => "Anulowana",
-            Self::Attended => "Odbyta",
-            Self::NoShow => "Nieobecność",
         }
     }
 }
@@ -99,7 +90,6 @@ mod tests {
             BookingStatus::NoShow,
         ] {
             assert_eq!(BookingStatus::parse(status.as_str()), Some(status));
-            assert!(!status.label_pl().is_empty());
         }
         assert_eq!(
             BookingStatus::parse(" CONFIRMED "),

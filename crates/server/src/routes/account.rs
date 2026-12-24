@@ -19,7 +19,7 @@ use uuid::Uuid;
 
 use crate::{
     auth::{
-        extractors::{AuthenticatedUser, fetch_user_roles},
+        extractors::AuthenticatedUser,
         password::{hash_password, verify_password},
         session::{build_clear_cookie, extract_session_token, hash_session_token},
     },
@@ -285,13 +285,12 @@ pub async fn update_account_profile(
     .map_err(|err| AppError::Internal(err.into()))?
     .ok_or_else(|| AppError::Unauthorized("Sesja wygasła lub jest nieprawidłowa.".to_string()))?;
 
-    let roles = fetch_user_roles(pool, row.id).await?;
     Ok(Json(AuthUserResponse {
         id: row.id.to_string(),
         email: row.email,
         display_name: row.display_name,
         preferred_locale: row.preferred_locale,
-        roles,
+        roles: user.roles,
         avatar_url: row.avatar_url,
     }))
 }

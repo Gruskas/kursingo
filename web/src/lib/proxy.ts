@@ -44,17 +44,20 @@ export async function proxyRequest(
 
   const method = request.method.toUpperCase();
   const hasBody = method !== 'GET' && method !== 'HEAD';
-  const body = hasBody ? await request.arrayBuffer() : undefined;
 
   let upstream: Response;
   try {
-    upstream = await fetch(targetUrl, {
+    const fetchInit: RequestInit & { duplex?: 'half' } = {
       method,
       headers,
-      body: body && body.byteLength > 0 ? body : undefined,
       cache: 'no-store',
       redirect: 'manual',
-    });
+    };
+    if (hasBody && request.body) {
+      fetchInit.body = request.body;
+      fetchInit.duplex = 'half';
+    }
+    upstream = await fetch(targetUrl, fetchInit);
   } catch {
     return Response.json(
       {
@@ -68,6 +71,9 @@ export async function proxyRequest(
   const responseHeaders = new Headers();
   const passthroughHeaders = [
     'content-type',
+    'content-length',
+    'accept-ranges',
+    'content-range',
     'cache-control',
     'etag',
     'last-modified',
@@ -106,7 +112,14 @@ export async function proxyRequest(
     });
   }
 
-  return new Response(await upstream.arrayBuffer(), {
+  if (upstream.body) {
+    return new Response(upstream.body, {
+      status: upstream.status,
+      headers: responseHeaders,
+    });
+  }
+
+  return new Response(null, {
     status: upstream.status,
     headers: responseHeaders,
   });

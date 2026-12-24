@@ -40,21 +40,6 @@ pub enum AccountMode {
 }
 
 impl AccountMode {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Customer => "customer",
-            Self::Organizer => "organizer",
-        }
-    }
-
-    pub fn parse(raw: &str) -> Option<Self> {
-        match raw.trim().to_ascii_lowercase().as_str() {
-            "customer" => Some(Self::Customer),
-            "organizer" => Some(Self::Organizer),
-            _ => None,
-        }
-    }
-
     pub const fn as_account_role(self) -> AccountRole {
         match self {
             Self::Customer => AccountRole::Customer,

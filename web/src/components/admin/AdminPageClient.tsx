@@ -66,17 +66,18 @@ export default function AdminPageClient() {
   const [catDesc, setCatDesc] = useState('');
   const [catOrder, setCatOrder] = useState('10');
 
-  const loadAll = useCallback(async () => {
+  const loadAll = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
     try {
       const [ov, orgs, acts, usrs, cats, reps] = await Promise.all([
-        getJson<AdminOverviewResponse>('/api/v1/admin/overview'),
-        getJson<AdminOrganizerRow[]>('/api/v1/admin/organizers'),
-        getJson<AdminActivityRow[]>('/api/v1/admin/activities'),
-        getJson<AdminUserRow[]>('/api/v1/admin/users'),
-        getJson<AdminCategoryRow[]>('/api/v1/admin/categories'),
-        getJson<ModerationReportDto[]>('/api/v1/admin/reports'),
+        getJson<AdminOverviewResponse>('/api/v1/admin/overview', { signal }),
+        getJson<AdminOrganizerRow[]>('/api/v1/admin/organizers', { signal }),
+        getJson<AdminActivityRow[]>('/api/v1/admin/activities', { signal }),
+        getJson<AdminUserRow[]>('/api/v1/admin/users', { signal }),
+        getJson<AdminCategoryRow[]>('/api/v1/admin/categories', { signal }),
+        getJson<ModerationReportDto[]>('/api/v1/admin/reports', { signal }),
       ]);
+      if (signal?.aborted) return;
       setOverview(ov);
       setOrganizers(orgs);
       setActivities(acts);
@@ -84,15 +85,41 @@ export default function AdminPageClient() {
       setCategories(cats);
       setReports(reps);
     } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
       setNotice({ isError: true, message: errorMessage(err) });
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   }, []);
 
+  const refreshActiveTab = useCallback(async () => {
+    const ovPromise = getJson<AdminOverviewResponse>('/api/v1/admin/overview').then(
+      setOverview,
+    );
+    const tabPromise =
+      tab === 'organizers'
+        ? getJson<AdminOrganizerRow[]>('/api/v1/admin/organizers').then(setOrganizers)
+        : tab === 'activities'
+          ? getJson<AdminActivityRow[]>('/api/v1/admin/activities').then(setActivities)
+          : tab === 'users'
+            ? getJson<AdminUserRow[]>('/api/v1/admin/users').then(setUsers)
+            : tab === 'categories'
+              ? getJson<AdminCategoryRow[]>('/api/v1/admin/categories').then(
+                  setCategories,
+                )
+              : tab === 'reports'
+                ? getJson<ModerationReportDto[]>('/api/v1/admin/reports').then(
+                    setReports,
+                  )
+                : Promise.resolve();
+    await Promise.all([ovPromise, tabPromise]);
+  }, [tab]);
+
   useEffect(() => {
     if (!auth.loaded || !isAdmin) return;
-    void loadAll();
+    const controller = new AbortController();
+    void loadAll(controller.signal);
+    return () => controller.abort();
   }, [auth.loaded, isAdmin, loadAll]);
 
   const runAction = async (key: string, fn: () => Promise<void>, successMsg: string) => {
@@ -101,7 +128,7 @@ export default function AdminPageClient() {
     try {
       await fn();
       setNotice({ isError: false, message: successMsg });
-      await loadAll();
+      await refreshActiveTab();
     } catch (err) {
       setNotice({ isError: true, message: errorMessage(err) });
     } finally {

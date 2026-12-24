@@ -18,12 +18,20 @@ use axum::{
 use crate::error::AppError;
 
 const MAX_TRACKED_KEYS: usize = 4096;
+const PRUNE_INTERVAL: Duration = Duration::from_secs(5);
+const EVICT_BATCH_SIZE: usize = 64;
+
+#[derive(Debug)]
+struct LimiterState {
+    buckets: HashMap<String, VecDeque<Instant>>,
+    last_prune: Instant,
+}
 
 #[derive(Clone, Debug)]
 pub struct RateLimiter {
     max_requests: usize,
     window: Duration,
-    buckets: Arc<Mutex<HashMap<String, VecDeque<Instant>>>>,
+    state: Arc<Mutex<LimiterState>>,
 }
 
 impl RateLimiter {
@@ -31,29 +39,49 @@ impl RateLimiter {
         Self {
             max_requests,
             window,
-            buckets: Arc::new(Mutex::new(HashMap::new())),
+            state: Arc::new(Mutex::new(LimiterState {
+                buckets: HashMap::new(),
+                last_prune: Instant::now(),
+            })),
         }
     }
 
     /// Records a hit for `key`. Returns `Ok(())` if allowed, or `Err(retry_after_secs)` when exceeded.
     pub fn check(&self, key: &str, now: Instant) -> Result<(), u64> {
         let mut guard = self
-            .buckets
+            .state
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
 
-        if guard.len() > MAX_TRACKED_KEYS {
-            let cutoff = now.checked_sub(self.window).unwrap_or(now);
-            guard.retain(|_, deque| {
-                while deque.front().is_some_and(|&ts| ts <= cutoff) {
-                    deque.pop_front();
+        let cutoff = now.checked_sub(self.window).unwrap_or(now);
+
+        if guard.buckets.len() >= MAX_TRACKED_KEYS && !guard.buckets.contains_key(key) {
+            if now.saturating_duration_since(guard.last_prune) >= PRUNE_INTERVAL {
+                guard.buckets.retain(|_, deque| {
+                    while deque.front().is_some_and(|&ts| ts <= cutoff) {
+                        deque.pop_front();
+                    }
+                    !deque.is_empty()
+                });
+                guard.last_prune = now;
+            }
+
+            // Hard upper bound against spoofed-key floods: evict a small batch of oldest keys.
+            if guard.buckets.len() >= MAX_TRACKED_KEYS {
+                let mut candidates: Vec<(String, Instant)> = guard
+                    .buckets
+                    .iter()
+                    .take(EVICT_BATCH_SIZE * 4)
+                    .map(|(k, dq)| (k.clone(), dq.back().copied().unwrap_or(now)))
+                    .collect();
+                candidates.sort_by_key(|(_, ts)| *ts);
+                for (old_key, _) in candidates.into_iter().take(EVICT_BATCH_SIZE) {
+                    guard.buckets.remove(&old_key);
                 }
-                !deque.is_empty()
-            });
+            }
         }
 
-        let cutoff = now.checked_sub(self.window).unwrap_or(now);
-        let deque = guard.entry(key.to_string()).or_default();
+        let deque = guard.buckets.entry(key.to_string()).or_default();
         while deque.front().is_some_and(|&ts| ts <= cutoff) {
             deque.pop_front();
         }
@@ -71,9 +99,17 @@ impl RateLimiter {
     }
 }
 
-/// Extracts the client IP from `X-Forwarded-For` (first valid IP), falling back to `ConnectInfo`.
+/// Extracts the client IP. Trusts `X-Forwarded-For` only when behind a loopback reverse proxy
+/// (e.g., Next.js proxy on 127.0.0.1/::1) or in tests without `ConnectInfo`; direct remote peers
+/// always use their socket IP so clients cannot bypass rate limits by spoofing headers.
 pub fn extract_client_ip(headers: &HeaderMap, connect_info: Option<SocketAddr>) -> String {
-    if let Some(raw) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok())
+    let trust_forwarded = match connect_info {
+        None => true,
+        Some(addr) => addr.ip().is_loopback(),
+    };
+
+    if trust_forwarded
+        && let Some(raw) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok())
         && let Some(first) = raw.split(',').next()
     {
         let candidate = first.trim();
@@ -149,5 +185,24 @@ mod tests {
         let addr: SocketAddr = "127.0.0.1:4000".parse().unwrap();
         assert_eq!(extract_client_ip(&headers, Some(addr)), "127.0.0.1");
         assert_eq!(extract_client_ip(&HeaderMap::new(), None), "local");
+
+        // Direct remote peers cannot spoof X-Forwarded-For.
+        headers.insert(
+            "x-forwarded-for",
+            HeaderValue::from_static("198.51.100.77"),
+        );
+        let remote: SocketAddr = "203.0.113.55:51234".parse().unwrap();
+        assert_eq!(extract_client_ip(&headers, Some(remote)), "203.0.113.55");
+    }
+
+    #[test]
+    fn bounds_tracked_keys_under_flood() {
+        let limiter = RateLimiter::new(5, Duration::from_secs(60));
+        let now = Instant::now();
+        for i in 0..(MAX_TRACKED_KEYS + 200) {
+            let _ = limiter.check(&format!("198.51.100.{i}"), now);
+        }
+        let guard = limiter.state.lock().unwrap();
+        assert!(guard.buckets.len() <= MAX_TRACKED_KEYS);
     }
 }

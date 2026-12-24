@@ -7,36 +7,38 @@ export const dynamic = 'force-dynamic';
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const siteUrl = getSiteUrl();
-  const now = new Date();
 
   const entries: MetadataRoute.Sitemap = [
     {
       url: `${siteUrl}/`,
-      lastModified: now,
       changeFrequency: 'daily',
       priority: 1,
     },
     {
       url: `${siteUrl}/szukaj`,
-      lastModified: now,
       changeFrequency: 'daily',
       priority: 0.9,
     },
     {
       url: `${siteUrl}/dla-organizatorow`,
-      lastModified: now,
       changeFrequency: 'weekly',
       priority: 0.8,
     },
   ];
 
-  const list = await fetchApiServer<ActivityListResponse>('/api/v1/activities?per_page=100');
-  if (list?.items?.length) {
-    const seenOrganizers = new Set<string>();
+  const MAX_SITEMAP_PAGES = 100;
+  const seenOrganizers = new Set<string>();
+
+  for (let page = 1; page <= MAX_SITEMAP_PAGES; page += 1) {
+    const list = await fetchApiServer<ActivityListResponse>(
+      `/api/v1/activities?per_page=48&page=${page}`,
+      { revalidate: 300 },
+    );
+    if (!list?.items?.length) break;
+
     for (const activity of list.items) {
       entries.push({
         url: `${siteUrl}/zajecia/${encodeURIComponent(activity.slug)}`,
-        lastModified: now,
         changeFrequency: 'weekly',
         priority: 0.8,
       });
@@ -44,12 +46,13 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         seenOrganizers.add(activity.organizer_slug);
         entries.push({
           url: `${siteUrl}/organizator/${encodeURIComponent(activity.organizer_slug)}`,
-          lastModified: now,
           changeFrequency: 'weekly',
           priority: 0.7,
         });
       }
     }
+
+    if (page >= list.total_pages) break;
   }
 
   return entries;

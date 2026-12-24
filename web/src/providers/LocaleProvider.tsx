@@ -24,7 +24,6 @@ interface LocaleContextValue {
   locale: Locale;
   isEn: boolean;
   setLocale: (next: Locale) => void;
-  toggleLocale: () => void;
   tr: (pl: string, en: string) => string;
 }
 
@@ -62,14 +61,6 @@ export function LocaleProvider({ children }: { children: React.ReactNode }) {
     setLocaleState(next);
   }, []);
 
-  const toggleLocale = useCallback(() => {
-    setLocaleState((prev) => {
-      const next: Locale = prev === 'pl' ? 'en' : 'pl';
-      setCurrentLocale(next);
-      return next;
-    });
-  }, []);
-
   const tr = useCallback(
     (pl: string, en: string) => trLocale(locale, pl, en),
     [locale],
@@ -80,10 +71,9 @@ export function LocaleProvider({ children }: { children: React.ReactNode }) {
       locale,
       isEn: locale === 'en',
       setLocale,
-      toggleLocale,
       tr,
     }),
-    [locale, setLocale, toggleLocale, tr],
+    [locale, setLocale, tr],
   );
 
   return (

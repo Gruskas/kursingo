@@ -331,14 +331,12 @@ html.scroll-reveal-ready .scroll-reveal.is-revealed {
   }
 }
 
-.mode-stage-leave-to-organizer,
-.mode-stage-leave-to-customer {
+.mode-stage-leave {
   animation: modeStageLeave 120ms cubic-bezier(0.4, 0, 1, 1) forwards;
   pointer-events: none;
 }
 
-.mode-stage-enter-to-organizer,
-.mode-stage-enter-to-customer {
+.mode-stage-enter {
   animation: modeStageEnter 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 

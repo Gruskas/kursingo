@@ -30,6 +30,7 @@ import {
   putJson,
   uploadRawImage,
 } from '@/lib/api';
+import { setChatUnreadTotal, subscribeChatEvents } from '@/lib/chatStream';
 import {
   chatThreadKindLabelPl,
   formatDatetimeLocalPl,
@@ -41,7 +42,6 @@ import { trLocale, type Locale } from '@/lib/i18n';
 import type {
   ChatMessageDto,
   ChatMessageListResponse,
-  ChatStreamEvent,
   ChatThreadDetailResponse,
   ChatThreadKind,
   ChatThreadListResponse,
@@ -333,9 +333,10 @@ function Conversation({
           a.created_at.localeCompare(b.created_at),
         );
       });
-      await postJson<undefined, ChatUnreadResponse>(
+      const readRes = await postJson<undefined, ChatUnreadResponse>(
         `/api/v1/chat/threads/${threadId}/read`,
-      ).catch(() => {});
+      ).catch(() => null);
+      if (readRes) setChatUnreadTotal(readRes.unread_total);
       onRefreshThreads();
     } catch (error) {
       if (error instanceof ApiError && (error.status === 403 || error.status === 404)) {
@@ -353,7 +354,7 @@ function Conversation({
   }, [threadId, onRefreshThreads, tr]);
 
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
     setDetail(null);
     setMessages(null);
     setHasMore(false);
@@ -363,30 +364,39 @@ function Conversation({
     setEditingMsg(null);
     setAttachment(null);
 
-    getJson<ChatThreadDetailResponse>(`/api/v1/chat/threads/${threadId}`)
-      .then((payload) => {
-        if (!active) return;
-        setDetail(payload);
-        return getJson<ChatMessageListResponse>(
-          `/api/v1/chat/threads/${threadId}/messages?limit=50`,
-        );
-      })
-      .then((payload) => {
-        if (!active || !payload) return;
-        setMessages(payload.items);
-        setHasMore(Boolean(payload.has_more));
-        setNextCursor(payload.next_cursor ?? null);
+    Promise.all([
+      getJson<ChatThreadDetailResponse>(`/api/v1/chat/threads/${threadId}`, {
+        signal: controller.signal,
+      }),
+      getJson<ChatMessageListResponse>(
+        `/api/v1/chat/threads/${threadId}/messages?limit=50`,
+        { signal: controller.signal },
+      ),
+    ])
+      .then(([threadDetail, messageList]) => {
+        if (controller.signal.aborted) return;
+        setDetail(threadDetail);
+        setMessages(messageList.items);
+        setHasMore(Boolean(messageList.has_more));
+        setNextCursor(messageList.next_cursor ?? null);
         postJson<undefined, ChatUnreadResponse>(
           `/api/v1/chat/threads/${threadId}/read`,
-        ).catch(() => {});
-        onRefreshThreads();
+        )
+          .then((readRes) => {
+            setChatUnreadTotal(readRes.unread_total);
+            onRefreshThreads();
+          })
+          .catch(() => {
+            onRefreshThreads();
+          });
       })
       .catch((error: unknown) => {
-        if (active) setLoadError(errorMessage(error));
+        if (error instanceof DOMException && error.name === 'AbortError') return;
+        if (!controller.signal.aborted) setLoadError(errorMessage(error));
       });
 
     return () => {
-      active = false;
+      controller.abort();
     };
   }, [threadId, reload, onRefreshThreads]);
 
@@ -395,14 +405,6 @@ function Conversation({
     if (sseTick === 0) return;
     void loadLatestMessages();
   }, [sseTick, loadLatestMessages]);
-
-  // Lightweight fallback sync every 25s
-  useEffect(() => {
-    const handle = window.setInterval(() => {
-      void loadLatestMessages();
-    }, 25_000);
-    return () => window.clearInterval(handle);
-  }, [loadLatestMessages]);
 
   const loadOlder = async () => {
     if (!nextCursor || loadingOlder) return;
@@ -945,15 +947,17 @@ function ChatWorkspace({ selected }: { selected: string | null }) {
   const [threadsToken, setThreadsToken] = useState(0);
   const [filter, setFilter] = useState<ThreadFilter>('all');
   const [sseTick, setSseTick] = useState(0);
+  const selectedRef = useRef(selected);
+
+  useEffect(() => {
+    selectedRef.current = selected;
+  }, [selected]);
 
   const refreshThreads = useCallback(() => {
     getJson<ChatThreadListResponse>('/api/v1/chat/threads')
       .then((payload) => {
-        setThreads((current) =>
-          JSON.stringify(current) === JSON.stringify(payload.items)
-            ? current
-            : payload.items,
-        );
+        setChatUnreadTotal(payload.unread_total);
+        setThreads(payload.items);
       })
       .catch(() => {
         // ignore transient errors
@@ -961,51 +965,46 @@ function ChatWorkspace({ selected }: { selected: string | null }) {
   }, []);
 
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
     setThreads(null);
     setThreadsError(null);
 
-    getJson<ChatThreadListResponse>('/api/v1/chat/threads')
+    getJson<ChatThreadListResponse>('/api/v1/chat/threads', {
+      signal: controller.signal,
+    })
       .then((payload) => {
-        if (active) setThreads(payload.items);
+        setChatUnreadTotal(payload.unread_total);
+        setThreads(payload.items);
       })
       .catch((error: unknown) => {
-        if (active) setThreadsError(errorMessage(error));
+        if (error instanceof DOMException && error.name === 'AbortError') return;
+        setThreadsError(errorMessage(error));
       });
 
     return () => {
-      active = false;
+      controller.abort();
     };
   }, [threadsToken]);
 
-  // Real-time SSE listener for instant thread & message updates
+  // Reuse the single shared SSE stream without tearing down when switching threads
   useEffect(() => {
-    let source: EventSource | null = null;
-    try {
-      source = new EventSource('/api/v1/chat/events');
-      source.addEventListener('chat', (rawEvent) => {
-        refreshThreads();
-        try {
-          const parsed = JSON.parse(
-            (rawEvent as MessageEvent<string>).data,
-          ) as ChatStreamEvent;
-          if (selected && parsed.thread_id === selected) {
-            setSseTick((t) => t + 1);
-          }
-        } catch {
-          if (selected) setSseTick((t) => t + 1);
-        }
-      });
-    } catch {
-      source = null;
-    }
+    const unsubscribe = subscribeChatEvents((parsed) => {
+      refreshThreads();
+      const currentSelected = selectedRef.current;
+      if (
+        currentSelected &&
+        (parsed.kind === 'sync' || !parsed.thread_id || parsed.thread_id === currentSelected)
+      ) {
+        setSseTick((t) => t + 1);
+      }
+    });
 
-    const fallback = window.setInterval(refreshThreads, 30_000);
+    const fallback = window.setInterval(refreshThreads, 60_000);
     return () => {
       window.clearInterval(fallback);
-      source?.close();
+      unsubscribe();
     };
-  }, [selected, refreshThreads]);
+  }, [refreshThreads]);
 
   const filtered = (threads ?? []).filter((thread) => matchesFilter(filter, thread.kind));
 

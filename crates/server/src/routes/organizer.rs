@@ -60,6 +60,12 @@ macro_rules! activity_summary_select {
     a.city,
     a.address_line,
     a.cover_image_url,
+    ARRAY(
+        SELECT ai.image_url
+        FROM activity_images ai
+        WHERE ai.activity_id = a.id
+        ORDER BY ai.sort_order ASC, ai.created_at ASC
+    ) AS gallery_images,
     a.is_featured,
     (
         SELECT COUNT(*)::BIGINT
@@ -503,6 +509,7 @@ struct OrganizerActivityRow {
     city: Option<String>,
     address_line: Option<String>,
     cover_image_url: Option<String>,
+    gallery_images: Vec<String>,
     is_featured: bool,
     groups_count: i64,
     upcoming_sessions_count: i64,
@@ -511,10 +518,7 @@ struct OrganizerActivityRow {
     updated_at: DateTime<Utc>,
 }
 
-fn map_activity_row(
-    row: OrganizerActivityRow,
-    gallery_images: Vec<String>,
-) -> Result<OrganizerActivitySummary, AppError> {
+fn map_activity_row(row: OrganizerActivityRow) -> Result<OrganizerActivitySummary, AppError> {
     let status = ActivityStatusDto::parse(&row.status)
         .ok_or_else(|| AppError::Internal(anyhow!("invalid activity status in DB")))?;
     let delivery_mode = DeliveryModeDto::parse(&row.delivery_mode)
@@ -540,7 +544,7 @@ fn map_activity_row(
         city: row.city,
         address_line: row.address_line,
         cover_image_url: row.cover_image_url,
-        gallery_images,
+        gallery_images: row.gallery_images,
         is_featured: row.is_featured,
         groups_count: row.groups_count,
         upcoming_sessions_count: row.upcoming_sessions_count,
@@ -548,19 +552,6 @@ fn map_activity_row(
         published_at: row.published_at.map(|value| value.to_rfc3339()),
         updated_at: row.updated_at.to_rfc3339(),
     })
-}
-
-async fn load_activity_gallery(pool: &PgPool, activity_id: Uuid) -> Result<Vec<String>, AppError> {
-    sqlx::query_scalar(
-        "SELECT image_url
-         FROM activity_images
-         WHERE activity_id = $1
-         ORDER BY sort_order ASC, created_at ASC",
-    )
-    .bind(activity_id)
-    .fetch_all(pool)
-    .await
-    .map_err(|err| AppError::Internal(err.into()))
 }
 
 async fn replace_activity_gallery(
@@ -685,61 +676,66 @@ async fn load_activity_detail(
         .await
         .map_err(|err| AppError::Internal(err.into()))?
         .ok_or(AppError::NotFound)?;
-    let gallery_images = load_activity_gallery(pool, activity_id).await?;
-    let activity = map_activity_row(row, gallery_images)?;
+    let activity = map_activity_row(row)?;
 
-    let general_chat_thread_id = sqlx::query_scalar::<_, Uuid>(
-        "SELECT id FROM chat_threads
-         WHERE activity_id = $1 AND thread_type = 'activity_general'",
-    )
-    .bind(activity_id)
-    .fetch_optional(pool)
-    .await
-    .map_err(|err| AppError::Internal(err.into()))?;
-
-    let group_rows = sqlx::query_as::<_, OrganizerGroupRow>(
-        "SELECT
-            g.id,
-            g.name,
-            g.schedule_label,
-            g.capacity,
-            g.starts_on,
-            g.ends_on,
-            g.is_active,
-            ct.id AS chat_thread_id
-         FROM activity_groups g
-         LEFT JOIN chat_threads ct
-             ON ct.group_id = g.id AND ct.thread_type = 'group'
-         WHERE g.activity_id = $1
-         ORDER BY g.created_at ASC",
-    )
-    .bind(activity_id)
-    .fetch_all(pool)
-    .await
-    .map_err(|err| AppError::Internal(err.into()))?;
-
-    let session_rows = sqlx::query_as::<_, OrganizerSessionRow>(
-        "SELECT
-            s.id,
-            s.group_id,
-            s.starts_at,
-            s.ends_at,
-            s.capacity_override,
-            s.status,
-            (
-                SELECT COUNT(*)::BIGINT
-                FROM bookings b
-                WHERE b.session_id = s.id AND b.status = 'confirmed'
-            ) AS booked_count
-         FROM activity_sessions s
-         INNER JOIN activity_groups g ON g.id = s.group_id
-         WHERE g.activity_id = $1
-         ORDER BY s.starts_at ASC",
-    )
-    .bind(activity_id)
-    .fetch_all(pool)
-    .await
-    .map_err(|err| AppError::Internal(err.into()))?;
+    let (general_chat_thread_id, group_rows, session_rows) = tokio::try_join!(
+        async {
+            sqlx::query_scalar::<_, Uuid>(
+                "SELECT id FROM chat_threads
+                 WHERE activity_id = $1 AND thread_type = 'activity_general'",
+            )
+            .bind(activity_id)
+            .fetch_optional(pool)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))
+        },
+        async {
+            sqlx::query_as::<_, OrganizerGroupRow>(
+                "SELECT
+                    g.id,
+                    g.name,
+                    g.schedule_label,
+                    g.capacity,
+                    g.starts_on,
+                    g.ends_on,
+                    g.is_active,
+                    ct.id AS chat_thread_id
+                 FROM activity_groups g
+                 LEFT JOIN chat_threads ct
+                     ON ct.group_id = g.id AND ct.thread_type = 'group'
+                 WHERE g.activity_id = $1
+                 ORDER BY g.created_at ASC",
+            )
+            .bind(activity_id)
+            .fetch_all(pool)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))
+        },
+        async {
+            sqlx::query_as::<_, OrganizerSessionRow>(
+                "SELECT
+                    s.id,
+                    s.group_id,
+                    s.starts_at,
+                    s.ends_at,
+                    s.capacity_override,
+                    s.status,
+                    (
+                        SELECT COUNT(*)::BIGINT
+                        FROM bookings b
+                        WHERE b.session_id = s.id AND b.status = 'confirmed'
+                    ) AS booked_count
+                 FROM activity_sessions s
+                 INNER JOIN activity_groups g ON g.id = s.group_id
+                 WHERE g.activity_id = $1
+                 ORDER BY s.starts_at ASC",
+            )
+            .bind(activity_id)
+            .fetch_all(pool)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))
+        },
+    )?;
 
     let mut sessions_by_group: HashMap<Uuid, Vec<OrganizerSessionDto>> = HashMap::new();
     for session in session_rows {
@@ -795,8 +791,7 @@ pub async fn list_activities(
 
     let mut items = Vec::with_capacity(rows.len());
     for row in rows {
-        let gallery = load_activity_gallery(pool, row.id).await?;
-        items.push(map_activity_row(row, gallery)?);
+        items.push(map_activity_row(row)?);
     }
 
     Ok(Json(OrganizerActivityListResponse { items }))
@@ -1342,28 +1337,20 @@ pub async fn create_recurring_sessions(
         ));
     }
 
-    let mut tx = pool
-        .begin()
-        .await
-        .map_err(|err| AppError::Internal(err.into()))?;
+    let (starts_vec, ends_vec): (Vec<DateTime<Utc>>, Vec<DateTime<Utc>>) = slots.into_iter().unzip();
 
-    for (starts_at, ends_at) in slots {
-        sqlx::query(
-            "INSERT INTO activity_sessions (group_id, starts_at, ends_at, capacity_override)
-             VALUES ($1, $2, $3, $4)",
-        )
-        .bind(group_id)
-        .bind(starts_at)
-        .bind(ends_at)
-        .bind(payload.capacity_override)
-        .execute(&mut *tx)
-        .await
-        .map_err(|err| AppError::Internal(err.into()))?;
-    }
-
-    tx.commit()
-        .await
-        .map_err(|err| AppError::Internal(err.into()))?;
+    sqlx::query(
+        "INSERT INTO activity_sessions (group_id, starts_at, ends_at, capacity_override)
+         SELECT $1, u.starts_at, u.ends_at, $4
+         FROM UNNEST($2::TIMESTAMPTZ[], $3::TIMESTAMPTZ[]) AS u(starts_at, ends_at)",
+    )
+    .bind(group_id)
+    .bind(&starts_vec)
+    .bind(&ends_vec)
+    .bind(payload.capacity_override)
+    .execute(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
 
     let detail = load_activity_detail(pool, profile.id, activity_id).await?;
     Ok((StatusCode::CREATED, Json(detail)))
@@ -1840,140 +1827,153 @@ pub async fn get_dashboard(
     let pool = require_db(&state)?;
     let profile = load_or_create_profile(pool, &user).await?;
 
-    let upcoming_rows = sqlx::query_as::<_, DashboardSessionRow>(
-        "SELECT
-            s.id AS session_id,
-            a.id AS activity_id,
-            a.slug AS activity_slug,
-            a.title AS activity_title,
-            a.cover_image_url,
-            g.name AS group_name,
-            s.starts_at,
-            s.ends_at,
-            COALESCE(s.capacity_override, g.capacity)::BIGINT AS capacity,
-            (
-                SELECT COUNT(*)::BIGINT
-                FROM bookings b
-                WHERE b.session_id = s.id AND b.status IN ('confirmed', 'attended')
-            ) AS booked_count
-         FROM activity_sessions s
-         INNER JOIN activity_groups g ON g.id = s.group_id
-         INNER JOIN activities a ON a.id = g.activity_id
-         WHERE a.organizer_id = $1
-           AND s.status = 'scheduled'
-           AND s.ends_at > NOW()
-           AND s.starts_at < NOW() + INTERVAL '7 days'
-         ORDER BY s.starts_at ASC
-         LIMIT 30",
-    )
-    .bind(profile.id)
-    .fetch_all(pool)
-    .await
-    .map_err(|err| AppError::Internal(err.into()))?;
-
-    let event_rows = sqlx::query_as::<_, DashboardEventRow>(
-        "SELECT kind, booking_id, occurred_at, participant_name, activity_id, activity_title, session_starts_at
-         FROM (
-            SELECT
-                'booked'::TEXT AS kind,
-                b.id AS booking_id,
-                b.created_at AS occurred_at,
-                TRIM(CONCAT_WS(' ', p.first_name, p.last_name)) AS participant_name,
-                a.id AS activity_id,
-                a.title AS activity_title,
-                s.starts_at AS session_starts_at
-            FROM bookings b
-            INNER JOIN activities a ON a.id = b.activity_id
-            INNER JOIN activity_sessions s ON s.id = b.session_id
-            INNER JOIN participants p ON p.id = b.participant_id
-            WHERE a.organizer_id = $1
-              AND b.created_at > NOW() - INTERVAL '30 days'
-            UNION ALL
-            SELECT
-                'cancelled'::TEXT AS kind,
-                b.id AS booking_id,
-                b.cancelled_at AS occurred_at,
-                TRIM(CONCAT_WS(' ', p.first_name, p.last_name)) AS participant_name,
-                a.id AS activity_id,
-                a.title AS activity_title,
-                s.starts_at AS session_starts_at
-            FROM bookings b
-            INNER JOIN activities a ON a.id = b.activity_id
-            INNER JOIN activity_sessions s ON s.id = b.session_id
-            INNER JOIN participants p ON p.id = b.participant_id
-            WHERE a.organizer_id = $1
-              AND b.status = 'cancelled'
-              AND b.cancelled_at IS NOT NULL
-              AND b.cancelled_at > NOW() - INTERVAL '30 days'
-         ) ev
-         ORDER BY occurred_at DESC
-         LIMIT 12",
-    )
-    .bind(profile.id)
-    .fetch_all(pool)
-    .await
-    .map_err(|err| AppError::Internal(err.into()))?;
-
-    let money = sqlx::query_as::<_, DashboardMoneyRow>(
-        "SELECT
-            COALESCE(SUM(b.price_minor) FILTER (WHERE b.status IN ('confirmed', 'attended')), 0)::BIGINT AS revenue_minor,
-            COALESCE(SUM(b.price_minor) FILTER (
-                WHERE b.status IN ('confirmed', 'attended')
-                  AND b.created_at > NOW() - INTERVAL '30 days'
-            ), 0)::BIGINT AS revenue_30d_minor,
-            COUNT(*) FILTER (WHERE b.created_at > NOW() - INTERVAL '7 days')::BIGINT AS bookings_7d,
-            COUNT(*) FILTER (
-                WHERE b.created_at <= NOW() - INTERVAL '7 days'
-                  AND b.created_at > NOW() - INTERVAL '14 days'
-            )::BIGINT AS bookings_prev_7d,
-            COALESCE(MAX(b.currency)::TEXT, 'PLN') AS currency
-         FROM bookings b
-         INNER JOIN activities a ON a.id = b.activity_id
-         WHERE a.organizer_id = $1",
-    )
-    .bind(profile.id)
-    .fetch_one(pool)
-    .await
-    .map_err(|err| AppError::Internal(err.into()))?;
-
-    let cap = sqlx::query_as::<_, DashboardCapacityRow>(
-        "SELECT
-            COALESCE(SUM(COALESCE(s.capacity_override, g.capacity)), 0)::BIGINT AS upcoming_capacity,
-            COALESCE(SUM(bc.c), 0)::BIGINT AS upcoming_booked
-         FROM activity_sessions s
-         INNER JOIN activity_groups g ON g.id = s.group_id
-         INNER JOIN activities a ON a.id = g.activity_id
-         LEFT JOIN LATERAL (
-            SELECT COUNT(*) AS c
-            FROM bookings b
-            WHERE b.session_id = s.id AND b.status IN ('confirmed', 'attended')
-         ) bc ON TRUE
-         WHERE a.organizer_id = $1
-           AND s.status = 'scheduled'
-           AND s.starts_at > NOW()",
-    )
-    .bind(profile.id)
-    .fetch_one(pool)
-    .await
-    .map_err(|err| AppError::Internal(err.into()))?;
-
-    let daily_rows = sqlx::query_as::<_, DashboardDailyRow>(
-        "SELECT d::date AS day, COUNT(b.id)::BIGINT AS count
-         FROM generate_series(
-            (NOW() AT TIME ZONE 'Europe/Warsaw')::date - 29,
-            (NOW() AT TIME ZONE 'Europe/Warsaw')::date,
-            INTERVAL '1 day'
-         ) AS d
-         LEFT JOIN bookings b
-            ON (b.created_at AT TIME ZONE 'Europe/Warsaw')::date = d::date
-           AND b.activity_id IN (SELECT id FROM activities WHERE organizer_id = $1)
-         GROUP BY d
-         ORDER BY d",
-    )
-    .bind(profile.id)
-    .fetch_all(pool)
-    .await
-    .map_err(|err| AppError::Internal(err.into()))?;
+    let (upcoming_rows, event_rows, money, cap, daily_rows) = tokio::try_join!(
+        async {
+            sqlx::query_as::<_, DashboardSessionRow>(
+                "SELECT
+                    s.id AS session_id,
+                    a.id AS activity_id,
+                    a.slug AS activity_slug,
+                    a.title AS activity_title,
+                    a.cover_image_url,
+                    g.name AS group_name,
+                    s.starts_at,
+                    s.ends_at,
+                    COALESCE(s.capacity_override, g.capacity)::BIGINT AS capacity,
+                    (
+                        SELECT COUNT(*)::BIGINT
+                        FROM bookings b
+                        WHERE b.session_id = s.id AND b.status IN ('confirmed', 'attended')
+                    ) AS booked_count
+                 FROM activity_sessions s
+                 INNER JOIN activity_groups g ON g.id = s.group_id
+                 INNER JOIN activities a ON a.id = g.activity_id
+                 WHERE a.organizer_id = $1
+                   AND s.status = 'scheduled'
+                   AND s.ends_at > NOW()
+                   AND s.starts_at < NOW() + INTERVAL '7 days'
+                 ORDER BY s.starts_at ASC
+                 LIMIT 30",
+            )
+            .bind(profile.id)
+            .fetch_all(pool)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))
+        },
+        async {
+            sqlx::query_as::<_, DashboardEventRow>(
+                "SELECT kind, booking_id, occurred_at, participant_name, activity_id, activity_title, session_starts_at
+                 FROM (
+                    SELECT
+                        'booked'::TEXT AS kind,
+                        b.id AS booking_id,
+                        b.created_at AS occurred_at,
+                        TRIM(CONCAT_WS(' ', p.first_name, p.last_name)) AS participant_name,
+                        a.id AS activity_id,
+                        a.title AS activity_title,
+                        s.starts_at AS session_starts_at
+                    FROM bookings b
+                    INNER JOIN activities a ON a.id = b.activity_id
+                    INNER JOIN activity_sessions s ON s.id = b.session_id
+                    INNER JOIN participants p ON p.id = b.participant_id
+                    WHERE a.organizer_id = $1
+                      AND b.created_at > NOW() - INTERVAL '30 days'
+                    UNION ALL
+                    SELECT
+                        'cancelled'::TEXT AS kind,
+                        b.id AS booking_id,
+                        b.cancelled_at AS occurred_at,
+                        TRIM(CONCAT_WS(' ', p.first_name, p.last_name)) AS participant_name,
+                        a.id AS activity_id,
+                        a.title AS activity_title,
+                        s.starts_at AS session_starts_at
+                    FROM bookings b
+                    INNER JOIN activities a ON a.id = b.activity_id
+                    INNER JOIN activity_sessions s ON s.id = b.session_id
+                    INNER JOIN participants p ON p.id = b.participant_id
+                    WHERE a.organizer_id = $1
+                      AND b.status = 'cancelled'
+                      AND b.cancelled_at IS NOT NULL
+                      AND b.cancelled_at > NOW() - INTERVAL '30 days'
+                 ) ev
+                 ORDER BY occurred_at DESC
+                 LIMIT 12",
+            )
+            .bind(profile.id)
+            .fetch_all(pool)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))
+        },
+        async {
+            sqlx::query_as::<_, DashboardMoneyRow>(
+                "SELECT
+                    COALESCE(SUM(b.price_minor) FILTER (WHERE b.status IN ('confirmed', 'attended')), 0)::BIGINT AS revenue_minor,
+                    COALESCE(SUM(b.price_minor) FILTER (
+                        WHERE b.status IN ('confirmed', 'attended')
+                          AND b.created_at > NOW() - INTERVAL '30 days'
+                    ), 0)::BIGINT AS revenue_30d_minor,
+                    COUNT(*) FILTER (WHERE b.created_at > NOW() - INTERVAL '7 days')::BIGINT AS bookings_7d,
+                    COUNT(*) FILTER (
+                        WHERE b.created_at <= NOW() - INTERVAL '7 days'
+                          AND b.created_at > NOW() - INTERVAL '14 days'
+                    )::BIGINT AS bookings_prev_7d,
+                    COALESCE(MAX(b.currency)::TEXT, 'PLN') AS currency
+                 FROM bookings b
+                 INNER JOIN activities a ON a.id = b.activity_id
+                 WHERE a.organizer_id = $1",
+            )
+            .bind(profile.id)
+            .fetch_one(pool)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))
+        },
+        async {
+            sqlx::query_as::<_, DashboardCapacityRow>(
+                "SELECT
+                    COALESCE(SUM(COALESCE(s.capacity_override, g.capacity)), 0)::BIGINT AS upcoming_capacity,
+                    COALESCE(SUM(bc.c), 0)::BIGINT AS upcoming_booked
+                 FROM activity_sessions s
+                 INNER JOIN activity_groups g ON g.id = s.group_id
+                 INNER JOIN activities a ON a.id = g.activity_id
+                 LEFT JOIN LATERAL (
+                    SELECT COUNT(*) AS c
+                    FROM bookings b
+                    WHERE b.session_id = s.id AND b.status IN ('confirmed', 'attended')
+                 ) bc ON TRUE
+                 WHERE a.organizer_id = $1
+                   AND s.status = 'scheduled'
+                   AND s.starts_at > NOW()",
+            )
+            .bind(profile.id)
+            .fetch_one(pool)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))
+        },
+        async {
+            sqlx::query_as::<_, DashboardDailyRow>(
+                "WITH recent_bookings AS (
+                    SELECT (b.created_at AT TIME ZONE 'Europe/Warsaw')::date AS day
+                    FROM bookings b
+                    INNER JOIN activities a ON a.id = b.activity_id
+                    WHERE a.organizer_id = $1
+                      AND b.created_at >= NOW() - INTERVAL '31 days'
+                 )
+                 SELECT d::date AS day, COUNT(rb.day)::BIGINT AS count
+                 FROM generate_series(
+                    (NOW() AT TIME ZONE 'Europe/Warsaw')::date - 29,
+                    (NOW() AT TIME ZONE 'Europe/Warsaw')::date,
+                    INTERVAL '1 day'
+                 ) AS d
+                 LEFT JOIN recent_bookings rb ON rb.day = d::date
+                 GROUP BY d
+                 ORDER BY d",
+            )
+            .bind(profile.id)
+            .fetch_all(pool)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))
+        },
+    )?;
 
     let upcoming_sessions = upcoming_rows
         .into_iter()
