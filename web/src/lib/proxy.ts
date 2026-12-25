@@ -18,6 +18,12 @@ export async function proxyRequest(
   const incomingUrl = new URL(request.url);
   const targetUrl = `${apiOrigin}${upstreamPath}${incomingUrl.search}`;
 
+  const trustedProxyHops = Number.parseInt(
+    process.env.TRUSTED_PROXY_HOPS || '0',
+    10,
+  );
+  const trustEdgeProxy = Number.isFinite(trustedProxyHops) && trustedProxyHops > 0;
+
   const headers = new Headers();
   const forwardHeaders = [
     'cookie',
@@ -26,8 +32,7 @@ export async function proxyRequest(
     'authorization',
     'origin',
     'referer',
-    'x-forwarded-for',
-    'x-forwarded-host',
+    'sec-fetch-site',
     'if-none-match',
     'if-modified-since',
     'user-agent',
@@ -37,9 +42,28 @@ export async function proxyRequest(
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
   }
-  if (!headers.has('x-forwarded-host')) {
+
+  if (trustEdgeProxy) {
+    const xff = request.headers.get('x-forwarded-for');
+    if (xff) headers.set('x-forwarded-for', xff);
+    const xfh = request.headers.get('x-forwarded-host');
+    if (xfh) {
+      headers.set('x-forwarded-host', xfh);
+    } else {
+      const host = request.headers.get('host');
+      if (host) headers.set('x-forwarded-host', host);
+    }
+    const xfp = request.headers.get('x-forwarded-proto');
+    if (xfp) {
+      headers.set('x-forwarded-proto', xfp);
+    } else {
+      headers.set('x-forwarded-proto', incomingUrl.protocol.replace(/:$/, ''));
+    }
+  } else {
+    // Do not trust client-supplied forwarding headers when no edge proxy is configured.
     const host = request.headers.get('host');
     if (host) headers.set('x-forwarded-host', host);
+    headers.set('x-forwarded-proto', incomingUrl.protocol.replace(/:$/, ''));
   }
 
   const method = request.method.toUpperCase();

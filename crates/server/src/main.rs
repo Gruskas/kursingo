@@ -133,12 +133,17 @@ async fn main() -> anyhow::Result<()> {
     }
 
     let (chat_events, _) = tokio::sync::broadcast::channel(512);
+    let (session_revocations, _) = tokio::sync::broadcast::channel(256);
 
     let app_state = AppState {
         config: app_config.clone(),
         db: pool,
         dev_store,
         chat_events,
+        account_auth_limiter: rate_limit::RateLimiter::new(8, Duration::from_secs(900)),
+        sse_connections: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+        session_revocations,
+        cities_cache: Arc::new(tokio::sync::RwLock::new(None)),
     };
 
     let router = build_router(app_state);
@@ -179,11 +184,15 @@ async fn main() -> anyhow::Result<()> {
 fn build_router(state: AppState) -> Router {
     let is_dev = state.config.env == AppEnv::Dev;
     let cors_allowed_origins = state.config.cors_allowed_origins.clone();
-    let csrf_config = security::CsrfConfig::new(cors_allowed_origins.clone());
+    let csrf_config = security::CsrfConfig::new(cors_allowed_origins.clone(), !is_dev);
+    let proxy_hops = state.config.trusted_proxy_hops;
 
-    let auth_limiter = rate_limit::RateLimiter::new(15, Duration::from_secs(60));
-    let upload_limiter = rate_limit::RateLimiter::new(20, Duration::from_secs(60));
-    let action_limiter = rate_limit::RateLimiter::new(30, Duration::from_secs(60));
+    let auth_limiter =
+        rate_limit::RateLimiter::with_trusted_proxy_hops(15, Duration::from_secs(60), proxy_hops);
+    let upload_limiter =
+        rate_limit::RateLimiter::with_trusted_proxy_hops(20, Duration::from_secs(60), proxy_hops);
+    let action_limiter =
+        rate_limit::RateLimiter::with_trusted_proxy_hops(30, Duration::from_secs(60), proxy_hops);
 
     let router = Router::new()
         .route("/health", get(health_check))
@@ -204,12 +213,19 @@ fn build_router(state: AppState) -> Router {
         )
         .route("/api/v1/auth/logout", post(auth_routes::logout))
         .route("/api/v1/auth/session", get(auth_routes::session_status))
-        .route("/api/v1/auth/mode", post(auth_routes::switch_mode))
+        .route(
+            "/api/v1/auth/mode",
+            post(auth_routes::switch_mode).route_layer(middleware::from_fn_with_state(
+                action_limiter.clone(),
+                rate_limit::rate_limit_middleware,
+            )),
+        )
         .route(
             "/api/v1/categories",
             get(marketplace_routes::list_categories),
         )
         .route("/api/v1/cities", get(marketplace_routes::list_cities))
+        .route("/api/v1/sitemap", get(marketplace_routes::get_sitemap))
         .route(
             "/api/v1/activities",
             get(marketplace_routes::list_activities),
@@ -220,8 +236,16 @@ fn build_router(state: AppState) -> Router {
         )
         .route(
             "/api/v1/activities/{slug}/reviews",
-            get(engagement_routes::list_activity_reviews)
-                .post(engagement_routes::upsert_activity_review),
+            get(engagement_routes::list_activity_reviews),
+        )
+        .route(
+            "/api/v1/activities/{slug}/reviews",
+            post(engagement_routes::upsert_activity_review).route_layer(
+                middleware::from_fn_with_state(
+                    action_limiter.clone(),
+                    rate_limit::rate_limit_middleware,
+                ),
+            ),
         )
         .route(
             "/api/v1/activities/{slug}/reviews/{id}",
@@ -233,8 +257,16 @@ fn build_router(state: AppState) -> Router {
         )
         .route(
             "/api/v1/organizers/{slug}/reviews",
-            get(engagement_routes::list_organizer_reviews)
-                .post(engagement_routes::upsert_organizer_review),
+            get(engagement_routes::list_organizer_reviews),
+        )
+        .route(
+            "/api/v1/organizers/{slug}/reviews",
+            post(engagement_routes::upsert_organizer_review).route_layer(
+                middleware::from_fn_with_state(
+                    action_limiter.clone(),
+                    rate_limit::rate_limit_middleware,
+                ),
+            ),
         )
         .route(
             "/api/v1/organizers/{slug}/reviews/{id}",
@@ -249,9 +281,13 @@ fn build_router(state: AppState) -> Router {
             "/api/v1/favorites/{activity_id}",
             post(engagement_routes::add_favorite).delete(engagement_routes::remove_favorite),
         )
+        .route("/api/v1/waitlist", get(engagement_routes::list_waitlist))
         .route(
             "/api/v1/waitlist",
-            get(engagement_routes::list_waitlist).post(engagement_routes::join_waitlist),
+            post(engagement_routes::join_waitlist).route_layer(middleware::from_fn_with_state(
+                action_limiter.clone(),
+                rate_limit::rate_limit_middleware,
+            )),
         )
         .route(
             "/api/v1/waitlist/{id}",
@@ -272,9 +308,13 @@ fn build_router(state: AppState) -> Router {
             "/api/v1/organizer/organizer-reviews/{review_id}/reply",
             put(engagement_routes::reply_to_organizer_review),
         )
+        .route("/api/v1/bookings", get(booking_routes::list_bookings))
         .route(
             "/api/v1/bookings",
-            get(booking_routes::list_bookings).post(booking_routes::create_booking),
+            post(booking_routes::create_booking).route_layer(middleware::from_fn_with_state(
+                action_limiter.clone(),
+                rate_limit::rate_limit_middleware,
+            )),
         )
         .route(
             "/api/v1/bookings/checkout",
@@ -285,7 +325,10 @@ fn build_router(state: AppState) -> Router {
         )
         .route(
             "/api/v1/bookings/{id}/cancel",
-            post(booking_routes::cancel_booking),
+            post(booking_routes::cancel_booking).route_layer(middleware::from_fn_with_state(
+                action_limiter.clone(),
+                rate_limit::rate_limit_middleware,
+            )),
         )
         .route("/api/v1/orders", get(booking_routes::list_orders))
         .route("/api/v1/chat/events", get(chat_routes::chat_events_stream))
@@ -299,7 +342,7 @@ fn build_router(state: AppState) -> Router {
         .route(
             "/api/v1/chat/threads/{id}/messages",
             post(chat_routes::send_message).route_layer(middleware::from_fn_with_state(
-                action_limiter,
+                action_limiter.clone(),
                 rate_limit::rate_limit_middleware,
             )),
         )
@@ -328,7 +371,10 @@ fn build_router(state: AppState) -> Router {
         )
         .route(
             "/api/v1/chat/activities/{slug}/direct",
-            post(chat_routes::start_direct_thread),
+            post(chat_routes::start_direct_thread).route_layer(middleware::from_fn_with_state(
+                action_limiter,
+                rate_limit::rate_limit_middleware,
+            )),
         )
         .route(
             "/api/v1/account",
@@ -554,6 +600,8 @@ fn spawn_expired_token_cleanup(pool: sqlx::PgPool) {
                     tracing::warn!(error = ?err, "failed to purge expired password reset tokens");
                 }
             }
+
+            upload_routes::purge_orphan_uploads(&pool).await;
         }
     });
 }

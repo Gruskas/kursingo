@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 
 export const CART_STORAGE_KEY = 'kurs_cart_v1';
+const CART_OWNER_KEY = 'kurs_cart_owner_v1';
 const MAX_CART_ITEMS = 20;
 
 export interface CartItem {
@@ -111,8 +112,39 @@ export function removeCartItem(key: string) {
   }
 }
 
+export function syncCartOwner(userId: string | null) {
+  if (typeof window === 'undefined') return;
+  ensureHydrated();
+  try {
+    const previousOwner = window.localStorage.getItem(CART_OWNER_KEY);
+    if (!userId) {
+      window.localStorage.removeItem(CART_OWNER_KEY);
+      if (itemsCache.length > 0) {
+        writeToStorage([]);
+      }
+      return;
+    }
+    if (previousOwner && previousOwner !== userId) {
+      // Different account signed in on the same browser: clear previous account's cart PII.
+      if (itemsCache.length > 0) {
+        writeToStorage([]);
+      }
+    }
+    window.localStorage.setItem(CART_OWNER_KEY, userId);
+  } catch {
+    // ignore storage failures
+  }
+}
+
 export function clearCart() {
   ensureHydrated();
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.removeItem(CART_OWNER_KEY);
+    } catch {
+      // ignore storage failures
+    }
+  }
   if (itemsCache.length > 0) {
     writeToStorage([]);
   }

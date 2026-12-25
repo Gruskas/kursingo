@@ -1,10 +1,10 @@
-//! CSRF Origin/Referer protection middleware for cookie-authenticated mutating API requests.
+//! CSRF Origin/Referer protection middleware for cookie-authenticated and auth mutating API requests.
 
-use std::sync::Arc;
+use std::{net::SocketAddr, sync::Arc};
 
 use axum::{
     body::Body,
-    extract::{Request, State},
+    extract::{ConnectInfo, Request, State},
     http::{HeaderMap, Method, header},
     middleware::Next,
     response::{IntoResponse, Response},
@@ -15,10 +15,12 @@ use crate::{auth::session::extract_session_token, error::AppError};
 #[derive(Clone, Debug)]
 pub struct CsrfConfig {
     pub allowed_origins: Arc<Vec<String>>,
+    /// In `Staging`/`Prod`, require `Origin` or `Referer` on protected mutating requests.
+    pub require_origin_header: bool,
 }
 
 impl CsrfConfig {
-    pub fn new(allowed_origins: Vec<String>) -> Self {
+    pub fn new(allowed_origins: Vec<String>, require_origin_header: bool) -> Self {
         let normalized = allowed_origins
             .into_iter()
             .map(|origin| origin.trim().trim_end_matches('/').to_ascii_lowercase())
@@ -26,6 +28,7 @@ impl CsrfConfig {
             .collect();
         Self {
             allowed_origins: Arc::new(normalized),
+            require_origin_header,
         }
     }
 }
@@ -37,8 +40,12 @@ fn is_mutating_method(method: &Method) -> bool {
     )
 }
 
-/// Extracts lowercase `scheme://host[:port]` and `host[:port]` from an `Origin` or `Referer` URL.
-fn parse_origin_and_host(raw: &str) -> Option<(String, String)> {
+fn is_auth_entry_path(path: &str) -> bool {
+    matches!(path, "/api/v1/auth/login" | "/api/v1/auth/register")
+}
+
+/// Extracts lowercase `scheme://host[:port]` from an `Origin` or `Referer` URL.
+fn parse_origin(raw: &str) -> Option<String> {
     let trimmed = raw.trim();
     let (scheme, rest) = trimmed.split_once("://")?;
     let scheme_lc = scheme.to_ascii_lowercase();
@@ -50,18 +57,35 @@ fn parse_origin_and_host(raw: &str) -> Option<(String, String)> {
     if host.is_empty() {
         return None;
     }
-    Some((format!("{scheme_lc}://{host}"), host))
+    Some(format!("{scheme_lc}://{host}"))
 }
 
-fn request_host(headers: &HeaderMap) -> Option<String> {
-    let forwarded = headers
-        .get("x-forwarded-host")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|raw| raw.split(',').next())
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
+fn trust_proxy_headers(connect_info: Option<SocketAddr>) -> bool {
+    match connect_info {
+        None => true,
+        Some(addr) => addr.ip().is_loopback(),
+    }
+}
 
-    let host = forwarded.or_else(|| {
+fn expected_request_origin(
+    headers: &HeaderMap,
+    connect_info: Option<SocketAddr>,
+    default_https: bool,
+) -> Option<String> {
+    let trust_forwarded = trust_proxy_headers(connect_info);
+
+    let forwarded_host = if trust_forwarded {
+        headers
+            .get("x-forwarded-host")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|raw| raw.split(',').next_back())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    } else {
+        None
+    };
+
+    let host = forwarded_host.or_else(|| {
         headers
             .get(header::HOST)
             .and_then(|v| v.to_str().ok())
@@ -69,17 +93,54 @@ fn request_host(headers: &HeaderMap) -> Option<String> {
             .filter(|s| !s.is_empty())
     })?;
 
-    Some(host.to_ascii_lowercase())
+    let forwarded_proto = if trust_forwarded {
+        headers
+            .get("x-forwarded-proto")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|raw| raw.split(',').next_back())
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| s == "http" || s == "https")
+    } else {
+        None
+    };
+
+    let scheme = forwarded_proto.unwrap_or_else(|| {
+        if default_https {
+            "https".to_string()
+        } else {
+            "http".to_string()
+        }
+    });
+
+    Some(format!("{scheme}://{}", host.to_ascii_lowercase()))
 }
 
-fn is_origin_allowed(headers: &HeaderMap, allowed_origins: &[String]) -> bool {
+fn is_origin_allowed(
+    headers: &HeaderMap,
+    connect_info: Option<SocketAddr>,
+    config: &CsrfConfig,
+) -> bool {
     let raw_source = headers
         .get(header::ORIGIN)
         .and_then(|v| v.to_str().ok())
         .or_else(|| headers.get(header::REFERER).and_then(|v| v.to_str().ok()));
 
-    // Allow non-browser / direct API calls without Origin or Referer.
+    let sec_fetch_site = headers
+        .get("sec-fetch-site")
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.trim().to_ascii_lowercase());
+
+    if sec_fetch_site.as_deref() == Some("cross-site") {
+        // Only permit cross-site requests when Origin explicitly matches CORS allowlist.
+        return raw_source
+            .and_then(parse_origin)
+            .is_some_and(|origin| config.allowed_origins.iter().any(|a| a == &origin));
+    }
+
     let Some(source) = raw_source else {
+        if config.require_origin_header && sec_fetch_site.as_deref() != Some("same-origin") {
+            return false;
+        }
         return true;
     };
 
@@ -87,17 +148,21 @@ fn is_origin_allowed(headers: &HeaderMap, allowed_origins: &[String]) -> bool {
         return false;
     }
 
-    let Some((origin, host)) = parse_origin_and_host(source) else {
+    let Some(origin) = parse_origin(source) else {
         return false;
     };
 
-    if let Some(expected_host) = request_host(headers)
-        && host == expected_host
+    if let Some(expected_origin) =
+        expected_request_origin(headers, connect_info, config.require_origin_header)
+        && origin == expected_origin
     {
         return true;
     }
 
-    allowed_origins.iter().any(|allowed| allowed == &origin)
+    config
+        .allowed_origins
+        .iter()
+        .any(|allowed| allowed == &origin)
 }
 
 pub async fn csrf_origin_middleware(
@@ -105,15 +170,22 @@ pub async fn csrf_origin_middleware(
     request: Request<Body>,
     next: Next,
 ) -> Response {
-    if is_mutating_method(request.method())
-        && extract_session_token(request.headers()).is_some()
-        && !is_origin_allowed(request.headers(), &csrf.allowed_origins)
-    {
-        return AppError::Forbidden(
-            "Żądanie odrzucone ze względów bezpieczeństwa (nieprawidłowe źródło Origin)."
-                .to_string(),
-        )
-        .into_response();
+    let needs_check = is_mutating_method(request.method())
+        && (extract_session_token(request.headers()).is_some()
+            || is_auth_entry_path(request.uri().path()));
+
+    if needs_check {
+        let connect_info = request
+            .extensions()
+            .get::<ConnectInfo<SocketAddr>>()
+            .map(|ci| ci.0);
+        if !is_origin_allowed(request.headers(), connect_info, &csrf) {
+            return AppError::Forbidden(
+                "Żądanie odrzucone ze względów bezpieczeństwa (nieprawidłowe źródło Origin)."
+                    .to_string(),
+            )
+            .into_response();
+        }
     }
 
     next.run(request).await
@@ -125,8 +197,9 @@ mod tests {
     use axum::http::HeaderValue;
 
     #[test]
-    fn validates_same_origin_and_allowed_cors_origins() {
-        let allowed = vec!["https://app.kursingo.pl".to_string()];
+    fn validates_same_origin_scheme_and_allowed_cors_origins() {
+        let dev_cfg = CsrfConfig::new(vec!["https://app.kursingo.pl".to_string()], false);
+        let prod_cfg = CsrfConfig::new(vec!["https://app.kursingo.pl".to_string()], true);
 
         let mut same = HeaderMap::new();
         same.insert(header::HOST, HeaderValue::from_static("127.0.0.1:8080"));
@@ -134,11 +207,46 @@ mod tests {
             "x-forwarded-host",
             HeaderValue::from_static("127.0.0.1:3000"),
         );
+        same.insert("x-forwarded-proto", HeaderValue::from_static("http"));
         same.insert(
             header::ORIGIN,
             HeaderValue::from_static("http://127.0.0.1:3000"),
         );
-        assert!(is_origin_allowed(&same, &allowed));
+        assert!(is_origin_allowed(&same, None, &dev_cfg));
+
+        // Scheme downgrade (http -> https) must be rejected.
+        let mut downgrade = HeaderMap::new();
+        downgrade.insert(header::HOST, HeaderValue::from_static("kursingo.pl"));
+        downgrade.insert("x-forwarded-proto", HeaderValue::from_static("https"));
+        downgrade.insert(
+            header::ORIGIN,
+            HeaderValue::from_static("http://kursingo.pl"),
+        );
+        assert!(!is_origin_allowed(&downgrade, None, &prod_cfg));
+
+        // Spoofed x-forwarded-host from a non-loopback peer must be ignored.
+        let remote: SocketAddr = "203.0.113.44:50000".parse().unwrap();
+        let mut spoofed = HeaderMap::new();
+        spoofed.insert(header::HOST, HeaderValue::from_static("kursingo.pl"));
+        spoofed.insert(
+            "x-forwarded-host",
+            HeaderValue::from_static("evil.example"),
+        );
+        spoofed.insert(
+            header::ORIGIN,
+            HeaderValue::from_static("https://evil.example"),
+        );
+        assert!(!is_origin_allowed(&spoofed, Some(remote), &prod_cfg));
+
+        // Sec-Fetch-Site: cross-site is rejected unless explicitly in allowed_origins.
+        let mut cross_fetch = HeaderMap::new();
+        cross_fetch.insert(header::HOST, HeaderValue::from_static("kursingo.pl"));
+        cross_fetch.insert("sec-fetch-site", HeaderValue::from_static("cross-site"));
+        cross_fetch.insert(
+            header::ORIGIN,
+            HeaderValue::from_static("https://evil.example"),
+        );
+        assert!(!is_origin_allowed(&cross_fetch, None, &prod_cfg));
 
         let mut cors = HeaderMap::new();
         cors.insert(header::HOST, HeaderValue::from_static("api.kursingo.pl"));
@@ -146,39 +254,33 @@ mod tests {
             header::ORIGIN,
             HeaderValue::from_static("https://app.kursingo.pl"),
         );
-        assert!(is_origin_allowed(&cors, &allowed));
-
-        let mut cross = HeaderMap::new();
-        cross.insert(header::HOST, HeaderValue::from_static("kursingo.pl"));
-        cross.insert(
-            header::ORIGIN,
-            HeaderValue::from_static("https://evil.example"),
-        );
-        assert!(!is_origin_allowed(&cross, &allowed));
+        assert!(is_origin_allowed(&cors, None, &prod_cfg));
 
         let mut null_origin = HeaderMap::new();
         null_origin.insert(header::HOST, HeaderValue::from_static("kursingo.pl"));
         null_origin.insert(header::ORIGIN, HeaderValue::from_static("null"));
-        assert!(!is_origin_allowed(&null_origin, &allowed));
+        assert!(!is_origin_allowed(&null_origin, None, &prod_cfg));
 
-        // Direct API call without Origin or Referer is allowed.
-        assert!(is_origin_allowed(&HeaderMap::new(), &allowed));
+        // Missing Origin/Referer: allowed in dev, rejected in prod.
+        assert!(is_origin_allowed(&HeaderMap::new(), None, &dev_cfg));
+        assert!(!is_origin_allowed(&HeaderMap::new(), None, &prod_cfg));
     }
 
     #[test]
     fn validates_referer_fallback() {
+        let prod_cfg = CsrfConfig::new(vec![], true);
         let mut headers = HeaderMap::new();
         headers.insert(header::HOST, HeaderValue::from_static("kursingo.pl"));
         headers.insert(
             header::REFERER,
             HeaderValue::from_static("https://kursingo.pl/konto?tab=profile"),
         );
-        assert!(is_origin_allowed(&headers, &[]));
+        assert!(is_origin_allowed(&headers, None, &prod_cfg));
 
         headers.insert(
             header::REFERER,
             HeaderValue::from_static("https://attacker.example/csrf"),
         );
-        assert!(!is_origin_allowed(&headers, &[]));
+        assert!(!is_origin_allowed(&headers, None, &prod_cfg));
     }
 }

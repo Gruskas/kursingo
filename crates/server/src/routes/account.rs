@@ -27,6 +27,7 @@ use crate::{
     error::AppError,
     routes::{
         avatar::{previous_avatar_filename, remove_uploaded_file},
+        chat::remove_user_chat_uploads,
         engagement::promote_next_waitlist_entry,
     },
     state::AppState,
@@ -327,12 +328,29 @@ pub async fn change_password(
                 AppError::Unauthorized("Sesja wygasła lub jest nieprawidłowa.".to_string())
             })?;
 
+    let pwd_key = format!("password:{user_id}");
+    if let Err(retry_after_secs) = state
+        .account_auth_limiter
+        .check_without_recording(&pwd_key, std::time::Instant::now())
+    {
+        return Err(AppError::TooManyRequests {
+            message: format!(
+                "Zbyt wiele nieudanych prób zmiany hasła. Spróbuj ponownie za {retry_after_secs} s."
+            ),
+            retry_after_secs,
+        });
+    }
+
     let valid = verify_password(payload.current_password, current_hash).await?;
     if !valid {
+        let _ = state
+            .account_auth_limiter
+            .check(&pwd_key, std::time::Instant::now());
         return Err(AppError::BadRequest(
             "Obecne hasło jest nieprawidłowe.".to_string(),
         ));
     }
+    state.account_auth_limiter.reset(&pwd_key);
 
     let new_hash = hash_password(payload.new_password).await?;
     let current_token_hash = extract_session_token(&headers).map(|raw| hash_session_token(&raw));
@@ -368,6 +386,8 @@ pub async fn change_password(
         .await
         .map_err(|err| AppError::Internal(err.into()))?;
 
+    let _ = state.session_revocations.send(user_id);
+
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -396,12 +416,29 @@ pub async fn delete_account(
     .map_err(|err| AppError::Internal(err.into()))?
     .ok_or_else(|| AppError::Unauthorized("Sesja wygasła lub jest nieprawidłowa.".to_string()))?;
 
+    let del_key = format!("delete:{user_id}");
+    if let Err(retry_after_secs) = state
+        .account_auth_limiter
+        .check_without_recording(&del_key, std::time::Instant::now())
+    {
+        return Err(AppError::TooManyRequests {
+            message: format!(
+                "Zbyt wiele nieudanych prób usunięcia konta. Spróbuj ponownie za {retry_after_secs} s."
+            ),
+            retry_after_secs,
+        });
+    }
+
     let valid = verify_password(payload.current_password, current_hash).await?;
     if !valid {
+        let _ = state
+            .account_auth_limiter
+            .check(&del_key, std::time::Instant::now());
         return Err(AppError::BadRequest(
             "Podane hasło jest nieprawidłowe.".to_string(),
         ));
     }
+    state.account_auth_limiter.reset(&del_key);
 
     let mut tx = pool
         .begin()
@@ -441,12 +478,25 @@ pub async fn delete_account(
         }
     }
 
-    // Collect future sessions where this user holds a confirmed booking so waitlist entries get promoted.
-    let affected_sessions: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT DISTINCT b.session_id
+    // Collect future sessions and freed seat counts where this user holds active bookings so waitlist entries get promoted accurately.
+    let affected_sessions: Vec<(Uuid, i64)> = sqlx::query_as(
+        "SELECT b.session_id, COUNT(*)::BIGINT AS freed_seats
          FROM bookings b
          INNER JOIN activity_sessions s ON s.id = b.session_id
-         WHERE b.user_id = $1 AND b.status = 'confirmed' AND s.starts_at > NOW()",
+         WHERE b.user_id = $1
+           AND b.status IN ('confirmed', 'attended')
+           AND s.starts_at > NOW()
+         GROUP BY b.session_id",
+    )
+    .bind(user_id)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    let chat_attachment_urls: Vec<String> = sqlx::query_scalar(
+        "SELECT attachment_url
+         FROM chat_messages
+         WHERE author_user_id = $1 AND attachment_url IS NOT NULL",
     )
     .bind(user_id)
     .fetch_all(&mut *tx)
@@ -459,8 +509,12 @@ pub async fn delete_account(
         .await
         .map_err(|err| AppError::Internal(err.into()))?;
 
-    for session_id in affected_sessions {
-        promote_next_waitlist_entry(&mut tx, session_id).await?;
+    for (session_id, freed_seats) in affected_sessions {
+        for _ in 0..freed_seats {
+            if !promote_next_waitlist_entry(&mut tx, session_id).await? {
+                break;
+            }
+        }
     }
 
     // Anonymize chat messages so threads remain consistent without retaining personal content.
@@ -478,27 +532,77 @@ pub async fn delete_account(
     .await
     .map_err(|err| AppError::Internal(err.into()))?;
 
+    let mut preserve_organizer_history = false;
     if let Some(org_id) = organizer_id {
-        sqlx::query(
-            "DELETE FROM bookings
-             WHERE activity_id IN (SELECT id FROM activities WHERE organizer_id = $1)",
+        let has_other_customer_bookings: bool = sqlx::query_scalar(
+            "SELECT EXISTS(
+                SELECT 1
+                FROM bookings b
+                INNER JOIN activities a ON a.id = b.activity_id
+                WHERE a.organizer_id = $1 AND b.user_id <> $2
+            )",
         )
         .bind(org_id)
-        .execute(&mut *tx)
+        .bind(user_id)
+        .fetch_one(&mut *tx)
         .await
         .map_err(|err| AppError::Internal(err.into()))?;
 
-        sqlx::query("DELETE FROM activities WHERE organizer_id = $1")
+        if has_other_customer_bookings {
+            // Preserve other customers' historical bookings & orders while stripping all organizer PII.
+            preserve_organizer_history = true;
+            sqlx::query(
+                "UPDATE activities
+                 SET status = 'archived', is_featured = FALSE, updated_at = NOW()
+                 WHERE organizer_id = $1",
+            )
             .bind(org_id)
             .execute(&mut *tx)
             .await
             .map_err(|err| AppError::Internal(err.into()))?;
 
-        sqlx::query("DELETE FROM organizer_profiles WHERE id = $1")
+            sqlx::query(
+                "UPDATE organizer_profiles
+                 SET display_name = 'Usunięty organizator',
+                     tagline = NULL,
+                     bio = NULL,
+                     website_url = NULL,
+                     city = NULL,
+                     banner_image_url = NULL,
+                     phone = NULL,
+                     contact_email = NULL,
+                     instagram_url = NULL,
+                     facebook_url = NULL,
+                     verified_at = NULL,
+                     updated_at = NOW()
+                 WHERE id = $1",
+            )
             .bind(org_id)
             .execute(&mut *tx)
             .await
             .map_err(|err| AppError::Internal(err.into()))?;
+        } else {
+            sqlx::query(
+                "DELETE FROM bookings
+                 WHERE activity_id IN (SELECT id FROM activities WHERE organizer_id = $1)",
+            )
+            .bind(org_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))?;
+
+            sqlx::query("DELETE FROM activities WHERE organizer_id = $1")
+                .bind(org_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(|err| AppError::Internal(err.into()))?;
+
+            sqlx::query("DELETE FROM organizer_profiles WHERE id = $1")
+                .bind(org_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(|err| AppError::Internal(err.into()))?;
+        }
     }
 
     sqlx::query("DELETE FROM user_sessions WHERE user_id = $1")
@@ -513,21 +617,61 @@ pub async fn delete_account(
         .await
         .map_err(|err| AppError::Internal(err.into()))?;
 
-    sqlx::query("DELETE FROM users WHERE id = $1")
+    if preserve_organizer_history {
+        let anonymized_email = format!("deleted-{user_id}@deleted.kursingo.local");
+        sqlx::query(
+            "UPDATE users
+             SET email = $2,
+                 password_hash = '!deleted-account',
+                 display_name = 'Usunięte konto',
+                 avatar_url = NULL,
+                 is_active = FALSE,
+                 updated_at = NOW()
+             WHERE id = $1",
+        )
         .bind(user_id)
+        .bind(anonymized_email)
         .execute(&mut *tx)
         .await
         .map_err(|err| AppError::Internal(err.into()))?;
 
+        sqlx::query("DELETE FROM chat_thread_members WHERE user_id = $1")
+            .bind(user_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))?;
+
+        sqlx::query("DELETE FROM session_waitlist WHERE user_id = $1")
+            .bind(user_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))?;
+
+        sqlx::query("DELETE FROM user_favorites WHERE user_id = $1")
+            .bind(user_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))?;
+    } else {
+        sqlx::query("DELETE FROM users WHERE id = $1")
+            .bind(user_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))?;
+    }
+
     tx.commit()
         .await
         .map_err(|err| AppError::Internal(err.into()))?;
+
+    let _ = state.session_revocations.send(user_id);
 
     if let Some(url) = avatar_url
         && let Some(filename) = previous_avatar_filename(&url)
     {
         remove_uploaded_file(filename).await;
     }
+    remove_user_chat_uploads(user_id, &chat_attachment_urls).await;
 
     let secure = !matches!(state.config.env, AppEnv::Dev);
     let clear = build_clear_cookie(secure)?;

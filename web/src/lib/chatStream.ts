@@ -51,7 +51,6 @@ function startStream() {
     try {
       source = new EventSource('/api/v1/chat/events');
       source.addEventListener('chat', (rawEvent) => {
-        void refreshUnread();
         let parsed: ChatStreamEvent;
         try {
           parsed = JSON.parse(
@@ -59,6 +58,11 @@ function startStream() {
           ) as ChatStreamEvent;
         } catch {
           parsed = { kind: 'sync', thread_id: '' };
+        }
+        // When `/wiadomosci` has an active listener, let the workspace update unread/threads
+        // directly from the SSE payload instead of firing a duplicate GET /chat/unread.
+        if (eventListeners.size === 0 || parsed.kind === 'sync') {
+          void refreshUnread();
         }
         eventListeners.forEach((listener) => listener(parsed));
       });

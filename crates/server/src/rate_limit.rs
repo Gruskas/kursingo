@@ -31,19 +31,59 @@ struct LimiterState {
 pub struct RateLimiter {
     max_requests: usize,
     window: Duration,
+    trusted_proxy_hops: usize,
     state: Arc<Mutex<LimiterState>>,
 }
 
 impl RateLimiter {
     pub fn new(max_requests: usize, window: Duration) -> Self {
+        Self::with_trusted_proxy_hops(max_requests, window, 0)
+    }
+
+    pub fn with_trusted_proxy_hops(
+        max_requests: usize,
+        window: Duration,
+        trusted_proxy_hops: usize,
+    ) -> Self {
         Self {
             max_requests,
             window,
+            trusted_proxy_hops,
             state: Arc::new(Mutex::new(LimiterState {
                 buckets: HashMap::new(),
                 last_prune: Instant::now(),
             })),
         }
+    }
+
+    /// Checks whether `key` is currently rate-limited without recording a new hit.
+    pub fn check_without_recording(&self, key: &str, now: Instant) -> Result<(), u64> {
+        let mut guard = self
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let cutoff = now.checked_sub(self.window).unwrap_or(now);
+        if let Some(deque) = guard.buckets.get_mut(key) {
+            while deque.front().is_some_and(|&ts| ts <= cutoff) {
+                deque.pop_front();
+            }
+            if deque.len() >= self.max_requests {
+                let oldest = deque.front().copied().unwrap_or(now);
+                let elapsed = now.saturating_duration_since(oldest);
+                let remaining = self.window.saturating_sub(elapsed);
+                return Err(remaining.as_secs().max(1));
+            }
+        }
+        Ok(())
+    }
+
+    /// Clears recorded hits for `key` (e.g., after a successful login).
+    pub fn reset(&self, key: &str) {
+        let mut guard = self
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        guard.buckets.remove(key);
     }
 
     /// Records a hit for `key`. Returns `Ok(())` if allowed, or `Err(retry_after_secs)` when exceeded.
@@ -100,21 +140,31 @@ impl RateLimiter {
 }
 
 /// Extracts the client IP. Trusts `X-Forwarded-For` only when behind a loopback reverse proxy
-/// (e.g., Next.js proxy on 127.0.0.1/::1) or in tests without `ConnectInfo`; direct remote peers
-/// always use their socket IP so clients cannot bypass rate limits by spoofing headers.
-pub fn extract_client_ip(headers: &HeaderMap, connect_info: Option<SocketAddr>) -> String {
-    let trust_forwarded = match connect_info {
-        None => true,
-        Some(addr) => addr.ip().is_loopback(),
-    };
+/// AND `trusted_proxy_hops > 0`, selecting the address from the right side of the chain
+/// (`ips[ips.len().saturating_sub(trusted_proxy_hops)]`) so client-prepended spoofed entries
+/// cannot bypass rate limiting. Direct remote peers always use their socket IP.
+pub fn extract_client_ip(
+    headers: &HeaderMap,
+    connect_info: Option<SocketAddr>,
+    trusted_proxy_hops: usize,
+) -> String {
+    let trust_forwarded = trusted_proxy_hops > 0
+        && match connect_info {
+            None => true,
+            Some(addr) => addr.ip().is_loopback(),
+        };
 
     if trust_forwarded
         && let Some(raw) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok())
-        && let Some(first) = raw.split(',').next()
     {
-        let candidate = first.trim();
-        if candidate.parse::<IpAddr>().is_ok() {
-            return candidate.to_string();
+        let valid_ips: Vec<&str> = raw
+            .split(',')
+            .map(str::trim)
+            .filter(|candidate| candidate.parse::<IpAddr>().is_ok())
+            .collect();
+        if !valid_ips.is_empty() {
+            let idx = valid_ips.len().saturating_sub(trusted_proxy_hops);
+            return valid_ips[idx].to_string();
         }
     }
     if let Some(addr) = connect_info {
@@ -132,7 +182,7 @@ pub async fn rate_limit_middleware(
         .extensions()
         .get::<ConnectInfo<SocketAddr>>()
         .map(|ci| ci.0);
-    let key = extract_client_ip(request.headers(), connect_info);
+    let key = extract_client_ip(request.headers(), connect_info, limiter.trusted_proxy_hops);
 
     if let Err(retry_after_secs) = limiter.check(&key, Instant::now()) {
         return AppError::TooManyRequests {
@@ -173,26 +223,29 @@ mod tests {
     }
 
     #[test]
-    fn extracts_first_valid_forwarded_ip() {
+    fn extracts_rightmost_trusted_forwarded_ip() {
         let mut headers = HeaderMap::new();
         headers.insert(
             "x-forwarded-for",
-            HeaderValue::from_static("203.0.113.10, 10.0.0.1"),
+            HeaderValue::from_static("198.51.100.1, 203.0.113.10"),
         );
-        assert_eq!(extract_client_ip(&headers, None), "203.0.113.10");
+        // With 1 trusted edge hop, spoofed leftmost IP is ignored and real client IP is picked.
+        assert_eq!(extract_client_ip(&headers, None, 1), "203.0.113.10");
+        // With 0 trusted hops, X-Forwarded-For is ignored completely.
+        let addr: SocketAddr = "127.0.0.1:4000".parse().unwrap();
+        assert_eq!(extract_client_ip(&headers, Some(addr), 0), "127.0.0.1");
 
         headers.insert("x-forwarded-for", HeaderValue::from_static("not-an-ip"));
-        let addr: SocketAddr = "127.0.0.1:4000".parse().unwrap();
-        assert_eq!(extract_client_ip(&headers, Some(addr)), "127.0.0.1");
-        assert_eq!(extract_client_ip(&HeaderMap::new(), None), "local");
+        assert_eq!(extract_client_ip(&headers, Some(addr), 1), "127.0.0.1");
+        assert_eq!(extract_client_ip(&HeaderMap::new(), None, 1), "local");
 
-        // Direct remote peers cannot spoof X-Forwarded-For.
+        // Direct remote peers cannot spoof X-Forwarded-For even when trusted_proxy_hops > 0.
         headers.insert(
             "x-forwarded-for",
             HeaderValue::from_static("198.51.100.77"),
         );
         let remote: SocketAddr = "203.0.113.55:51234".parse().unwrap();
-        assert_eq!(extract_client_ip(&headers, Some(remote)), "203.0.113.55");
+        assert_eq!(extract_client_ip(&headers, Some(remote), 1), "203.0.113.55");
     }
 
     #[test]

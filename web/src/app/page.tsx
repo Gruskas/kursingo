@@ -2,7 +2,7 @@ import HomePageClient, { type ClientHomeCache } from '@/components/HomePageClien
 import { fetchApiServer } from '@/lib/seo';
 import type { ActivityListResponse, CategorySummary } from '@/lib/types';
 
-export const dynamic = 'force-dynamic';
+export const revalidate = 30;
 
 export default async function HomePage() {
   const [categories, list] = await Promise.all([

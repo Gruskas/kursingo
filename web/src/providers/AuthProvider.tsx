@@ -12,7 +12,7 @@ import {
 import { usePathname, useRouter } from 'next/navigation';
 
 import { getJson, postJson } from '@/lib/api';
-import { clearCart } from '@/lib/cart';
+import { clearCart, syncCartOwner } from '@/lib/cart';
 import { trCurrent } from '@/lib/i18n';
 import type {
   AccountMode,
@@ -191,6 +191,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const clearSession = useCallback(() => {
+    clearCart();
     setUser(null);
     setModeState('customer');
     clearStoredMode();
@@ -198,6 +199,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const setAuthenticatedUser = useCallback(
     (next: AuthUserResponse) => {
+      syncCartOwner(next.id);
       const initialMode = defaultModeForUser(next, loadStoredMode());
       setModeState(initialMode);
       saveMode(initialMode);

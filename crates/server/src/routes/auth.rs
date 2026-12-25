@@ -259,20 +259,43 @@ async fn perform_login(
         .await
         .map_err(|err| AppError::Internal(err.into()))?;
 
+        let email_key = format!("login:{email}");
+        if let Err(retry_after_secs) = state
+            .account_auth_limiter
+            .check_without_recording(&email_key, std::time::Instant::now())
+        {
+            return Err(AppError::TooManyRequests {
+                message: format!(
+                    "Zbyt wiele nieudanych prób logowania. Spróbuj ponownie za {retry_after_secs} s."
+                ),
+                retry_after_secs,
+            });
+        }
+
         let Some(user) = user else {
+            let _ = state
+                .account_auth_limiter
+                .check(&email_key, std::time::Instant::now());
             verify_dummy_password(payload.password).await;
             return Err(invalid_credentials());
         };
 
         if !user.is_active {
+            let _ = state
+                .account_auth_limiter
+                .check(&email_key, std::time::Instant::now());
             verify_dummy_password(payload.password).await;
             return Err(invalid_credentials());
         }
 
         let valid = verify_password(payload.password, user.password_hash).await?;
         if !valid {
+            let _ = state
+                .account_auth_limiter
+                .check(&email_key, std::time::Instant::now());
             return Err(invalid_credentials());
         }
+        state.account_auth_limiter.reset(&email_key);
 
         let roles = parse_role_strings(user.roles)?;
 
@@ -322,14 +345,19 @@ async fn perform_logout(state: &AppState, headers: &HeaderMap) -> Result<HeaderV
     if let Some(raw_token) = extract_session_token(headers) {
         let token_hash = hash_session_token(&raw_token);
         if let Some(pool) = state.db.as_ref() {
-            sqlx::query(
+            let revoked_user_id: Option<Uuid> = sqlx::query_scalar(
                 "UPDATE user_sessions SET revoked_at = NOW()
-                 WHERE token_hash = $1 AND revoked_at IS NULL",
+                 WHERE token_hash = $1 AND revoked_at IS NULL
+                 RETURNING user_id",
             )
             .bind(token_hash.as_slice())
-            .execute(pool)
+            .fetch_optional(pool)
             .await
             .map_err(|err| AppError::Internal(err.into()))?;
+
+            if let Some(uid) = revoked_user_id {
+                let _ = state.session_revocations.send(uid);
+            }
         } else if let Some(dev_store) = state.dev_store.as_ref() {
             dev_store.revoke_session_hash(&token_hash)?;
         }

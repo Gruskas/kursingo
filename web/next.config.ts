@@ -10,6 +10,14 @@ const SECURITY_HEADERS = [
     key: 'Permissions-Policy',
     value: 'camera=(), microphone=(), geolocation=(self)',
   },
+  ...(!isDev
+    ? [
+        {
+          key: 'Strict-Transport-Security',
+          value: 'max-age=31536000; includeSubDomains',
+        },
+      ]
+    : []),
   {
     key: 'Content-Security-Policy',
     value: [
@@ -18,7 +26,7 @@ const SECURITY_HEADERS = [
         ? "script-src 'self' 'unsafe-inline' 'unsafe-eval'"
         : "script-src 'self' 'unsafe-inline'",
       "style-src 'self' 'unsafe-inline'",
-      "img-src 'self' data: blob: https:",
+      "img-src 'self' blob:",
       "font-src 'self' data:",
       "connect-src 'self'",
       "frame-ancestors 'none'",

@@ -129,6 +129,8 @@ pub struct CheckoutItemRequest {
 pub struct CheckoutRequest {
     pub items: Vec<CheckoutItemRequest>,
     pub payment_method: PaymentMethod,
+    #[serde(default)]
+    pub expected_total_minor: Option<i64>,
 }
 
 /// Order receipt summary returned at checkout and by `GET /api/v1/orders`.

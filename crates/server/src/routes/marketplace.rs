@@ -5,7 +5,8 @@
 //! - `GET /api/v1/activities`
 //! - `GET /api/v1/activities/{slug}`
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant};
 
 use anyhow::anyhow;
 use axum::{
@@ -21,13 +22,75 @@ use kurs_shared::marketplace::{
     ActivitySort, ActivitySummary, CategorySummary, CitySuggestion, DeliveryModeDto,
     NormalizedActivityQuery, OrganizerSummary, PriceUnitDto, is_valid_slug,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Postgres, QueryBuilder};
 use uuid::Uuid;
 
-use crate::{config::AppEnv, error::AppError, state::AppState};
+use crate::{
+    config::AppEnv,
+    error::AppError,
+    state::{AppState, CitiesCacheEntry, PublishedCityCount},
+};
 
 const MAX_UPCOMING_SESSIONS_PER_GROUP: usize = 12;
+const CITIES_CACHE_TTL: Duration = Duration::from_secs(60);
+
+async fn load_cached_cities(state: &AppState, pool: &PgPool) -> Result<CitiesCacheEntry, AppError> {
+    {
+        let guard = state.cities_cache.read().await;
+        if let Some(entry) = guard.as_ref()
+            && entry.fetched_at.elapsed() < CITIES_CACHE_TTL
+        {
+            return Ok(entry.clone());
+        }
+    }
+
+    #[derive(sqlx::FromRow)]
+    struct PublishedCityRow {
+        norm_city: String,
+        display_city: String,
+        activity_count: i64,
+    }
+
+    let rows = sqlx::query_as::<_, PublishedCityRow>(
+        "SELECT
+            normalize_pl_search(a.city) AS norm_city,
+            MIN(btrim(a.city)) AS display_city,
+            COUNT(*)::BIGINT AS activity_count
+         FROM activities a
+         INNER JOIN organizer_profiles o ON o.id = a.organizer_id
+         INNER JOIN users u ON u.id = o.user_id AND u.is_active = TRUE
+         WHERE a.status = 'published'
+           AND a.city IS NOT NULL
+           AND char_length(btrim(a.city)) > 0
+         GROUP BY normalize_pl_search(a.city)
+         ORDER BY MIN(btrim(a.city)) ASC",
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    let mut available_cities: Vec<String> = rows.iter().map(|r| r.display_city.clone()).collect();
+    available_cities.sort();
+    available_cities.dedup();
+
+    let published_counts: Vec<PublishedCityCount> = rows
+        .into_iter()
+        .map(|r| PublishedCityCount {
+            norm_city: r.norm_city,
+            display_city: r.display_city,
+            activity_count: r.activity_count,
+        })
+        .collect();
+
+    let entry = CitiesCacheEntry {
+        fetched_at: Instant::now(),
+        available_cities,
+        published_counts,
+    };
+    *state.cities_cache.write().await = Some(entry.clone());
+    Ok(entry)
+}
 
 fn cached_json<T: serde::Serialize>(
     state: &AppState,
@@ -161,15 +224,6 @@ pub struct CitySearchQuery {
     pub limit: Option<u8>,
 }
 
-#[derive(sqlx::FromRow)]
-struct CitySuggestionRow {
-    name: String,
-    voivodeship: Option<String>,
-    latitude: Option<f64>,
-    longitude: Option<f64>,
-    activity_count: i64,
-}
-
 /// `GET /api/v1/cities?q=...` — returns city suggestions only once at least 2 characters are typed.
 pub async fn list_cities(
     State(state): State<AppState>,
@@ -207,78 +261,103 @@ pub async fn list_cities(
             other => escaped.push(other),
         }
     }
-    let prefix_pattern = format!("{escaped}%");
     let contains_pattern = format!("%{escaped}%");
 
-    let rows = sqlx::query_as::<_, CitySuggestionRow>(
-        "WITH published_counts AS (
-            SELECT
-                normalize_pl_search(city) AS norm_city,
-                MIN(btrim(city)) AS display_city,
-                COUNT(*)::BIGINT AS activity_count
-            FROM activities
-            WHERE status = 'published'
-              AND city IS NOT NULL
-              AND char_length(btrim(city)) > 0
-            GROUP BY normalize_pl_search(city)
-        ),
-        combined AS (
-            SELECT
-                cc.name,
-                cc.voivodeship::TEXT AS voivodeship,
-                cc.latitude::DOUBLE PRECISION AS latitude,
-                cc.longitude::DOUBLE PRECISION AS longitude,
-                COALESCE(pc.activity_count, 0)::BIGINT AS activity_count,
-                cc.normalized_name AS norm_name,
-                TRUE AS is_known_city
-            FROM city_coordinates cc
-            LEFT JOIN published_counts pc ON pc.norm_city = cc.normalized_name
-            WHERE cc.normalized_name LIKE $2 ESCAPE '\\'
+    #[derive(sqlx::FromRow)]
+    struct KnownCityRow {
+        name: String,
+        voivodeship: Option<String>,
+        latitude: Option<f64>,
+        longitude: Option<f64>,
+        normalized_name: String,
+    }
 
-            UNION ALL
+    let (cities_cache, known_rows) = tokio::try_join!(
+        load_cached_cities(&state, pool),
+        async {
+            sqlx::query_as::<_, KnownCityRow>(
+                "SELECT
+                    cc.name,
+                    cc.voivodeship::TEXT AS voivodeship,
+                    cc.latitude::DOUBLE PRECISION AS latitude,
+                    cc.longitude::DOUBLE PRECISION AS longitude,
+                    cc.normalized_name
+                 FROM city_coordinates cc
+                 WHERE cc.normalized_name LIKE $1 ESCAPE '\\'",
+            )
+            .bind(&contains_pattern)
+            .fetch_all(pool)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))
+        }
+    )?;
 
-            SELECT
-                pc.display_city AS name,
-                NULL::TEXT AS voivodeship,
-                NULL::DOUBLE PRECISION AS latitude,
-                NULL::DOUBLE PRECISION AS longitude,
-                pc.activity_count,
-                pc.norm_city AS norm_name,
-                FALSE AS is_known_city
-            FROM published_counts pc
-            WHERE pc.norm_city LIKE $2 ESCAPE '\\'
-              AND NOT EXISTS (
-                  SELECT 1 FROM city_coordinates cc WHERE cc.normalized_name = pc.norm_city
-              )
-        )
-        SELECT name, voivodeship, latitude, longitude, activity_count
-        FROM combined
-        ORDER BY
-            (norm_name = $3) DESC,
-            (norm_name LIKE $1 ESCAPE '\\') DESC,
-            is_known_city DESC,
-            (activity_count > 0) DESC,
-            activity_count DESC,
-            name ASC
-        LIMIT $4",
-    )
-    .bind(&prefix_pattern)
-    .bind(&contains_pattern)
-    .bind(&needle)
-    .bind(limit)
-    .fetch_all(pool)
-    .await
-    .map_err(|err| AppError::Internal(err.into()))?;
+    let counts_by_norm: HashMap<&str, &PublishedCityCount> = cities_cache
+        .published_counts
+        .iter()
+        .map(|entry| (entry.norm_city.as_str(), entry))
+        .collect();
 
-    let suggestions: Vec<CitySuggestion> = rows
+    struct CombinedCity {
+        suggestion: CitySuggestion,
+        norm_name: String,
+        is_known_city: bool,
+    }
+
+    let mut seen_known: HashSet<String> = HashSet::with_capacity(known_rows.len());
+    let mut combined: Vec<CombinedCity> = Vec::with_capacity(known_rows.len() + 8);
+
+    for row in known_rows {
+        let activity_count = counts_by_norm
+            .get(row.normalized_name.as_str())
+            .map(|c| c.activity_count)
+            .unwrap_or(0);
+        seen_known.insert(row.normalized_name.clone());
+        combined.push(CombinedCity {
+            suggestion: CitySuggestion {
+                name: row.name,
+                voivodeship: row.voivodeship,
+                latitude: row.latitude,
+                longitude: row.longitude,
+                activity_count,
+            },
+            norm_name: row.normalized_name,
+            is_known_city: true,
+        });
+    }
+
+    for entry in &cities_cache.published_counts {
+        if entry.norm_city.contains(&needle) && !seen_known.contains(&entry.norm_city) {
+            combined.push(CombinedCity {
+                suggestion: CitySuggestion {
+                    name: entry.display_city.clone(),
+                    voivodeship: None,
+                    latitude: None,
+                    longitude: None,
+                    activity_count: entry.activity_count,
+                },
+                norm_name: entry.norm_city.clone(),
+                is_known_city: false,
+            });
+        }
+    }
+
+    combined.sort_by(|a, b| {
+        (b.norm_name == needle)
+            .cmp(&(a.norm_name == needle))
+            .then_with(|| b.norm_name.starts_with(&needle).cmp(&a.norm_name.starts_with(&needle)))
+            .then_with(|| b.is_known_city.cmp(&a.is_known_city))
+            .then_with(|| {
+                (b.suggestion.activity_count > 0).cmp(&(a.suggestion.activity_count > 0))
+            })
+            .then_with(|| b.suggestion.activity_count.cmp(&a.suggestion.activity_count))
+            .then_with(|| a.suggestion.name.cmp(&b.suggestion.name))
+    });
+
+    let suggestions: Vec<CitySuggestion> = combined
         .into_iter()
-        .map(|row| CitySuggestion {
-            name: row.name,
-            voivodeship: row.voivodeship,
-            latitude: row.latitude,
-            longitude: row.longitude,
-            activity_count: row.activity_count,
-        })
+        .take(limit.max(0) as usize)
+        .map(|c| c.suggestion)
         .collect();
 
     Ok(cached_json(
@@ -430,7 +509,7 @@ fn push_activity_filters(
             qb.push(
                 " AND COALESCE(s.capacity_override, g.capacity) > (
                     SELECT COUNT(*) FROM bookings b
-                    WHERE b.session_id = s.id AND b.status = 'confirmed'
+                    WHERE b.session_id = s.id AND b.status IN ('confirmed', 'attended')
                 )",
             );
         }
@@ -480,7 +559,8 @@ pub async fn list_activities(
         "SELECT COUNT(*)::BIGINT
          FROM activities a
          INNER JOIN categories c ON c.id = a.category_id
-         INNER JOIN organizer_profiles o ON o.id = a.organizer_id",
+         INNER JOIN organizer_profiles o ON o.id = a.organizer_id
+         INNER JOIN users ou ON ou.id = o.user_id AND ou.is_active = TRUE",
     );
     if proximity_origin.is_some() {
         count_qb.push(
@@ -534,7 +614,8 @@ pub async fn list_activities(
     list_qb.push(
         " FROM activities a
          INNER JOIN categories c ON c.id = a.category_id
-         INNER JOIN organizer_profiles o ON o.id = a.organizer_id",
+         INNER JOIN organizer_profiles o ON o.id = a.organizer_id
+         INNER JOIN users ou ON ou.id = o.user_id AND ou.is_active = TRUE",
     );
     if proximity_origin.is_some() {
         list_qb.push(
@@ -607,7 +688,7 @@ pub async fn list_activities(
     list_qb.push(" OFFSET ");
     list_qb.push_bind(offset);
 
-    let (total, rows, available_cities) = tokio::try_join!(
+    let (total, rows, cities_cache) = tokio::try_join!(
         async {
             count_qb
                 .build_query_scalar::<i64>()
@@ -622,18 +703,9 @@ pub async fn list_activities(
                 .await
                 .map_err(|err| AppError::Internal(err.into()))
         },
-        async {
-            sqlx::query_scalar::<_, String>(
-                "SELECT DISTINCT city
-                 FROM activities
-                 WHERE status = 'published' AND city IS NOT NULL AND char_length(trim(city)) > 0
-                 ORDER BY city ASC",
-            )
-            .fetch_all(pool)
-            .await
-            .map_err(|err| AppError::Internal(err.into()))
-        },
+        load_cached_cities(&state, pool),
     )?;
+    let available_cities = cities_cache.available_cities;
 
     let mut items = Vec::with_capacity(rows.len());
     for row in rows {
@@ -802,6 +874,7 @@ pub async fn get_activity(
          FROM activities a
          INNER JOIN categories c ON c.id = a.category_id
          INNER JOIN organizer_profiles o ON o.id = a.organizer_id
+         INNER JOIN users ou ON ou.id = o.user_id AND ou.is_active = TRUE
          LEFT JOIN category_translations t_req
             ON t_req.category_id = c.id AND t_req.locale = $2
          LEFT JOIN category_translations t_pl
@@ -886,7 +959,7 @@ pub async fn get_activity(
                 (
                     SELECT COUNT(*)::INT
                     FROM bookings b
-                    WHERE b.session_id = rs.id AND b.status = 'confirmed'
+                    WHERE b.session_id = rs.id AND b.status IN ('confirmed', 'attended')
                 ) AS booked_count
              FROM ranked_sessions rs
              WHERE rs.rn <= $2
@@ -969,6 +1042,66 @@ pub async fn get_activity(
             groups,
         },
         "public, max-age=30, stale-while-revalidate=120",
+    ))
+}
+
+#[derive(Debug, Serialize)]
+pub struct SitemapResponse {
+    pub activity_slugs: Vec<String>,
+    pub organizer_slugs: Vec<String>,
+}
+
+/// `GET /api/v1/sitemap` — lightweight slug listing for Next.js `sitemap.ts` (`PERF-03`).
+pub async fn get_sitemap(State(state): State<AppState>) -> Result<Response, AppError> {
+    if state.db.is_none() {
+        return Ok(cached_json(
+            &state,
+            SitemapResponse {
+                activity_slugs: Vec::new(),
+                organizer_slugs: Vec::new(),
+            },
+            "public, max-age=300, stale-while-revalidate=600",
+        ));
+    }
+    let pool = require_db(&state)?;
+
+    let (activity_slugs, organizer_slugs) = tokio::try_join!(
+        async {
+            sqlx::query_scalar::<_, String>(
+                "SELECT a.slug
+                 FROM activities a
+                 INNER JOIN organizer_profiles o ON o.id = a.organizer_id
+                 INNER JOIN users u ON u.id = o.user_id AND u.is_active = TRUE
+                 WHERE a.status = 'published'
+                 ORDER BY a.published_at DESC NULLS LAST, a.id ASC
+                 LIMIT 5000",
+            )
+            .fetch_all(pool)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))
+        },
+        async {
+            sqlx::query_scalar::<_, String>(
+                "SELECT DISTINCT o.slug
+                 FROM organizer_profiles o
+                 INNER JOIN users u ON u.id = o.user_id AND u.is_active = TRUE
+                 INNER JOIN activities a ON a.organizer_id = o.id AND a.status = 'published'
+                 ORDER BY o.slug ASC
+                 LIMIT 2000",
+            )
+            .fetch_all(pool)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))
+        }
+    )?;
+
+    Ok(cached_json(
+        &state,
+        SitemapResponse {
+            activity_slugs,
+            organizer_slugs,
+        },
+        "public, max-age=300, stale-while-revalidate=600",
     ))
 }
 

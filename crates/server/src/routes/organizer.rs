@@ -9,19 +9,20 @@ use axum::{
     extract::{Path, State},
     http::StatusCode,
 };
-use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveTime, Utc};
+use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveDateTime, NaiveTime, Utc};
 use kurs_shared::{
     auth::{AccountRole, AuthUserResponse},
     booking::BookingStatus,
     marketplace::{DeliveryModeDto, PriceUnitDto, is_valid_slug},
     organizer::{
-        ActivityStatusDto, ActivityUpsertRequest, GroupUpsertRequest, NormalizedActivityUpsert,
-        OrganizerActivityDetail, OrganizerActivityListResponse, OrganizerActivitySummary,
-        OrganizerDailyBookings, OrganizerDashboardEvent, OrganizerDashboardKpis,
-        OrganizerDashboardResponse, OrganizerDashboardSession, OrganizerGroupDto,
-        OrganizerProfileDto, OrganizerProfileUpdate, OrganizerRosterEntry, OrganizerRosterResponse,
-        OrganizerSessionDto, RecurringSessionsRequest, SessionCreateRequest,
-        UpdateBookingStatusRequest, slugify,
+        ActivityStatusDto, ActivityUpsertRequest, GroupUpsertRequest, MAX_BIO_CHARS,
+        MAX_CITY_CHARS, NormalizedActivityUpsert, OrganizerActivityDetail,
+        OrganizerActivityListResponse, OrganizerActivitySummary, OrganizerDailyBookings,
+        OrganizerDashboardEvent, OrganizerDashboardKpis, OrganizerDashboardResponse,
+        OrganizerDashboardSession, OrganizerGroupDto, OrganizerProfileDto, OrganizerProfileUpdate,
+        OrganizerRosterEntry, OrganizerRosterResponse, OrganizerSessionDto,
+        RecurringSessionsRequest, SessionCreateRequest, UpdateBookingStatusRequest,
+        is_valid_public_image_url, slugify,
     },
 };
 use sqlx::PgPool;
@@ -30,7 +31,7 @@ use uuid::Uuid;
 use crate::{
     auth::extractors::{AuthenticatedUser, require_role},
     error::AppError,
-    routes::chat as chat_routes,
+    routes::{bookings as booking_routes, chat as chat_routes},
     state::AppState,
 };
 
@@ -83,7 +84,7 @@ macro_rules! activity_summary_select {
     (
         SELECT COUNT(*)::BIGINT
         FROM bookings b
-        WHERE b.activity_id = a.id AND b.status = 'confirmed'
+        WHERE b.activity_id = a.id AND b.status IN ('confirmed', 'attended')
     ) AS bookings_count,
     a.published_at,
     a.updated_at
@@ -352,16 +353,26 @@ fn normalize_profile_update(
     }
 
     let banner_image_url = trim_optional(payload.banner_image_url);
-    if let Some(ref url) = banner_image_url {
-        let lower = url.to_ascii_lowercase();
-        let valid_prefix = lower.starts_with("/uploads/")
-            || lower.starts_with("http://")
-            || lower.starts_with("https://");
-        if !valid_prefix || url.chars().count() > 500 {
-            return Err(AppError::BadRequest(
-                "Nieprawidłowy adres obrazka banera.".to_string(),
-            ));
-        }
+    if let Some(ref url) = banner_image_url
+        && !is_valid_public_image_url(url)
+    {
+        return Err(AppError::BadRequest(
+            "Nieprawidłowy adres obrazka banera.".to_string(),
+        ));
+    }
+
+    let bio = trim_optional(payload.bio);
+    if bio.as_ref().is_some_and(|b| b.chars().count() > MAX_BIO_CHARS) {
+        return Err(AppError::BadRequest(
+            "Opis organizatora może mieć maksymalnie 5 000 znaków.".to_string(),
+        ));
+    }
+
+    let city = trim_optional(payload.city);
+    if city.as_ref().is_some_and(|c| c.chars().count() > MAX_CITY_CHARS) {
+        return Err(AppError::BadRequest(
+            "Nazwa miasta może mieć maksymalnie 100 znaków.".to_string(),
+        ));
     }
 
     let phone = trim_optional(payload.phone);
@@ -395,9 +406,9 @@ fn normalize_profile_update(
         slug,
         display_name,
         tagline,
-        bio: trim_optional(payload.bio),
+        bio,
         website_url,
-        city: trim_optional(payload.city),
+        city,
         banner_image_url,
         phone,
         contact_email,
@@ -1182,7 +1193,60 @@ pub async fn update_group(
     let group = normalize_group(payload)?;
     let activity_id = find_group_activity(pool, group_id, profile.id).await?;
 
-    sqlx::query_scalar::<_, Uuid>(
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+    let old_capacity: i32 = sqlx::query_scalar(
+        "SELECT capacity FROM activity_groups WHERE id = $1 FOR UPDATE",
+    )
+    .bind(group_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?
+    .ok_or(AppError::NotFound)?;
+
+    let inheriting_sessions: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id
+         FROM activity_sessions
+         WHERE group_id = $1
+           AND capacity_override IS NULL
+           AND status = 'scheduled'
+           AND starts_at > NOW()
+         ORDER BY id ASC
+         FOR UPDATE",
+    )
+    .bind(group_id)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    if group.capacity < old_capacity && !inheriting_sessions.is_empty() {
+        let max_booked: i64 = sqlx::query_scalar(
+            "SELECT COALESCE(MAX(cnt), 0)::BIGINT
+             FROM (
+                 SELECT COUNT(*) AS cnt
+                 FROM bookings
+                 WHERE session_id = ANY($1)
+                   AND status IN ('confirmed', 'attended')
+                 GROUP BY session_id
+             ) sub",
+        )
+        .bind(&inheriting_sessions)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+        if i64::from(group.capacity) < max_booked {
+            return Err(AppError::Conflict(format!(
+                "Limit miejsc grupy ({}) nie może być mniejszy niż liczba zapisanych uczestników ({max_booked}) na nadchodzących terminach.",
+                group.capacity
+            )));
+        }
+    }
+
+    sqlx::query(
         "UPDATE activity_groups
          SET name = $2,
              schedule_label = $3,
@@ -1190,8 +1254,7 @@ pub async fn update_group(
              starts_on = $5,
              ends_on = $6,
              is_active = $7
-         WHERE id = $1
-         RETURNING id",
+         WHERE id = $1",
     )
     .bind(group_id)
     .bind(&group.name)
@@ -1200,10 +1263,26 @@ pub async fn update_group(
     .bind(group.starts_on)
     .bind(group.ends_on)
     .bind(group.is_active)
-    .fetch_optional(pool)
+    .execute(&mut *tx)
     .await
-    .map_err(|err| AppError::Internal(err.into()))?
-    .ok_or(AppError::NotFound)?;
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    if group.capacity > old_capacity {
+        let added_seats = (group.capacity - old_capacity) as usize;
+        for session_id in inheriting_sessions {
+            for _ in 0..added_seats {
+                if !crate::routes::engagement::promote_next_waitlist_entry(&mut tx, session_id)
+                    .await?
+                {
+                    break;
+                }
+            }
+        }
+    }
+
+    tx.commit()
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
 
     Ok(Json(
         load_activity_detail(pool, profile.id, activity_id).await?,
@@ -1308,36 +1387,70 @@ pub async fn create_recurring_sessions(
         ));
     }
 
-    let now = Utc::now();
-    let tz_offset = Duration::minutes(i64::from(payload.timezone_offset_minutes));
-    let mut slots: Vec<(DateTime<Utc>, DateTime<Utc>)> = Vec::new();
+    let timezone: String = sqlx::query_scalar(
+        "SELECT COALESCE(NULLIF(btrim(timezone), ''), 'Europe/Warsaw')
+         FROM activities
+         WHERE id = $1",
+    )
+    .bind(activity_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?
+    .unwrap_or_else(|| "Europe/Warsaw".to_string());
+
+    let mut local_starts: Vec<NaiveDateTime> = Vec::new();
+    let mut local_ends: Vec<NaiveDateTime> = Vec::new();
     let mut day = start_date;
     while day <= end_date {
         let iso_dow = day.weekday().number_from_monday() as u8;
         if payload.weekdays.contains(&iso_dow) {
-            let starts_at = day.and_time(start_time).and_utc() + tz_offset;
-            let ends_at = day.and_time(end_time).and_utc() + tz_offset;
-            if starts_at > now {
-                slots.push((starts_at, ends_at));
-                if slots.len() > 52 {
-                    return Err(AppError::BadRequest(
-                        "Jednorazowo możesz wygenerować maksymalnie 52 terminy. Skróć zakres dat."
-                            .to_string(),
-                    ));
-                }
+            local_starts.push(day.and_time(start_time));
+            local_ends.push(day.and_time(end_time));
+            if local_starts.len() > 60 {
+                return Err(AppError::BadRequest(
+                    "Jednorazowo możesz wygenerować maksymalnie 52 terminy. Skróć zakres dat."
+                        .to_string(),
+                ));
             }
         }
         day += Duration::days(1);
     }
 
-    if slots.is_empty() {
+    if local_starts.is_empty() {
+        return Err(AppError::BadRequest(
+            "W podanym zakresie dat nie znaleziono żadnych terminów dla wybranych dni.".to_string(),
+        ));
+    }
+
+    let resolved_slots: Vec<(DateTime<Utc>, DateTime<Utc>)> = sqlx::query_as(
+        "SELECT
+            (u.local_start AT TIME ZONE $3) AS starts_at,
+            (u.local_end AT TIME ZONE $3) AS ends_at
+         FROM UNNEST($1::TIMESTAMP[], $2::TIMESTAMP[]) AS u(local_start, local_end)
+         WHERE (u.local_start AT TIME ZONE $3) > NOW()
+         ORDER BY 1 ASC",
+    )
+    .bind(&local_starts)
+    .bind(&local_ends)
+    .bind(&timezone)
+    .fetch_all(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    if resolved_slots.is_empty() {
         return Err(AppError::BadRequest(
             "W podanym zakresie dat nie znaleziono żadnych przyszłych terminów dla wybranych dni."
                 .to_string(),
         ));
     }
+    if resolved_slots.len() > 52 {
+        return Err(AppError::BadRequest(
+            "Jednorazowo możesz wygenerować maksymalnie 52 terminy. Skróć zakres dat.".to_string(),
+        ));
+    }
 
-    let (starts_vec, ends_vec): (Vec<DateTime<Utc>>, Vec<DateTime<Utc>>) = slots.into_iter().unzip();
+    let (starts_vec, ends_vec): (Vec<DateTime<Utc>>, Vec<DateTime<Utc>>) =
+        resolved_slots.into_iter().unzip();
 
     sqlx::query(
         "INSERT INTO activity_sessions (group_id, starts_at, ends_at, capacity_override)
@@ -1387,19 +1500,27 @@ pub async fn update_session(
     struct SessionMetaRow {
         activity_id: Uuid,
         group_capacity: i32,
+        capacity_override: Option<i32>,
+        starts_at: DateTime<Utc>,
         status: String,
     }
 
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
     let meta = sqlx::query_as::<_, SessionMetaRow>(
-        "SELECT g.activity_id, g.capacity AS group_capacity, s.status
+        "SELECT g.activity_id, g.capacity AS group_capacity, s.capacity_override, s.starts_at, s.status
          FROM activity_sessions s
          INNER JOIN activity_groups g ON g.id = s.group_id
          INNER JOIN activities a ON a.id = g.activity_id
-         WHERE s.id = $1 AND a.organizer_id = $2",
+         WHERE s.id = $1 AND a.organizer_id = $2
+         FOR UPDATE OF s",
     )
     .bind(session_id)
     .bind(profile.id)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *tx)
     .await
     .map_err(|err| AppError::Internal(err.into()))?
     .ok_or(AppError::NotFound)?;
@@ -1410,18 +1531,26 @@ pub async fn update_session(
         ));
     }
 
-    let confirmed_count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*)::BIGINT FROM bookings WHERE session_id = $1 AND status = 'confirmed'",
+    let now = Utc::now();
+    if meta.starts_at > now && starts_at <= now {
+        return Err(AppError::Conflict(
+            "Nie można przesunąć nadchodzącego terminu w przeszłość.".to_string(),
+        ));
+    }
+
+    let active_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*)::BIGINT FROM bookings WHERE session_id = $1 AND status IN ('confirmed', 'attended')",
     )
     .bind(session_id)
-    .fetch_one(pool)
+    .fetch_one(&mut *tx)
     .await
     .map_err(|err| AppError::Internal(err.into()))?;
 
+    let old_capacity = meta.capacity_override.unwrap_or(meta.group_capacity);
     let effective_capacity = payload.capacity_override.unwrap_or(meta.group_capacity);
-    if i64::from(effective_capacity) < confirmed_count {
+    if i64::from(effective_capacity) < active_count {
         return Err(AppError::Conflict(format!(
-            "Limit miejsc ({effective_capacity}) nie może być mniejszy niż liczba zapisanych uczestników ({confirmed_count})."
+            "Limit miejsc ({effective_capacity}) nie może być mniejszy niż liczba zapisanych uczestników ({active_count})."
         )));
     }
 
@@ -1434,9 +1563,22 @@ pub async fn update_session(
     .bind(starts_at)
     .bind(ends_at)
     .bind(payload.capacity_override)
-    .execute(pool)
+    .execute(&mut *tx)
     .await
     .map_err(|err| AppError::Internal(err.into()))?;
+
+    if effective_capacity > old_capacity {
+        let added = (effective_capacity - old_capacity) as usize;
+        for _ in 0..added {
+            if !crate::routes::engagement::promote_next_waitlist_entry(&mut tx, session_id).await? {
+                break;
+            }
+        }
+    }
+
+    tx.commit()
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
 
     Ok(Json(
         load_activity_detail(pool, profile.id, meta.activity_id).await?,
@@ -1461,6 +1603,11 @@ pub async fn update_booking_status(
         group_id: Uuid,
         session_id: Uuid,
         user_id: Uuid,
+        order_id: Option<Uuid>,
+        status: String,
+        payment_status: String,
+        price_minor: i64,
+        session_starts_at: DateTime<Utc>,
     }
 
     let mut tx = pool
@@ -1469,9 +1616,19 @@ pub async fn update_booking_status(
         .map_err(|err| AppError::Internal(err.into()))?;
 
     let meta = sqlx::query_as::<_, BookingMetaRow>(
-        "SELECT b.activity_id, b.group_id, b.session_id, b.user_id
+        "SELECT
+            b.activity_id,
+            b.group_id,
+            b.session_id,
+            b.user_id,
+            b.order_id,
+            b.status,
+            b.payment_status,
+            b.price_minor,
+            s.starts_at AS session_starts_at
          FROM bookings b
          INNER JOIN activities a ON a.id = b.activity_id
+         INNER JOIN activity_sessions s ON s.id = b.session_id
          WHERE b.id = $1 AND a.organizer_id = $2
          FOR UPDATE OF b",
     )
@@ -1483,8 +1640,27 @@ pub async fn update_booking_status(
     .ok_or(AppError::NotFound)?;
 
     let new_status = payload.status;
+    if meta.status == "cancelled" && new_status != BookingStatus::Cancelled {
+        return Err(AppError::Conflict(
+            "Anulowanej rezerwacji nie można przywrócić — uczestnik musi zapisać się ponownie."
+                .to_string(),
+        ));
+    }
+
+    if matches!(new_status, BookingStatus::Attended | BookingStatus::NoShow)
+        && meta.session_starts_at > Utc::now()
+    {
+        return Err(AppError::Conflict(
+            "Obecność lub nieobecność można oznaczyć dopiero po rozpoczęciu zajęć.".to_string(),
+        ));
+    }
+
     let cancelled_at: Option<DateTime<Utc>> =
         (new_status == BookingStatus::Cancelled).then(Utc::now);
+
+    let will_refund = new_status == BookingStatus::Cancelled
+        && meta.payment_status == "paid"
+        && meta.price_minor > 0;
 
     sqlx::query(
         "UPDATE bookings
@@ -1505,6 +1681,11 @@ pub async fn update_booking_status(
     .map_err(|err| AppError::Internal(err.into()))?;
 
     if new_status == BookingStatus::Cancelled {
+        if will_refund
+            && let Some(order_id) = meta.order_id
+        {
+            booking_routes::settle_order_refund_if_all_paid_cancelled(&mut tx, order_id).await?;
+        }
         chat_routes::revoke_chat_access_if_no_active_booking(
             &mut tx,
             meta.activity_id,
@@ -1512,7 +1693,8 @@ pub async fn update_booking_status(
             meta.user_id,
         )
         .await?;
-        crate::routes::engagement::promote_next_waitlist_entry(&mut tx, meta.session_id).await?;
+        let _ = crate::routes::engagement::promote_next_waitlist_entry(&mut tx, meta.session_id)
+            .await?;
     }
 
     tx.commit()
@@ -1645,11 +1827,17 @@ pub async fn delete_session(
             .await
             .map_err(|err| AppError::Internal(err.into()))?;
 
-        let cancelled_rows: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        let cancelled_rows: Vec<(Uuid, Uuid, Option<Uuid>, String)> = sqlx::query_as(
             "UPDATE bookings
-             SET status = 'cancelled', cancelled_at = NOW()
-             WHERE session_id = $1 AND status = 'confirmed'
-             RETURNING user_id, group_id",
+             SET status = 'cancelled',
+                 payment_status = CASE
+                     WHEN payment_status = 'paid' AND price_minor > 0 THEN 'refunded'
+                     ELSE payment_status
+                 END,
+                 cancelled_at = NOW(),
+                 updated_at = NOW()
+             WHERE session_id = $1 AND status IN ('confirmed', 'attended')
+             RETURNING user_id, group_id, order_id, payment_status",
         )
         .bind(session_id)
         .fetch_all(&mut *tx)
@@ -1657,7 +1845,14 @@ pub async fn delete_session(
         .map_err(|err| AppError::Internal(err.into()))?;
 
         let mut seen_users = std::collections::HashSet::new();
-        for (affected_user_id, group_id) in cancelled_rows {
+        let mut refunded_orders = std::collections::HashSet::new();
+        for (affected_user_id, group_id, order_id, payment_status) in cancelled_rows {
+            if payment_status == "refunded"
+                && let Some(oid) = order_id
+                && refunded_orders.insert(oid)
+            {
+                booking_routes::settle_order_refund_if_all_paid_cancelled(&mut tx, oid).await?;
+            }
             if seen_users.insert((affected_user_id, group_id)) {
                 chat_routes::revoke_chat_access_if_no_active_booking(
                     &mut tx,
@@ -1747,7 +1942,8 @@ pub async fn list_activity_bookings(
          INNER JOIN participants p ON p.id = b.participant_id
          INNER JOIN users u ON u.id = b.user_id
          WHERE b.activity_id = $1 AND a.organizer_id = $2
-         ORDER BY s.starts_at DESC, b.created_at DESC",
+         ORDER BY s.starts_at DESC, b.created_at DESC
+         LIMIT 500",
     )
     .bind(activity_id)
     .bind(profile.id)

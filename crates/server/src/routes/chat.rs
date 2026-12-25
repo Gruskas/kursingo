@@ -29,9 +29,64 @@ use uuid::Uuid;
 use crate::{
     auth::extractors::AuthenticatedUser,
     error::AppError,
-    routes::uploads::validate_upload_filename,
+    routes::{
+        avatar::remove_uploaded_file,
+        uploads::{uploads_dir, validate_upload_filename},
+    },
     state::{AppState, ChatBroadcast},
 };
+
+const MAX_SSE_CONNECTIONS_PER_USER: usize = 5;
+
+struct SseConnectionGuard {
+    connections: Arc<std::sync::Mutex<std::collections::HashMap<Uuid, usize>>>,
+    user_id: Uuid,
+}
+
+impl Drop for SseConnectionGuard {
+    fn drop(&mut self) {
+        let mut map = self
+            .connections
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(count) = map.get_mut(&self.user_id) {
+            if *count <= 1 {
+                map.remove(&self.user_id);
+            } else {
+                *count -= 1;
+            }
+        }
+    }
+}
+
+pub(crate) fn extract_chat_upload_filename(url: &str) -> Option<&str> {
+    let filename = url.strip_prefix("/api/v1/chat/uploads/")?;
+    if !filename.starts_with("chat-") {
+        return None;
+    }
+    validate_upload_filename(filename)?;
+    Some(filename)
+}
+
+pub(crate) async fn remove_user_chat_uploads(user_id: Uuid, extra_urls: &[String]) {
+    for url in extra_urls {
+        if let Some(filename) = extract_chat_upload_filename(url) {
+            remove_uploaded_file(filename).await;
+        }
+    }
+    let prefix = format!("chat-{}-", user_id.to_string().to_ascii_lowercase());
+    let dir = uploads_dir();
+    if let Ok(mut entries) = tokio::fs::read_dir(&dir).await {
+        while let Ok(Some(entry)) = entries.next_entry().await {
+            if let Some(name) = entry.file_name().to_str()
+                && name.starts_with(&prefix)
+                && validate_upload_filename(name).is_some()
+            {
+                let _ = tokio::fs::remove_file(entry.path()).await;
+            }
+        }
+    }
+}
 
 const THREAD_SUMMARY_SELECT: &str = "\
 SELECT
@@ -769,18 +824,22 @@ pub async fn get_thread(
     Ok(Json(ChatThreadDetailResponse { thread, members }))
 }
 
-fn validate_attachment_url(raw: Option<String>) -> Result<Option<String>, AppError> {
+fn validate_attachment_url(
+    raw: Option<String>,
+    caller_user_id: Uuid,
+) -> Result<Option<String>, AppError> {
     let Some(url) = raw.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) else {
         return Ok(None);
     };
-    let Some(filename) = url.strip_prefix("/api/v1/chat/uploads/") else {
-        return Err(AppError::BadRequest(
-            "Nieprawidłowy adres załącznika.".to_string(),
-        ));
-    };
-    if !filename.starts_with("chat-") || validate_upload_filename(filename).is_none() {
+    let Some(filename) = extract_chat_upload_filename(&url) else {
         return Err(AppError::BadRequest(
             "Nieprawidłowy plik załącznika.".to_string(),
+        ));
+    };
+    let owner_prefix = format!("chat-{}-", caller_user_id.to_string().to_ascii_lowercase());
+    if !filename.starts_with(&owner_prefix) {
+        return Err(AppError::Forbidden(
+            "Nie możesz użyć cudzego załącznika w wiadomości.".to_string(),
         ));
     }
     Ok(Some(url))
@@ -871,7 +930,7 @@ pub async fn send_message(
 
     require_member(pool, user_id, thread_id).await?;
 
-    let attachment_url = validate_attachment_url(payload.attachment_url)?;
+    let attachment_url = validate_attachment_url(payload.attachment_url, user_id)?;
     let attachment_name = if attachment_url.is_some() {
         payload
             .attachment_name
@@ -892,6 +951,21 @@ pub async fn send_message(
         .begin()
         .await
         .map_err(|err| AppError::Internal(err.into()))?;
+
+    if let Some(ref url) = attachment_url {
+        let already_used: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM chat_messages WHERE attachment_url = $1)",
+        )
+        .bind(url)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+        if already_used {
+            return Err(AppError::Conflict(
+                "Ten załącznik został już użyty w innej wiadomości.".to_string(),
+            ));
+        }
+    }
 
     let inserted = sqlx::query_as::<_, InsertedMessageRow>(
         "INSERT INTO chat_messages (thread_id, author_user_id, body, is_system, attachment_url, attachment_name)
@@ -921,31 +995,31 @@ pub async fn send_message(
         .await
         .map_err(|err| AppError::Internal(err.into()))?;
 
+    let dto = ChatMessageDto {
+        id: inserted.id.to_string(),
+        thread_id: thread_id.to_string(),
+        author_user_id: Some(user.id.clone()),
+        author_name: user.display_name.clone(),
+        author_avatar_url: user.avatar_url.clone(),
+        body,
+        is_system: false,
+        created_at: inserted.created_at.to_rfc3339(),
+        edited_at: None,
+        deleted_at: None,
+        attachment_url,
+        attachment_name,
+    };
+
     let recipient_user_ids = load_thread_member_ids(pool, thread_id).await;
     let _ = state.chat_events.send(ChatBroadcast {
         thread_id,
         kind: "message_created".to_string(),
         message_id: Some(inserted.id),
+        message: Some(dto.clone()),
         recipient_user_ids,
     });
 
-    Ok((
-        StatusCode::CREATED,
-        Json(ChatMessageDto {
-            id: inserted.id.to_string(),
-            thread_id: thread_id.to_string(),
-            author_user_id: Some(user.id.clone()),
-            author_name: user.display_name.clone(),
-            author_avatar_url: user.avatar_url.clone(),
-            body,
-            is_system: false,
-            created_at: inserted.created_at.to_rfc3339(),
-            edited_at: None,
-            deleted_at: None,
-            attachment_url,
-            attachment_name,
-        }),
-    ))
+    Ok((StatusCode::CREATED, Json(dto)))
 }
 
 /// `PUT /api/v1/chat/messages/{id}` — edit own chat message.
@@ -971,6 +1045,10 @@ pub async fn edit_message(
            AND cm.is_system = FALSE
            AND cm.deleted_at IS NULL
            AND u.id = cm.author_user_id
+           AND EXISTS (
+               SELECT 1 FROM chat_thread_members m
+               WHERE m.thread_id = cm.thread_id AND m.user_id = $2
+           )
          RETURNING
             cm.id, cm.thread_id, cm.author_user_id, cm.body, cm.is_system,
             cm.created_at, cm.edited_at, cm.deleted_at, cm.attachment_url, cm.attachment_name,
@@ -984,15 +1062,19 @@ pub async fn edit_message(
     .map_err(|err| AppError::Internal(err.into()))?
     .ok_or(AppError::NotFound)?;
 
-    let recipient_user_ids = load_thread_member_ids(pool, row.thread_id).await;
+    let thread_id = row.thread_id;
+    let msg_id = row.id;
+    let dto = into_message_dto(row);
+    let recipient_user_ids = load_thread_member_ids(pool, thread_id).await;
     let _ = state.chat_events.send(ChatBroadcast {
-        thread_id: row.thread_id,
+        thread_id,
         kind: "message_updated".to_string(),
-        message_id: Some(row.id),
+        message_id: Some(msg_id),
+        message: Some(dto.clone()),
         recipient_user_ids,
     });
 
-    Ok(Json(into_message_dto(row)))
+    Ok(Json(dto))
 }
 
 /// `DELETE /api/v1/chat/messages/{id}` — soft-delete a message (author, thread organizer, or admin).
@@ -1013,6 +1095,7 @@ pub async fn delete_message(
         author_user_id: Option<Uuid>,
         is_system: bool,
         is_thread_organizer: bool,
+        attachment_url: Option<String>,
     }
 
     let meta = sqlx::query_as::<_, MsgAuthRow>(
@@ -1023,7 +1106,8 @@ pub async fn delete_message(
             EXISTS(
                 SELECT 1 FROM chat_thread_members m
                 WHERE m.thread_id = cm.thread_id AND m.user_id = $2 AND m.role = 'organizer'
-            ) AS is_thread_organizer
+            ) AS is_thread_organizer,
+            cm.attachment_url
          FROM chat_messages cm
          WHERE cm.id = $1 AND cm.deleted_at IS NULL",
     )
@@ -1062,15 +1146,24 @@ pub async fn delete_message(
     .await
     .map_err(|err| AppError::Internal(err.into()))?;
 
+    if let Some(old_url) = meta.attachment_url.as_deref()
+        && let Some(filename) = extract_chat_upload_filename(old_url)
+    {
+        remove_uploaded_file(filename).await;
+    }
+
+    let msg_id = row.id;
+    let dto = into_message_dto(row);
     let recipient_user_ids = load_thread_member_ids(pool, meta.thread_id).await;
     let _ = state.chat_events.send(ChatBroadcast {
         thread_id: meta.thread_id,
         kind: "message_deleted".to_string(),
-        message_id: Some(row.id),
+        message_id: Some(msg_id),
+        message: Some(dto.clone()),
         recipient_user_ids,
     });
 
-    Ok(Json(into_message_dto(row)))
+    Ok(Json(dto))
 }
 
 /// `GET /api/v1/chat/events` — Server-Sent Events stream for real-time chat updates.
@@ -1078,16 +1171,67 @@ pub async fn chat_events_stream(
     AuthenticatedUser(user): AuthenticatedUser,
     State(state): State<AppState>,
 ) -> Result<Sse<impl tokio_stream::Stream<Item = Result<Event, Infallible>>>, AppError> {
-    let _ = require_pg(&state)?;
+    let pool = require_pg(&state)?.clone();
     let user_id = Uuid::parse_str(&user.id).map_err(|err| AppError::Internal(err.into()))?;
+
+    {
+        let mut map = state
+            .sse_connections
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let count = map.entry(user_id).or_insert(0);
+        if *count >= MAX_SSE_CONNECTIONS_PER_USER {
+            return Err(AppError::TooManyRequests {
+                message: "Przekroczono limit aktywnych połączeń czatu.".to_string(),
+                retry_after_secs: 5,
+            });
+        }
+        *count += 1;
+    }
+
+    let conn_guard = SseConnectionGuard {
+        connections: state.sse_connections.clone(),
+        user_id,
+    };
+
     let mut rx = state.chat_events.subscribe();
+    let mut revoke_rx = state.session_revocations.subscribe();
     let (tx, stream_rx) = tokio::sync::mpsc::channel::<Result<Event, Infallible>>(32);
 
     tokio::spawn(async move {
+        let _guard = conn_guard;
+        let mut revalidate = tokio::time::interval(StdDuration::from_secs(60));
+        revalidate.tick().await;
+
         loop {
             tokio::select! {
                 biased;
                 () = tx.closed() => break,
+                revoked = revoke_rx.recv() => {
+                    if let Ok(revoked_uid) = revoked && revoked_uid == user_id {
+                        break;
+                    }
+                }
+                _ = revalidate.tick() => {
+                    let still_valid = sqlx::query_scalar::<_, bool>(
+                        "SELECT EXISTS(
+                            SELECT 1
+                            FROM user_sessions s
+                            INNER JOIN users u ON u.id = s.user_id
+                            WHERE s.user_id = $1
+                              AND s.revoked_at IS NULL
+                              AND s.expires_at > NOW()
+                              AND u.is_active = TRUE
+                        )",
+                    )
+                    .bind(user_id)
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap_or(false);
+                    if !still_valid {
+                        break;
+                    }
+                }
                 received = rx.recv() => match received {
                     Ok(broadcast) => {
                         if !broadcast.recipient_user_ids.contains(&user_id) {
@@ -1098,6 +1242,7 @@ pub async fn chat_events_stream(
                             kind: broadcast.kind,
                             thread_id: broadcast.thread_id.to_string(),
                             message_id: broadcast.message_id.map(|id| id.to_string()),
+                            message: broadcast.message,
                         };
                         if let Ok(json) = serde_json::to_string(&payload)
                             && tx
@@ -1113,6 +1258,7 @@ pub async fn chat_events_stream(
                             kind: "sync".to_string(),
                             thread_id: String::new(),
                             message_id: None,
+                            message: None,
                         };
                         if let Ok(json) = serde_json::to_string(&payload)
                             && tx
@@ -1177,6 +1323,7 @@ pub async fn start_direct_thread(
         "SELECT a.id AS activity_id, op.user_id AS organizer_user_id
          FROM activities a
          INNER JOIN organizer_profiles op ON op.id = a.organizer_id
+         INNER JOIN users u ON u.id = op.user_id AND u.is_active = TRUE
          WHERE a.slug = $1 AND a.status = 'published'",
     )
     .bind(slug.trim())
@@ -1211,20 +1358,37 @@ pub async fn start_direct_thread(
     )
     .await?;
 
-    let mut created_message_id: Option<Uuid> = None;
+    let mut created_message: Option<(Uuid, ChatMessageDto)> = None;
     if let Some(body) = initial_body {
-        let msg_id = sqlx::query_scalar::<_, Uuid>(
+        let inserted = sqlx::query_as::<_, InsertedMessageRow>(
             "INSERT INTO chat_messages (thread_id, author_user_id, body, is_system)
              VALUES ($1, $2, $3, FALSE)
-             RETURNING id",
+             RETURNING id, created_at",
         )
         .bind(thread_id)
         .bind(user_id)
-        .bind(body)
+        .bind(&body)
         .fetch_one(&mut *tx)
         .await
         .map_err(|err| AppError::Internal(err.into()))?;
-        created_message_id = Some(msg_id);
+
+        created_message = Some((
+            inserted.id,
+            ChatMessageDto {
+                id: inserted.id.to_string(),
+                thread_id: thread_id.to_string(),
+                author_user_id: Some(user.id.clone()),
+                author_name: user.display_name.clone(),
+                author_avatar_url: user.avatar_url.clone(),
+                body,
+                is_system: false,
+                created_at: inserted.created_at.to_rfc3339(),
+                edited_at: None,
+                deleted_at: None,
+                attachment_url: None,
+                attachment_name: None,
+            },
+        ));
 
         sqlx::query(
             "UPDATE chat_thread_members SET last_read_at = NOW()
@@ -1241,11 +1405,12 @@ pub async fn start_direct_thread(
         .await
         .map_err(|err| AppError::Internal(err.into()))?;
 
-    if let Some(message_id) = created_message_id {
+    if let Some((message_id, dto)) = created_message {
         let _ = state.chat_events.send(ChatBroadcast {
             thread_id,
             kind: "message_created".to_string(),
             message_id: Some(message_id),
+            message: Some(dto),
             recipient_user_ids: Arc::new(vec![user_id, activity.organizer_user_id]),
         });
     }
@@ -1297,5 +1462,24 @@ mod tests {
                 Some("/uploads/ola.png".to_string())
             )
         );
+    }
+
+    #[test]
+    fn enforces_attachment_ownership() {
+        let owner = Uuid::parse_str("550e8400-e29b-41d4-a716-446655440000").unwrap();
+        let other = Uuid::parse_str("11111111-1111-4111-8111-111111111111").unwrap();
+        let own_url = format!("/api/v1/chat/uploads/chat-{owner}-0123456789abcdef0123456789abcdef.jpg");
+        assert_eq!(
+            validate_attachment_url(Some(own_url.clone()), owner).unwrap(),
+            Some(own_url.clone())
+        );
+        assert!(matches!(
+            validate_attachment_url(Some(own_url), other),
+            Err(AppError::Forbidden(_))
+        ));
+        assert!(matches!(
+            validate_attachment_url(Some("/uploads/cover.jpg".to_string()), owner),
+            Err(AppError::BadRequest(_))
+        ));
     }
 }

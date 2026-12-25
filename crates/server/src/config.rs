@@ -50,6 +50,8 @@ pub struct AppConfig {
     pub db_auto_migrate: bool,
     pub db_seed_demo: bool,
     pub allow_in_memory_db: bool,
+    pub trusted_proxy_hops: usize,
+    pub allow_sandbox_payments: bool,
     #[cfg_attr(not(feature = "embedded-db"), allow(dead_code))]
     pub embedded_pg_port: u16,
 }
@@ -139,6 +141,17 @@ impl AppConfig {
         let db_auto_migrate = parse_bool_env("DB_AUTO_MIGRATE", false)?;
         let db_seed_demo = parse_bool_env("DB_SEED_DEMO", false)?;
         let allow_in_memory_db = parse_bool_env("ALLOW_IN_MEMORY_DB", false)?;
+        let trusted_proxy_hops = match env::var("TRUSTED_PROXY_HOPS") {
+            Ok(raw) if !raw.trim().is_empty() => {
+                raw.trim().parse::<usize>().map_err(|_| ConfigError::InvalidValue {
+                    var: "TRUSTED_PROXY_HOPS",
+                    value: raw,
+                })?
+            }
+            _ => 0,
+        };
+        let allow_sandbox_payments =
+            parse_bool_env("ALLOW_SANDBOX_PAYMENTS", env != AppEnv::Prod)?;
         let embedded_pg_port = parse_port_env("EMBEDDED_PG_PORT", DEFAULT_EMBEDDED_PG_PORT)?;
 
         Ok(Self {
@@ -153,6 +166,8 @@ impl AppConfig {
             db_auto_migrate,
             db_seed_demo,
             allow_in_memory_db,
+            trusted_proxy_hops,
+            allow_sandbox_payments,
             embedded_pg_port,
         })
     }

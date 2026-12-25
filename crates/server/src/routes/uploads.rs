@@ -4,9 +4,12 @@
 //! persist across frontend asset rebuilds (`target/site`). Image formats are verified by
 //! inspecting magic bytes rather than trusting client-provided `Content-Type` headers.
 
+use std::collections::HashSet;
 use std::io::Cursor;
 use std::path::PathBuf;
-use std::time::UNIX_EPOCH;
+use std::pin::Pin;
+use std::task::{Context, Poll};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use axum::{
     Json,
@@ -16,7 +19,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use image::{
-    ImageFormat, ImageReader,
+    ImageFormat, ImageReader, Rgb, RgbImage,
     codecs::{jpeg::JpegEncoder, webp::WebPEncoder},
     imageops::FilterType,
 };
@@ -24,8 +27,8 @@ use kurs_shared::{
     auth::{AccountRole, AuthUserResponse},
     organizer::UploadedImageResponse,
 };
-use tokio::io::AsyncReadExt;
-use tokio_stream::wrappers::ReceiverStream;
+use tokio::io::{AsyncRead, ReadBuf};
+use tokio_stream::Stream;
 use uuid::Uuid;
 
 use crate::{
@@ -126,18 +129,47 @@ pub(crate) fn process_uploaded_image(
     if resized.color().has_alpha() {
         let rgba = resized.to_rgba8();
         if rgba.pixels().any(|px| px[3] < 255) {
-            let encoder = WebPEncoder::new_lossless(Cursor::new(&mut out));
+            // Keep lossless WebP for smaller graphics/avatars (<= 512px) where transparency matters;
+            // flatten large photographic PNGs onto white JPEG q82 to avoid massive lossless WebP files.
+            if rgba.width() <= 512 && rgba.height() <= 512 {
+                let encoder = WebPEncoder::new_lossless(Cursor::new(&mut out));
+                encoder
+                    .encode(
+                        rgba.as_raw(),
+                        rgba.width(),
+                        rgba.height(),
+                        image::ExtendedColorType::Rgba8,
+                    )
+                    .map_err(|err| {
+                        AppError::Internal(anyhow::anyhow!("webp encode failed: {err}"))
+                    })?;
+                return Ok(ProcessedImage {
+                    bytes: out,
+                    extension: "webp",
+                });
+            }
+
+            let mut flattened = RgbImage::new(rgba.width(), rgba.height());
+            for (x, y, px) in rgba.enumerate_pixels() {
+                let a = u16::from(px[3]);
+                let inv = 255u16 - a;
+                let r = ((u16::from(px[0]) * a + 255 * inv) / 255) as u8;
+                let g = ((u16::from(px[1]) * a + 255 * inv) / 255) as u8;
+                let b = ((u16::from(px[2]) * a + 255 * inv) / 255) as u8;
+                flattened.put_pixel(x, y, Rgb([r, g, b]));
+            }
+            let mut encoder = JpegEncoder::new_with_quality(Cursor::new(&mut out), 82);
             encoder
                 .encode(
-                    rgba.as_raw(),
-                    rgba.width(),
-                    rgba.height(),
-                    image::ExtendedColorType::Rgba8,
+                    flattened.as_raw(),
+                    flattened.width(),
+                    flattened.height(),
+                    image::ExtendedColorType::Rgb8,
                 )
-                .map_err(|err| AppError::Internal(anyhow::anyhow!("webp encode failed: {err}")))?;
+                .map_err(|err| AppError::Internal(anyhow::anyhow!("jpeg encode failed: {err}")))?;
             return Ok(ProcessedImage {
                 bytes: out,
-                extension: "webp",
+                extension: "jpg",
             });
         }
     }
@@ -295,13 +327,118 @@ pub async fn upload_chat_image(
     ))
 }
 
+struct FileChunkStream {
+    file: tokio::fs::File,
+    buf: Vec<u8>,
+}
+
+impl FileChunkStream {
+    fn new(file: tokio::fs::File) -> Self {
+        Self {
+            file,
+            buf: vec![0u8; STREAM_CHUNK_SIZE],
+        }
+    }
+}
+
+impl Stream for FileChunkStream {
+    type Item = Result<Bytes, std::io::Error>;
+
+    fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        let this = self.get_mut();
+        let mut read_buf = ReadBuf::new(&mut this.buf);
+        match Pin::new(&mut this.file).poll_read(cx, &mut read_buf) {
+            Poll::Pending => Poll::Pending,
+            Poll::Ready(Ok(())) => {
+                let filled = read_buf.filled();
+                if filled.is_empty() {
+                    Poll::Ready(None)
+                } else {
+                    Poll::Ready(Some(Ok(Bytes::copy_from_slice(filled))))
+                }
+            }
+            Poll::Ready(Err(err)) => Poll::Ready(Some(Err(err))),
+        }
+    }
+}
+
+/// Removes uploaded files older than 24h that are no longer referenced anywhere in PostgreSQL (`SEC-06`).
+pub(crate) async fn purge_orphan_uploads(pool: &sqlx::PgPool) {
+    let referenced_urls: Vec<String> = match sqlx::query_scalar(
+        "SELECT url FROM (
+            SELECT avatar_url AS url FROM users WHERE avatar_url IS NOT NULL
+            UNION
+            SELECT banner_image_url AS url FROM organizer_profiles WHERE banner_image_url IS NOT NULL
+            UNION
+            SELECT cover_image_url AS url FROM activities WHERE cover_image_url IS NOT NULL
+            UNION
+            SELECT image_url AS url FROM activity_images WHERE image_url IS NOT NULL
+            UNION
+            SELECT attachment_url AS url FROM chat_messages WHERE attachment_url IS NOT NULL
+         ) refs",
+    )
+    .fetch_all(pool)
+    .await
+    {
+        Ok(urls) => urls,
+        Err(err) => {
+            tracing::warn!(error = ?err, "failed to query referenced uploads for orphan GC");
+            return;
+        }
+    };
+
+    let mut referenced_names: HashSet<String> = HashSet::with_capacity(referenced_urls.len());
+    for url in referenced_urls {
+        if let Some(name) = url
+            .strip_prefix("/uploads/")
+            .or_else(|| url.strip_prefix("/api/v1/chat/uploads/"))
+        {
+            referenced_names.insert(name.to_string());
+        }
+    }
+
+    let dir = uploads_dir();
+    let Ok(mut entries) = tokio::fs::read_dir(&dir).await else {
+        return;
+    };
+    let cutoff = SystemTime::now()
+        .checked_sub(Duration::from_secs(24 * 3600))
+        .unwrap_or(UNIX_EPOCH);
+
+    let mut removed = 0usize;
+    while let Ok(Some(entry)) = entries.next_entry().await {
+        let Some(name) = entry.file_name().to_str().map(str::to_string) else {
+            continue;
+        };
+        if validate_upload_filename(&name).is_none() || referenced_names.contains(&name) {
+            continue;
+        }
+        let Ok(meta) = entry.metadata().await else {
+            continue;
+        };
+        if !meta.is_file() {
+            continue;
+        }
+        let Ok(modified) = meta.modified() else {
+            continue;
+        };
+        if modified < cutoff && tokio::fs::remove_file(entry.path()).await.is_ok() {
+            removed += 1;
+        }
+    }
+
+    if removed > 0 {
+        tracing::info!(removed, "purged orphaned upload files");
+    }
+}
+
 async fn stream_file_response(
     path: PathBuf,
     mime: &'static str,
     cache_control: &'static str,
     req_headers: &HeaderMap,
 ) -> Result<Response, AppError> {
-    let mut file = tokio::fs::File::open(&path).await.map_err(|err| {
+    let file = tokio::fs::File::open(&path).await.map_err(|err| {
         if err.kind() == std::io::ErrorKind::NotFound {
             AppError::NotFound
         } else {
@@ -336,26 +473,7 @@ async fn stream_file_response(
         return Ok(resp);
     }
 
-    let (tx, rx) = tokio::sync::mpsc::channel::<Result<Bytes, std::io::Error>>(4);
-    tokio::spawn(async move {
-        let mut buf = vec![0u8; STREAM_CHUNK_SIZE];
-        loop {
-            match file.read(&mut buf).await {
-                Ok(0) => break,
-                Ok(n) => {
-                    if tx.send(Ok(Bytes::copy_from_slice(&buf[..n]))).await.is_err() {
-                        break;
-                    }
-                }
-                Err(err) => {
-                    let _ = tx.send(Err(err)).await;
-                    break;
-                }
-            }
-        }
-    });
-
-    let mut response = Response::new(Body::from_stream(ReceiverStream::new(rx)));
+    let mut response = Response::new(Body::from_stream(FileChunkStream::new(file)));
     let headers = response.headers_mut();
     headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(mime));
     headers.insert(

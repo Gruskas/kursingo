@@ -336,6 +336,7 @@ export interface CheckoutItemRequest {
 export interface CheckoutRequest {
   items: CheckoutItemRequest[];
   payment_method: PaymentMethod;
+  expected_total_minor?: number;
 }
 
 export interface OrderSummary {
@@ -467,6 +468,7 @@ export interface ChatStreamEvent {
   kind: string;
   thread_id: string;
   message_id?: string | null;
+  message?: ChatMessageDto | null;
 }
 
 export interface ChatUnreadResponse {

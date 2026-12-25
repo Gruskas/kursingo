@@ -496,20 +496,23 @@ async fn load_reviews_response(
          FROM activity_reviews r
          INNER JOIN users u ON u.id = r.user_id
          WHERE r.activity_id = $1
-         ORDER BY r.updated_at DESC, r.created_at DESC",
+         ORDER BY r.updated_at DESC, r.created_at DESC
+         LIMIT 200",
     )
     .bind(activity_id)
     .fetch_all(pool)
     .await
     .map_err(|err| AppError::Internal(err.into()))?;
 
-    let reviews_count = rows.len() as i64;
-    let average_rating = if reviews_count > 0 {
-        let sum: i64 = rows.iter().map(|r| i64::from(r.rating)).sum();
-        Some((sum as f64) / (reviews_count as f64))
-    } else {
-        None
-    };
+    let (reviews_count, average_rating): (i64, Option<f64>) = sqlx::query_as(
+        "SELECT COUNT(*)::BIGINT, AVG(rating)::DOUBLE PRECISION
+         FROM activity_reviews
+         WHERE activity_id = $1",
+    )
+    .bind(activity_id)
+    .fetch_one(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
 
     let (can_review, can_reply_as_organizer) = match viewer_user_id {
         Some(uid) => {
@@ -574,7 +577,11 @@ pub async fn list_activity_reviews(
     let viewer_id = viewer.as_ref().and_then(|u| Uuid::parse_str(&u.id).ok());
 
     let activity_id = sqlx::query_scalar::<_, Uuid>(
-        "SELECT id FROM activities WHERE slug = $1 AND status = 'published'",
+        "SELECT a.id
+         FROM activities a
+         INNER JOIN organizer_profiles op ON op.id = a.organizer_id
+         INNER JOIN users u ON u.id = op.user_id AND u.is_active = TRUE
+         WHERE a.slug = $1 AND a.status = 'published'",
     )
     .bind(&slug)
     .fetch_optional(pool)
@@ -604,7 +611,11 @@ pub async fn upsert_activity_review(
         .map_err(|msg| AppError::BadRequest(msg.to_string()))?;
 
     let activity_id = sqlx::query_scalar::<_, Uuid>(
-        "SELECT id FROM activities WHERE slug = $1 AND status = 'published'",
+        "SELECT a.id
+         FROM activities a
+         INNER JOIN organizer_profiles op ON op.id = a.organizer_id
+         INNER JOIN users u ON u.id = op.user_id AND u.is_active = TRUE
+         WHERE a.slug = $1 AND a.status = 'published'",
     )
     .bind(&slug)
     .fetch_optional(pool)
@@ -818,20 +829,23 @@ async fn load_organizer_reviews_response(
          FROM organizer_reviews r
          INNER JOIN users u ON u.id = r.user_id
          WHERE r.organizer_id = $1
-         ORDER BY r.updated_at DESC, r.created_at DESC",
+         ORDER BY r.updated_at DESC, r.created_at DESC
+         LIMIT 200",
     )
     .bind(organizer_id)
     .fetch_all(pool)
     .await
     .map_err(|err| AppError::Internal(err.into()))?;
 
-    let reviews_count = rows.len() as i64;
-    let average_rating = if reviews_count > 0 {
-        let sum: i64 = rows.iter().map(|r| i64::from(r.rating)).sum();
-        Some((sum as f64) / (reviews_count as f64))
-    } else {
-        None
-    };
+    let (reviews_count, average_rating): (i64, Option<f64>) = sqlx::query_as(
+        "SELECT COUNT(*)::BIGINT, AVG(rating)::DOUBLE PRECISION
+         FROM organizer_reviews
+         WHERE organizer_id = $1",
+    )
+    .bind(organizer_id)
+    .fetch_one(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
 
     let (can_review, can_reply_as_organizer) = match viewer_user_id {
         Some(uid) => {
@@ -1078,8 +1092,10 @@ pub async fn list_favorites(
     let sql = format!(
         "{CARD_SELECT_PREFIX}
          INNER JOIN user_favorites uf ON uf.activity_id = a.id
+         INNER JOIN users ou ON ou.id = o.user_id AND ou.is_active = TRUE
          WHERE uf.user_id = $1 AND a.status = 'published'
-         ORDER BY uf.created_at DESC"
+         ORDER BY uf.created_at DESC
+         LIMIT 200"
     );
     let rows = sqlx::query_as::<_, ActivityCardRow>(sqlx::AssertSqlSafe(sql))
         .bind(user_id)
@@ -1176,18 +1192,19 @@ struct WaitlistRow {
 }
 
 /// Promotes the earliest unnotified waitlist entry for `session_id` when a seat opens up.
-/// Must be called inside the booking cancellation / deletion transaction.
+/// Returns `Ok(true)` if an entry was promoted, `Ok(false)` otherwise.
+/// Must be called inside the booking cancellation / deletion / capacity-increase transaction.
 pub(crate) async fn promote_next_waitlist_entry(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     session_id: Uuid,
-) -> Result<(), AppError> {
+) -> Result<bool, AppError> {
     let session_seats = sqlx::query_as::<_, (i32, i64)>(
         "SELECT
             COALESCE(s.capacity_override, g.capacity) AS capacity,
             (
                 SELECT COUNT(*)::BIGINT
                 FROM bookings b
-                WHERE b.session_id = s.id AND b.status = 'confirmed'
+                WHERE b.session_id = s.id AND b.status IN ('confirmed', 'attended')
             ) AS booked_count
          FROM activity_sessions s
          INNER JOIN activity_groups g ON g.id = s.group_id
@@ -1199,10 +1216,10 @@ pub(crate) async fn promote_next_waitlist_entry(
     .map_err(|err| AppError::Internal(err.into()))?;
 
     let Some((capacity, booked_count)) = session_seats else {
-        return Ok(());
+        return Ok(false);
     };
     if booked_count >= i64::from(capacity) {
-        return Ok(());
+        return Ok(false);
     }
 
     let next_entry_id = sqlx::query_scalar::<_, Uuid>(
@@ -1224,9 +1241,10 @@ pub(crate) async fn promote_next_waitlist_entry(
             .execute(&mut **tx)
             .await
             .map_err(|err| AppError::Internal(err.into()))?;
+        return Ok(true);
     }
 
-    Ok(())
+    Ok(false)
 }
 
 /// `GET /api/v1/waitlist`
@@ -1254,7 +1272,7 @@ pub async fn list_waitlist(
             (
                 SELECT COUNT(*)::INT
                 FROM bookings b
-                WHERE b.session_id = s.id AND b.status = 'confirmed'
+                WHERE b.session_id = s.id AND b.status IN ('confirmed', 'attended')
             ) AS booked_count,
             w.created_at,
             w.notified_at,
@@ -1268,9 +1286,11 @@ pub async fn list_waitlist(
          INNER JOIN activity_groups g ON g.id = s.group_id
          INNER JOIN activities a ON a.id = g.activity_id
          INNER JOIN organizer_profiles op ON op.id = a.organizer_id
+         INNER JOIN users ou ON ou.id = op.user_id AND ou.is_active = TRUE
          INNER JOIN participants p ON p.id = w.participant_id
          WHERE w.user_id = $1 AND s.status = 'scheduled' AND s.starts_at > NOW()
-         ORDER BY s.starts_at ASC, w.created_at ASC",
+         ORDER BY s.starts_at ASC, w.created_at ASC
+         LIMIT 100",
     )
     .bind(user_id)
     .fetch_all(pool)
@@ -1323,27 +1343,40 @@ pub async fn join_waitlist(
         return Err(AppError::NotFound);
     }
 
-    let valid_session = sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS(
-            SELECT 1
-            FROM activity_sessions s
-            INNER JOIN activity_groups g ON g.id = s.group_id
-            INNER JOIN activities a ON a.id = g.activity_id
-            WHERE s.id = $1
-              AND s.status = 'scheduled'
-              AND s.starts_at > NOW()
-              AND g.is_active = TRUE
-              AND a.status = 'published'
-         )",
+    let session_capacity = sqlx::query_as::<_, (i32, i64)>(
+        "SELECT
+            COALESCE(s.capacity_override, g.capacity) AS capacity,
+            (
+                SELECT COUNT(*)::BIGINT
+                FROM bookings b
+                WHERE b.session_id = s.id AND b.status IN ('confirmed', 'attended')
+            ) AS booked_count
+         FROM activity_sessions s
+         INNER JOIN activity_groups g ON g.id = s.group_id
+         INNER JOIN activities a ON a.id = g.activity_id
+         INNER JOIN organizer_profiles op ON op.id = a.organizer_id
+         INNER JOIN users ou ON ou.id = op.user_id AND ou.is_active = TRUE
+         WHERE s.id = $1
+           AND s.status = 'scheduled'
+           AND s.starts_at > NOW()
+           AND g.is_active = TRUE
+           AND a.status = 'published'",
     )
     .bind(session_id)
-    .fetch_one(pool)
+    .fetch_optional(pool)
     .await
     .map_err(|err| AppError::Internal(err.into()))?;
 
-    if !valid_session {
+    let Some((capacity, booked_count)) = session_capacity else {
         return Err(AppError::Conflict(
             "Ten termin nie jest dostępny dla listy rezerwowej.".to_string(),
+        ));
+    };
+
+    if booked_count < i64::from(capacity) {
+        return Err(AppError::Conflict(
+            "Na ten termin są jeszcze wolne miejsca — możesz zapisać się bezpośrednio."
+                .to_string(),
         ));
     }
 

@@ -94,7 +94,7 @@ export default async function Page({
   const initialQueryKey = urlParams.toString();
 
   const [initialCategories, initialResponse] = await Promise.all([
-    fetchApiServer<CategorySummary[]>('/api/v1/categories'),
+    fetchApiServer<CategorySummary[]>('/api/v1/categories', { revalidate: 60 }),
     fetchApiServer<ActivityListResponse>(buildServerApiPath(urlParams)),
   ]);
 

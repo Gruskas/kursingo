@@ -147,6 +147,55 @@ pub struct NormalizedActivityUpsert {
     pub initial_groups: Vec<GroupUpsertRequest>,
 }
 
+pub const MAX_ACTIVITY_DESCRIPTION_CHARS: usize = 15_000;
+pub const MAX_CITY_CHARS: usize = 100;
+pub const MAX_ADDRESS_LINE_CHARS: usize = 200;
+pub const MAX_BIO_CHARS: usize = 5_000;
+pub const MAX_PRICE_MINOR: i64 = 10_000_000;
+
+/// Validates that an organizer-supplied image URL points only to a safe local
+/// public asset (`/uploads/<filename>` excluding private `chat-*` files, or
+/// `/images/<filename>`). Blocks `data:`, `javascript:`, internal `/api/...`
+/// endpoints, and third-party tracking URLs.
+pub fn is_valid_public_image_url(url: &str) -> bool {
+    let trimmed = url.trim();
+    if trimmed.is_empty() || trimmed.len() > 300 {
+        return false;
+    }
+    let filename = if let Some(rest) = trimmed.strip_prefix("/uploads/") {
+        if rest.starts_with("chat-") {
+            return false;
+        }
+        rest
+    } else if let Some(rest) = trimmed.strip_prefix("/images/") {
+        rest
+    } else {
+        return false;
+    };
+
+    if filename.is_empty()
+        || filename.len() > 128
+        || filename.contains('/')
+        || filename.contains('\\')
+        || filename.contains("..")
+    {
+        return false;
+    }
+
+    let Some((stem, ext)) = filename.rsplit_once('.') else {
+        return false;
+    };
+    if stem.is_empty()
+        || !stem
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
+    {
+        return false;
+    }
+
+    matches!(ext, "jpg" | "jpeg" | "png" | "webp" | "gif")
+}
+
 impl ActivityUpsertRequest {
     /// Validates and trims organizer-authored activity fields.
     pub fn normalize(self) -> Result<NormalizedActivityUpsert, &'static str> {
@@ -164,6 +213,9 @@ impl ActivityUpsertRequest {
         if description.is_empty() {
             return Err("Pełny opis zajęć jest wymagany.");
         }
+        if description.chars().count() > MAX_ACTIVITY_DESCRIPTION_CHARS {
+            return Err("Pełny opis zajęć może mieć maksymalnie 15 000 znaków.");
+        }
 
         let category_slug = self.category_slug.trim().to_ascii_lowercase();
         if category_slug.is_empty() {
@@ -172,6 +224,22 @@ impl ActivityUpsertRequest {
 
         if self.price_minor < 0 {
             return Err("Cena nie może być ujemna.");
+        }
+        if self.price_minor > MAX_PRICE_MINOR {
+            return Err("Cena przekracza maksymalny dopuszczalny limit (100 000 zł).");
+        }
+
+        let city = trim_non_empty(self.city);
+        if city.as_ref().is_some_and(|c| c.chars().count() > MAX_CITY_CHARS) {
+            return Err("Nazwa miasta może mieć maksymalnie 100 znaków.");
+        }
+
+        let address_line = trim_non_empty(self.address_line);
+        if address_line
+            .as_ref()
+            .is_some_and(|a| a.chars().count() > MAX_ADDRESS_LINE_CHARS)
+        {
+            return Err("Adres może mieć maksymalnie 200 znaków.");
         }
 
         if let (Some(min), Some(max)) = (self.min_age_years, self.max_age_years)
@@ -202,6 +270,13 @@ impl ActivityUpsertRequest {
             group.validate()?;
         }
 
+        let cover_image_url = trim_non_empty(self.cover_image_url);
+        if let Some(ref url) = cover_image_url
+            && !is_valid_public_image_url(url)
+        {
+            return Err("Nieprawidłowy adres zdjęcia głównego zajęć.");
+        }
+
         let gallery_images: Vec<String> = self
             .gallery_images
             .into_iter()
@@ -210,6 +285,9 @@ impl ActivityUpsertRequest {
             .collect();
         if gallery_images.len() > 10 {
             return Err("Galeria może zawierać maksymalnie 10 zdjęć.");
+        }
+        if gallery_images.iter().any(|url| !is_valid_public_image_url(url)) {
+            return Err("Galeria zawiera nieprawidłowy adres zdjęcia.");
         }
 
         Ok(NormalizedActivityUpsert {
@@ -223,9 +301,9 @@ impl ActivityUpsertRequest {
             price_unit: self.price_unit,
             min_age_years: self.min_age_years,
             max_age_years: self.max_age_years,
-            city: trim_non_empty(self.city),
-            address_line: trim_non_empty(self.address_line),
-            cover_image_url: trim_non_empty(self.cover_image_url),
+            city,
+            address_line,
+            cover_image_url,
             gallery_images,
             status: self.status,
             initial_groups: self.initial_groups,
@@ -586,5 +664,28 @@ mod tests {
             ..valid
         };
         assert!(zero.validate().is_err());
+    }
+
+    #[test]
+    fn validates_public_image_urls_and_text_bounds() {
+        assert!(is_valid_public_image_url("/uploads/550e8400-e29b-41d4-a716-446655440000.jpg"));
+        assert!(is_valid_public_image_url("/images/activity-tennis.jpg"));
+        assert!(!is_valid_public_image_url("/uploads/chat-abc-123.jpg"));
+        assert!(!is_valid_public_image_url("https://tracker.example/pixel.png"));
+        assert!(!is_valid_public_image_url("data:image/png;base64,AAAA"));
+        assert!(!is_valid_public_image_url("/api/v1/auth/logout"));
+        assert!(!is_valid_public_image_url("/uploads/../secret.jpg"));
+
+        let mut oversized_city = sample_request();
+        oversized_city.city = Some("a".repeat(101));
+        assert!(oversized_city.normalize().is_err());
+
+        let mut oversized_price = sample_request();
+        oversized_price.price_minor = MAX_PRICE_MINOR + 1;
+        assert!(oversized_price.normalize().is_err());
+
+        let mut bad_cover = sample_request();
+        bad_cover.cover_image_url = Some("https://evil.example/track.jpg".to_string());
+        assert!(bad_cover.normalize().is_err());
     }
 }

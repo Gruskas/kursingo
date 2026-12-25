@@ -326,7 +326,7 @@ pub async fn seed_dev_catalog(pool: &PgPool, env: AppEnv) -> anyhow::Result<()> 
             None => {
                 sqlx::query_scalar::<_, Uuid>(
                     "INSERT INTO users (email, password_hash, display_name, preferred_locale, is_active)
-                     VALUES ($1, $2, $3, 'pl', FALSE)
+                     VALUES ($1, $2, $3, 'pl', TRUE)
                      RETURNING id",
                 )
                 .bind(org.email)

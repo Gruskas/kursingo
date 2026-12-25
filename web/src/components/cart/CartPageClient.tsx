@@ -79,6 +79,7 @@ export default function CartPageClient() {
           participant_id: item.participantId,
         })),
         payment_method: effectiveMethod,
+        expected_total_minor: cart.totalMinor,
       };
       const response = await postJson<CheckoutRequest, CheckoutResponse>(
         '/api/v1/bookings/checkout',

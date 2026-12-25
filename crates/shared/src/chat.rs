@@ -163,6 +163,8 @@ pub struct ChatStreamEvent {
     pub thread_id: String,
     #[serde(default)]
     pub message_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<ChatMessageDto>,
 }
 
 /// `GET /api/v1/chat/unread` response powering the header badge.

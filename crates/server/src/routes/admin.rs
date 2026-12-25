@@ -192,6 +192,11 @@ pub async fn set_user_active(
         .await
         .map_err(|err| AppError::Internal(err.into()))?;
 
+    if !payload.value {
+        let _ = state.session_revocations.send(target_id);
+    }
+    *state.cities_cache.write().await = None;
+
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -314,13 +319,23 @@ pub async fn list_activities(
             COALESCE(t.name, c.slug) AS category_name,
             a.status,
             a.is_featured,
-            (SELECT COUNT(*)::BIGINT FROM bookings b WHERE b.activity_id = a.id) AS bookings_count,
-            (SELECT COUNT(*)::BIGINT FROM activity_reviews r WHERE r.activity_id = a.id) AS reviews_count,
+            COALESCE(b_agg.bookings_count, 0)::BIGINT AS bookings_count,
+            COALESCE(r_agg.reviews_count, 0)::BIGINT AS reviews_count,
             a.created_at
          FROM activities a
          INNER JOIN organizer_profiles o ON o.id = a.organizer_id
          INNER JOIN categories c ON c.id = a.category_id
          LEFT JOIN category_translations t ON t.category_id = c.id AND t.locale = 'pl'
+         LEFT JOIN (
+             SELECT activity_id, COUNT(*)::BIGINT AS bookings_count
+             FROM bookings
+             GROUP BY activity_id
+         ) b_agg ON b_agg.activity_id = a.id
+         LEFT JOIN (
+             SELECT activity_id, COUNT(*)::BIGINT AS reviews_count
+             FROM activity_reviews
+             GROUP BY activity_id
+         ) r_agg ON r_agg.activity_id = a.id
          ORDER BY a.is_featured DESC, a.created_at DESC
          LIMIT 200",
     )
@@ -489,6 +504,11 @@ pub async fn create_category(
         .description
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
+    if description.as_ref().is_some_and(|d| d.chars().count() > 2000) {
+        return Err(AppError::BadRequest(
+            "Opis kategorii może mieć maksymalnie 2000 znaków.".to_string(),
+        ));
+    }
 
     let mut tx = pool
         .begin()
@@ -564,6 +584,11 @@ pub async fn update_category(
         .description
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
+    if description.as_ref().is_some_and(|d| d.chars().count() > 2000) {
+        return Err(AppError::BadRequest(
+            "Opis kategorii może mieć maksymalnie 2000 znaków.".to_string(),
+        ));
+    }
 
     let mut tx = pool
         .begin()
@@ -711,6 +736,11 @@ pub async fn resolve_report(
         .resolution_note
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
+    if note.as_ref().is_some_and(|n| n.chars().count() > 2000) {
+        return Err(AppError::BadRequest(
+            "Notatka moderacyjna może mieć maksymalnie 2000 znaków.".to_string(),
+        ));
+    }
 
     let updated = sqlx::query(
         "UPDATE moderation_reports

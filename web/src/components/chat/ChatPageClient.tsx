@@ -42,6 +42,7 @@ import { trLocale, type Locale } from '@/lib/i18n';
 import type {
   ChatMessageDto,
   ChatMessageListResponse,
+  ChatStreamEvent,
   ChatThreadDetailResponse,
   ChatThreadKind,
   ChatThreadListResponse,
@@ -280,16 +281,21 @@ function MessageRow({
 function Conversation({
   threadId,
   onRefreshThreads,
-  sseTick,
+  onMarkThreadReadLocally,
+  sseSyncTick,
+  incomingEvent,
 }: {
   threadId: string;
   onRefreshThreads: () => void;
-  sseTick: number;
+  onMarkThreadReadLocally: (threadId: string) => void;
+  sseSyncTick: number;
+  incomingEvent: ChatStreamEvent | null;
 }) {
   const auth = useAuth();
   const { locale, tr } = useLocale();
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const readDebounceRef = useRef<number | null>(null);
 
   const [detail, setDetail] = useState<ChatThreadDetailResponse | null>(null);
   const [messages, setMessages] = useState<ChatMessageDto[] | null>(null);
@@ -314,6 +320,32 @@ function Conversation({
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
 
+  const scheduleMarkRead = useCallback(() => {
+    if (readDebounceRef.current !== null) {
+      window.clearTimeout(readDebounceRef.current);
+    }
+    readDebounceRef.current = window.setTimeout(() => {
+      readDebounceRef.current = null;
+      postJson<undefined, ChatUnreadResponse>(`/api/v1/chat/threads/${threadId}/read`)
+        .then((readRes) => {
+          setChatUnreadTotal(readRes.unread_total);
+          onMarkThreadReadLocally(threadId);
+        })
+        .catch(() => {
+          // ignore transient read receipt failures
+        });
+    }, 350);
+  }, [threadId, onMarkThreadReadLocally]);
+
+  useEffect(() => {
+    return () => {
+      if (readDebounceRef.current !== null) {
+        window.clearTimeout(readDebounceRef.current);
+        readDebounceRef.current = null;
+      }
+    };
+  }, [threadId]);
+
   const loadLatestMessages = useCallback(async () => {
     try {
       const payload = await getJson<ChatMessageListResponse>(
@@ -333,11 +365,7 @@ function Conversation({
           a.created_at.localeCompare(b.created_at),
         );
       });
-      const readRes = await postJson<undefined, ChatUnreadResponse>(
-        `/api/v1/chat/threads/${threadId}/read`,
-      ).catch(() => null);
-      if (readRes) setChatUnreadTotal(readRes.unread_total);
-      onRefreshThreads();
+      scheduleMarkRead();
     } catch (error) {
       if (error instanceof ApiError && (error.status === 403 || error.status === 404)) {
         setMessages(null);
@@ -351,7 +379,7 @@ function Conversation({
         onRefreshThreads();
       }
     }
-  }, [threadId, onRefreshThreads, tr]);
+  }, [threadId, onRefreshThreads, scheduleMarkRead, tr]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -384,10 +412,10 @@ function Conversation({
         )
           .then((readRes) => {
             setChatUnreadTotal(readRes.unread_total);
-            onRefreshThreads();
+            onMarkThreadReadLocally(threadId);
           })
           .catch(() => {
-            onRefreshThreads();
+            // ignore transient read receipt failures
           });
       })
       .catch((error: unknown) => {
@@ -398,13 +426,38 @@ function Conversation({
     return () => {
       controller.abort();
     };
-  }, [threadId, reload, onRefreshThreads]);
+  }, [threadId, reload, onMarkThreadReadLocally]);
 
-  // Refresh immediately when SSE event arrives for this thread
+  // Apply incremental SSE message DTOs directly into React state without extra HTTP GETs
   useEffect(() => {
-    if (sseTick === 0) return;
+    if (!incomingEvent || incomingEvent.thread_id !== threadId) return;
+    const msg = incomingEvent.message;
+    if (!msg) {
+      void loadLatestMessages();
+      return;
+    }
+    setMessages((current) => {
+      if (!current) return current;
+      const byId = new Map<string, ChatMessageDto>();
+      for (const existing of current) byId.set(existing.id, existing);
+      byId.set(msg.id, msg);
+      return Array.from(byId.values()).sort((a, b) =>
+        a.created_at.localeCompare(b.created_at),
+      );
+    });
+    if (
+      incomingEvent.kind === 'message_created' &&
+      msg.author_user_id !== auth.user?.id
+    ) {
+      scheduleMarkRead();
+    }
+  }, [incomingEvent, threadId, auth.user?.id, loadLatestMessages, scheduleMarkRead]);
+
+  // Full sync fallback only when SSE reports lag/resync
+  useEffect(() => {
+    if (sseSyncTick === 0) return;
     void loadLatestMessages();
-  }, [sseTick, loadLatestMessages]);
+  }, [sseSyncTick, loadLatestMessages]);
 
   const loadOlder = async () => {
     if (!nextCursor || loadingOlder) return;
@@ -941,17 +994,33 @@ function Conversation({
 }
 
 function ChatWorkspace({ selected }: { selected: string | null }) {
+  const auth = useAuth();
   const { locale, tr } = useLocale();
   const [threads, setThreads] = useState<ChatThreadSummary[] | null>(null);
   const [threadsError, setThreadsError] = useState<string | null>(null);
   const [threadsToken, setThreadsToken] = useState(0);
   const [filter, setFilter] = useState<ThreadFilter>('all');
-  const [sseTick, setSseTick] = useState(0);
+  const [sseSyncTick, setSseSyncTick] = useState(0);
+  const [incomingEvent, setIncomingEvent] = useState<ChatStreamEvent | null>(null);
   const selectedRef = useRef(selected);
+  const currentUserIdRef = useRef(auth.user?.id ?? null);
 
   useEffect(() => {
     selectedRef.current = selected;
   }, [selected]);
+
+  useEffect(() => {
+    currentUserIdRef.current = auth.user?.id ?? null;
+  }, [auth.user?.id]);
+
+  const markThreadReadLocally = useCallback((readThreadId: string) => {
+    setThreads((current) => {
+      if (!current) return current;
+      return current.map((t) =>
+        t.id === readThreadId && t.unread_count > 0 ? { ...t, unread_count: 0 } : t,
+      );
+    });
+  }, []);
 
   const refreshThreads = useCallback(() => {
     getJson<ChatThreadListResponse>('/api/v1/chat/threads')
@@ -986,16 +1055,68 @@ function ChatWorkspace({ selected }: { selected: string | null }) {
     };
   }, [threadsToken]);
 
-  // Reuse the single shared SSE stream without tearing down when switching threads
+  // Reuse the single shared SSE stream and apply message DTOs incrementally (PERF-01)
   useEffect(() => {
     const unsubscribe = subscribeChatEvents((parsed) => {
-      refreshThreads();
       const currentSelected = selectedRef.current;
-      if (
-        currentSelected &&
-        (parsed.kind === 'sync' || !parsed.thread_id || parsed.thread_id === currentSelected)
-      ) {
-        setSseTick((t) => t + 1);
+      if (parsed.kind === 'sync' || !parsed.thread_id) {
+        refreshThreads();
+        if (currentSelected) {
+          setSseSyncTick((t) => t + 1);
+        }
+        return;
+      }
+
+      if (parsed.message) {
+        const msg = parsed.message;
+        const isCurrentThread = currentSelected === parsed.thread_id;
+        const isFromOther = msg.author_user_id !== currentUserIdRef.current;
+        let foundExistingThread = false;
+
+        setThreads((current) => {
+          if (!current) return current;
+          const idx = current.findIndex((t) => t.id === parsed.thread_id);
+          if (idx === -1) return current;
+          foundExistingThread = true;
+          const next = [...current];
+          const prev = next[idx];
+          const shouldIncrementUnread =
+            parsed.kind === 'message_created' && isFromOther && !isCurrentThread;
+          const updatedThread: ChatThreadSummary = {
+            ...prev,
+            unread_count: shouldIncrementUnread ? prev.unread_count + 1 : prev.unread_count,
+            last_message:
+              parsed.kind === 'message_created' || prev.last_message?.id === msg.id
+                ? msg
+                : prev.last_message,
+            last_message_at:
+              parsed.kind === 'message_created' ? msg.created_at : prev.last_message_at,
+          };
+          next[idx] = updatedThread;
+          if (parsed.kind === 'message_created') {
+            next.sort((a, b) =>
+              (b.last_message_at ?? b.created_at).localeCompare(
+                a.last_message_at ?? a.created_at,
+              ),
+            );
+          }
+          const nextUnreadTotal = next.reduce((sum, item) => sum + item.unread_count, 0);
+          setChatUnreadTotal(nextUnreadTotal);
+          return next;
+        });
+
+        if (!foundExistingThread) {
+          refreshThreads();
+        }
+        if (isCurrentThread) {
+          setIncomingEvent({ ...parsed });
+        }
+        return;
+      }
+
+      refreshThreads();
+      if (currentSelected && parsed.thread_id === currentSelected) {
+        setSseSyncTick((t) => t + 1);
       }
     });
 
@@ -1154,7 +1275,9 @@ function ChatWorkspace({ selected }: { selected: string | null }) {
           <Conversation
             threadId={selected}
             onRefreshThreads={refreshThreads}
-            sseTick={sseTick}
+            onMarkThreadReadLocally={markThreadReadLocally}
+            sseSyncTick={sseSyncTick}
+            incomingEvent={incomingEvent}
           />
         ) : (
           <Card padding="lg" className="flex min-h-[30rem] flex-col items-center justify-center text-center">

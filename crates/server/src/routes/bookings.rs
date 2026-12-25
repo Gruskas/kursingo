@@ -304,46 +304,85 @@ fn generate_order_number(now: DateTime<Utc>) -> String {
     format!(
         "KRS-{}-{}",
         now.format("%Y%m%d"),
-        suffix[..8].to_ascii_uppercase()
+        suffix[..12].to_ascii_uppercase()
     )
+}
+
+/// Marks a paid order as `refunded` when all of its paid bookings have been cancelled.
+pub(crate) async fn settle_order_refund_if_all_paid_cancelled(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    order_id: Uuid,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE orders
+         SET payment_status = 'refunded'
+         WHERE id = $1
+           AND payment_status = 'paid'
+           AND NOT EXISTS (
+               SELECT 1 FROM bookings b2
+               WHERE b2.order_id = $1
+                 AND b2.status <> 'cancelled'
+                 AND b2.price_minor > 0
+           )",
+    )
+    .bind(order_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+    Ok(())
 }
 
 /// Gateway settlement boundary prepared for future uPay integration.
 ///
 /// Currently settles online methods (`blik`, `card`, `transfer`) immediately in
-/// `sandbox_upay` mode without external API keys; when uPay is connected, online
-/// payments can start in `PaymentStatus::Pending` and return a uPay `redirect_url`.
+/// `sandbox_upay` mode when `allow_sandbox_payments` is enabled (non-prod by default).
 fn resolve_payment_settlement(
     requested: PaymentMethod,
     total_minor: i64,
     now: DateTime<Utc>,
-) -> (
-    PaymentMethod,
-    &'static str,
-    PaymentStatus,
-    Option<String>,
-    Option<DateTime<Utc>>,
-) {
+    allow_sandbox_payments: bool,
+) -> Result<
+    (
+        PaymentMethod,
+        &'static str,
+        PaymentStatus,
+        Option<String>,
+        Option<DateTime<Utc>>,
+    ),
+    AppError,
+> {
     if total_minor == 0 {
-        return (PaymentMethod::Free, "none", PaymentStatus::Paid, None, Some(now));
+        return Ok((
+            PaymentMethod::Free,
+            "none",
+            PaymentStatus::Paid,
+            None,
+            Some(now),
+        ));
     }
     if requested.is_online() {
+        if !allow_sandbox_payments {
+            return Err(AppError::ServiceUnavailable(
+                "Płatności online (uPay) są obecnie niedostępne w tym środowisku. Wybierz płatność na miejscu."
+                    .to_string(),
+            ));
+        }
         let sim_tx = format!("upay-sim-{}", Uuid::new_v4().simple());
-        (
+        Ok((
             requested,
             "sandbox_upay",
             PaymentStatus::Paid,
             Some(sim_tx),
             Some(now),
-        )
+        ))
     } else {
-        (
+        Ok((
             PaymentMethod::OnSite,
             "on_site",
             PaymentStatus::PayOnSite,
             None,
             None,
-        )
+        ))
     }
 }
 
@@ -390,7 +429,7 @@ pub async fn list_bookings(
     let user_id = Uuid::parse_str(&user.id).map_err(|err| AppError::Internal(err.into()))?;
 
     let sql = format!(
-        "{BOOKING_SUMMARY_SELECT} WHERE b.user_id = $1 ORDER BY s.starts_at DESC, b.created_at DESC"
+        "{BOOKING_SUMMARY_SELECT} WHERE b.user_id = $1 ORDER BY s.starts_at DESC, b.created_at DESC LIMIT 200"
     );
     let rows = sqlx::query_as::<_, BookingSummaryRow>(AssertSqlSafe(sql))
         .bind(user_id)
@@ -414,6 +453,8 @@ async fn execute_checkout(
     user: &AuthUserResponse,
     raw_items: Vec<CheckoutItemRequest>,
     requested_payment_method: PaymentMethod,
+    expected_total_minor: Option<i64>,
+    allow_sandbox_payments: bool,
 ) -> Result<CheckoutResponse, AppError> {
     if raw_items.is_empty() {
         return Err(AppError::BadRequest(
@@ -497,6 +538,7 @@ async fn execute_checkout(
              INNER JOIN activity_groups g ON g.id = s.group_id
              INNER JOIN activities a ON a.id = g.activity_id
              INNER JOIN organizer_profiles op ON op.id = a.organizer_id
+             INNER JOIN users ou ON ou.id = op.user_id AND ou.is_active = TRUE
              WHERE s.id = $1
              FOR UPDATE OF s",
         )
@@ -528,7 +570,7 @@ async fn execute_checkout(
         }
 
         let confirmed_count = sqlx::query_scalar::<_, i64>(
-            "SELECT COUNT(*) FROM bookings WHERE session_id = $1 AND status = 'confirmed'",
+            "SELECT COUNT(*) FROM bookings WHERE session_id = $1 AND status IN ('confirmed', 'attended')",
         )
         .bind(session.id)
         .fetch_one(&mut *tx)
@@ -564,29 +606,61 @@ async fn execute_checkout(
         locked_sessions.insert(session_id, session);
     }
 
+    if let Some(expected) = expected_total_minor
+        && expected != total_minor
+    {
+        return Err(AppError::Conflict(format!(
+            "Cena wybranych zajęć uległa zmianie (aktualna suma: {:.2} {}). Odśwież koszyk i potwierdź płatność ponownie.",
+            total_minor as f64 / 100.0,
+            order_currency.as_deref().unwrap_or("PLN")
+        )));
+    }
+
     let currency = order_currency.unwrap_or_else(|| "PLN".to_string());
     let (effective_method, provider, payment_status, external_payment_id, paid_at) =
-        resolve_payment_settlement(requested_payment_method, total_minor, now);
-    let order_number = generate_order_number(now);
+        resolve_payment_settlement(
+            requested_payment_method,
+            total_minor,
+            now,
+            allow_sandbox_payments,
+        )?;
 
-    let (order_id, order_created_at) = sqlx::query_as::<_, (Uuid, DateTime<Utc>)>(
-        "INSERT INTO orders
-            (order_number, user_id, total_minor, currency, payment_method, payment_provider, payment_status, external_payment_id, paid_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-         RETURNING id, created_at",
-    )
-    .bind(&order_number)
-    .bind(user_id)
-    .bind(total_minor)
-    .bind(&currency)
-    .bind(effective_method.as_str())
-    .bind(provider)
-    .bind(payment_status.as_str())
-    .bind(&external_payment_id)
-    .bind(paid_at)
-    .fetch_one(&mut *tx)
-    .await
-    .map_err(|err| AppError::Internal(err.into()))?;
+    let mut order_number = String::new();
+    let mut order_row: Option<(Uuid, DateTime<Utc>)> = None;
+    for _ in 0..5 {
+        let candidate = generate_order_number(now);
+        let attempt = sqlx::query_as::<_, (Uuid, DateTime<Utc>)>(
+            "INSERT INTO orders
+                (order_number, user_id, total_minor, currency, payment_method, payment_provider, payment_status, external_payment_id, paid_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+             RETURNING id, created_at",
+        )
+        .bind(&candidate)
+        .bind(user_id)
+        .bind(total_minor)
+        .bind(&currency)
+        .bind(effective_method.as_str())
+        .bind(provider)
+        .bind(payment_status.as_str())
+        .bind(&external_payment_id)
+        .bind(paid_at)
+        .fetch_one(&mut *tx)
+        .await;
+
+        match attempt {
+            Ok(row) => {
+                order_number = candidate;
+                order_row = Some(row);
+                break;
+            }
+            Err(sqlx::Error::Database(db_err)) if db_err.code().as_deref() == Some("23505") => {
+                continue;
+            }
+            Err(err) => return Err(AppError::Internal(err.into())),
+        }
+    }
+    let (order_id, order_created_at) =
+        order_row.ok_or_else(|| AppError::Internal(anyhow!("failed to allocate unique order_number")))?;
 
     let mut booking_ids: Vec<Uuid> = Vec::with_capacity(pairs.len());
     let mut enrolled_groups: HashSet<Uuid> = HashSet::new();
@@ -697,6 +771,8 @@ pub async fn create_booking(
             participant_id: payload.participant_id,
         }],
         payload.payment_method.unwrap_or(PaymentMethod::OnSite),
+        None,
+        state.config.allow_sandbox_payments,
     )
     .await?;
 
@@ -715,7 +791,15 @@ pub async fn checkout_cart(
     Json(payload): Json<CheckoutRequest>,
 ) -> Result<(StatusCode, Json<CheckoutResponse>), AppError> {
     let pool = require_pg(&state)?;
-    let response = execute_checkout(pool, &user, payload.items, payload.payment_method).await?;
+    let response = execute_checkout(
+        pool,
+        &user,
+        payload.items,
+        payload.payment_method,
+        payload.expected_total_minor,
+        state.config.allow_sandbox_payments,
+    )
+    .await?;
     Ok((StatusCode::CREATED, Json(response)))
 }
 
@@ -846,20 +930,7 @@ pub async fn cancel_booking(
     if let Some(order_id) = booking.order_id
         && next_payment_status == "refunded"
     {
-        sqlx::query(
-            "UPDATE orders
-             SET payment_status = 'refunded'
-             WHERE id = $1
-               AND payment_status = 'paid'
-               AND NOT EXISTS (
-                   SELECT 1 FROM bookings b2
-                   WHERE b2.order_id = $1 AND b2.status <> 'cancelled'
-               )",
-        )
-        .bind(order_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(|err| AppError::Internal(err.into()))?;
+        settle_order_refund_if_all_paid_cancelled(&mut tx, order_id).await?;
     }
 
     chat_routes::revoke_chat_access_if_no_active_booking(
@@ -940,22 +1011,28 @@ mod tests {
     fn resolves_free_online_and_on_site_settlements() {
         let now = Utc::now();
         let (free_m, free_p, free_s, _, free_paid) =
-            resolve_payment_settlement(PaymentMethod::Blik, 0, now);
+            resolve_payment_settlement(PaymentMethod::Blik, 0, now, false).unwrap();
         assert_eq!(free_m, PaymentMethod::Free);
         assert_eq!(free_p, "none");
         assert_eq!(free_s, PaymentStatus::Paid);
         assert!(free_paid.is_some());
 
         let (blik_m, blik_p, blik_s, blik_tx, blik_paid) =
-            resolve_payment_settlement(PaymentMethod::Blik, 12_000, now);
+            resolve_payment_settlement(PaymentMethod::Blik, 12_000, now, true).unwrap();
         assert_eq!(blik_m, PaymentMethod::Blik);
         assert_eq!(blik_p, "sandbox_upay");
         assert_eq!(blik_s, PaymentStatus::Paid);
         assert!(blik_tx.is_some());
         assert!(blik_paid.is_some());
 
+        // Sandbox online settlement must be blocked when allow_sandbox_payments is false (prod).
+        assert!(matches!(
+            resolve_payment_settlement(PaymentMethod::Blik, 12_000, now, false),
+            Err(AppError::ServiceUnavailable(_))
+        ));
+
         let (onsite_m, onsite_p, onsite_s, onsite_tx, onsite_paid) =
-            resolve_payment_settlement(PaymentMethod::OnSite, 12_000, now);
+            resolve_payment_settlement(PaymentMethod::OnSite, 12_000, now, false).unwrap();
         assert_eq!(onsite_m, PaymentMethod::OnSite);
         assert_eq!(onsite_p, "on_site");
         assert_eq!(onsite_s, PaymentStatus::PayOnSite);
