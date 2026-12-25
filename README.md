@@ -1,6 +1,6 @@
 # Kursingo
 
-Marketplace zajęć, kursów i warsztatów: czyste REST API w Rust (Axum 0.8 + SQLx + PostgreSQL) oraz frontend w Next.js 16 (App Router, React 19, TypeScript, Tailwind CSS v4).
+Marketplace zajęć, kursów i warsztatów: czyste REST API w Rust (Axum 0.8 + SQLx + PostgreSQL) oraz frontend w Next.js 16 (App Router, React 19, TypeScript, Tailwind CSS v4) z pełną dwujęzycznością **PL / EN**.
 
 ## Dokumentacja
 
@@ -9,9 +9,9 @@ Marketplace zajęć, kursów i warsztatów: czyste REST API w Rust (Axum 0.8 + S
 
 ## Architektura
 
-- `crates/server` — API HTTP (Axum): sesje `kursingo_session`, katalog, rezerwacje, czat, panel organizatora, panel administratora, uploady `/uploads/*`.
+- `crates/server` — API HTTP (Axum): sesje `kursingo_session`, katalog (z tłumaczeniami `activity_translations` i wyszukiwaniem po języku), rezerwacje i koszyk, czat SSE, panel organizatora, panel administratora, uploady `/uploads/*`.
 - `crates/shared` — współdzielone DTO, walidacja i formatowanie.
-- `web/` — Next.js (App Router). W trybie deweloperskim i produkcyjnym proxuje `/api/*`, `/uploads/*` i `/health*` do API (`API_ORIGIN`), dzięki czemu przeglądarka zawsze rozmawia z jednym originem i ciasteczko sesji działa bez CORS.
+- `web/` — Next.js (App Router). W trybie deweloperskim i produkcyjnym proxuje `/api/*`, `/uploads/*` i `/health*` do API (`API_ORIGIN`), dzięki czemu przeglądarka zawsze rozmawia z jednym originem i ciasteczko sesji działa bez CORS. Obsługuje motyw jasny/ciemny, płynne przełączanie języka **PL / EN** (wraz z tłumaczeniem dni tygodnia w harmonogramach) oraz dwujęzyczne oferty w panelu organizatora.
 
 Domyślnie API nasłuchuje na `http://127.0.0.1:8080`, a UI na `http://127.0.0.1:3000`.
 
@@ -20,9 +20,15 @@ Domyślnie API nasłuchuje na `http://127.0.0.1:8080`, a UI na `http://127.0.0.1
 Zalecane przez [`just`](https://github.com/casey/just) (działa tak samo na Windows i Linux):
 
 ```sh
-just           # całość: API (Rust :8080) + strona (Next.js :3000)
-just api       # tylko API (Rust/Axum :8080 + baza)
-just web       # tylko strona (Next.js :3000 -> API_ORIGIN)
+# Tryb dev (cargo debug + next dev)
+just               # całość: API (Rust :8080) + strona (Next.js :3000)
+just api           # tylko API (Rust/Axum :8080 + baza)
+just web           # tylko strona (Next.js :3000 -> API_ORIGIN)
+
+# Tryb release (cargo --release + next build & next start)
+just release       # całość w trybie release
+just release-api   # tylko API w trybie release
+just release-web   # tylko strona w trybie release
 ```
 
 Bez `just` możesz wywołać launcher bezpośrednio:
@@ -31,31 +37,38 @@ Bez `just` możesz wywołać launcher bezpośrednio:
 node scripts/dev.mjs
 node scripts/dev.mjs --api-only
 node scripts/dev.mjs --web-only
+node scripts/dev.mjs --release
+node scripts/dev.mjs --release --api-only
+node scripts/dev.mjs --release --web-only
 ```
 
 Launcher (`scripts/dev.mjs`):
 
 1. Tworzy `.env` na podstawie `.env.example` (jeśli nie istnieje).
 2. Wybiera bazę: `DATABASE_URL` > `--docker` > `--in-memory` > lokalny PostgreSQL 17 w `.data/`.
-3. Instaluje zależności frontendu (`npm ci`/`npm install`) i buduje `kursingo-server` (feature `embedded-db`, gdy używana jest lokalna baza).
-4. Uruchamia API na `:8080`, czeka na `/health`, następnie uruchamia `npm run dev` na `:3000` (albo tylko wybrany komponent przez `--api-only` / `--web-only`).
-5. `Ctrl+C` zatrzymuje Next.js, `kursingo-server` oraz lokalny PostgreSQL (porty zwolnione).
+3. Instaluje zależności frontendu (`npm ci`/`npm install`) i buduje `kursingo-server` (`target/debug` domyślnie lub `target/release` z flagą `--release`; feature `embedded-db`, gdy używana jest lokalna baza).
+4. W trybie `--release` dodatkowo wykonuje `next build` (chyba że podano `--no-build` i build już istnieje) oraz uruchamia `next start` zamiast `next dev`.
+5. Uruchamia API na `:8080`, czeka na `/health`, następnie uruchamia frontend na `:3000` (albo tylko wybrany komponent przez `--api-only` / `--web-only`).
+6. `Ctrl+C` zatrzymuje Next.js, `kursingo-server` oraz lokalny PostgreSQL (porty zwolnione).
 
 ## Opcje i zadania `just`
 
 ```sh
 just build                        # przebuduj serwer i zależności frontendu przed startem
-just docker                       # PostgreSQL z infra/docker-compose.yml
+just release --no-build           # uruchom release bez ponownego cargo/next build (jeśli build istnieje)
+just release --docker             # release z PostgreSQL w Dockerze
+just docker                       # dev z PostgreSQL z infra/docker-compose.yml
 just in-memory                    # jawny tryb in-memory bez PostgreSQL (tylko testy dev)
 just db                           # sam PostgreSQL przez Docker Compose
-just api --docker                 # tylko API z PostgreSQL w Dockerze
+just api --docker                 # tylko API (dev) z PostgreSQL w Dockerze
+just api --release                # tylko API w trybie release (równoważne just release-api)
 just web --build                  # tylko strona z odświeżeniem zależności npm
 just seed                         # inicjalizacja danych testowych przez działające API
 just reset-db                     # wyczyszczenie danych z bazy (zachowuje kategorie i migracje)
 just reset-db --force --seed      # wyczyszczenie bez pytania + ponowny seed
 just grant-admin ops@example.com  # nadanie roli administratora istniejącemu kontu
 just revoke-admin ops@example.com # odebranie roli administratora
-just prod-build                   # build produkcyjny (Rust --release + Next.js)
+just prod-build                   # build produkcyjny (Rust --release bez embedded-db + Next.js)
 just test                         # cargo test + eslint + tsc --noEmit
 ```
 
@@ -80,19 +93,23 @@ Domyślny port: `127.0.0.1:5439` (`EMBEDDED_PG_PORT`). Pełny reset klastra: usu
 ## Produkcja / Docker
 
 - Feature `embedded-db` jest opcjonalny; `cargo build --release --package kursingo-server` go nie wciąga.
+- Lokalny test w trybie release (z automatyczną bazą lub `--docker`): `just release`, `just release-api`, `just release-web`.
 - W `staging`/`prod` wymagany jest zewnętrzny PostgreSQL (`DATABASE_URL`).
-- Build produkcyjny: `just prod-build` (`cargo build --release` + `npm --prefix web run build`).
+- Czysty build produkcyjny: `just prod-build` (`cargo build --release` + `npm --prefix web run build`).
 - Start UI produkcyjnie: `npm --prefix web run start` (po buildzie), z ustawionym `API_ORIGIN`.
 
 ## Adresy
 
-- `/` — strona główna (paralaksa, dark mode)
-- `/szukaj` — wyszukiwarka (filtry w URL, sortowanie, paginacja)
-- `/zajecia/{slug}` — szczegóły zajęć i rezerwacja
+- `/` — strona główna (paralaksa, dark mode, PL / EN)
+- `/szukaj` — wyszukiwarka (filtry w URL, geolokalizacja, sortowanie, paginacja)
+- `/zajecia/{slug}` — szczegóły zajęć, opinie i rezerwacja
+- `/organizator/{slug}` — publiczny profil organizatora
+- `/dla-organizatorow` — strona dla nowych organizatorów
+- `/koszyk` — koszyk rezerwacji i checkout
 - `/logowanie`, `/rejestracja` — sesja
-- `/konto` — rezerwacje, uczestnicy, profil, przełącznik trybu
+- `/konto` — rezerwacje, ulubione, uczestnicy, profil, przełącznik trybu
 - `/wiadomosci` — czat (grupy, ogólny, prywatny 1:1)
-- `/organizer` — panel organizatora
+- `/organizer` — panel organizatora (w tym dwujęzyczne oferty PL / EN)
 - `/admin` — panel administratora
 - `/health`, `/health/ready` — status API
 - `/api/v1/*` — REST API
@@ -106,7 +123,7 @@ Domyślny port: `127.0.0.1:5439` (`EMBEDDED_PG_PORT`). Pełny reset klastra: usu
 - `migrations/` — migracje SQLx
 - `docs/` — dokumentacja API (`docs/api.md`) i frontendu (`docs/web.md`)
 - `infra/docker-compose.yml` — PostgreSQL 17 w Dockerze
-- `scripts/dev.mjs` — wieloplatformowy launcher dev (Windows / Linux / macOS)
+- `scripts/dev.mjs` — wieloplatformowy launcher dev/release (Windows / Linux / macOS)
 - `scripts/seed-db.mjs` + `scripts/seed-catalog.json` — idempotentna inicjalizacja danych testowych
 - `scripts/reset-db.mjs` — czyszczenie bazy z zachowaniem kategorii i migracji
 - `scripts/grant-admin.mjs` — nadawanie i odbieranie roli administratora

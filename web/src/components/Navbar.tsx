@@ -67,8 +67,8 @@ export function Navbar() {
 
   return (
     <header className="sticky top-0 z-30 border-b border-line/80 bg-surface/85 backdrop-blur-md">
-      <div className="flex h-16 w-full items-center justify-between gap-4 px-4 sm:px-6 md:grid md:grid-cols-[1fr_auto_1fr] lg:px-10 xl:px-12">
-        <Link href="/" className="flex w-fit items-center gap-2.5 justify-self-start focus-ring rounded-lg">
+      <div className="flex h-16 w-full items-center justify-between gap-4 px-4 sm:px-6 lg:grid lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] lg:px-8 xl:px-12">
+        <Link href="/" className="flex w-fit min-w-0 items-center gap-2.5 justify-self-start focus-ring rounded-lg">
           <BrandMark className="h-8 w-8 shrink-0" />
           <span className="font-display text-lg font-bold tracking-[-0.02em] text-ink">
             Kursingo
@@ -77,7 +77,7 @@ export function Navbar() {
 
         <nav
           aria-label={tr('Nawigacja główna', 'Main navigation')}
-          className={`hidden md:flex items-center justify-self-center gap-7 text-sm font-medium text-ink-secondary whitespace-nowrap ${modeNavFadeClass(auth.modeMotion, pathname)}`}
+          className={`hidden lg:flex items-center justify-self-center gap-5 xl:gap-7 text-sm font-medium text-ink-secondary whitespace-nowrap ${modeNavFadeClass(auth.modeMotion, pathname)}`}
         >
           {navLinks.map((link) => (
             <Link
@@ -90,7 +90,7 @@ export function Navbar() {
           ))}
         </nav>
 
-        <div className="hidden md:flex items-center justify-self-end gap-2.5">
+        <div className="hidden lg:flex min-w-0 max-w-full items-center justify-self-end gap-2 xl:gap-2.5">
           <CartBadge />
           <ChatBadge />
           <LanguageToggle />
@@ -100,24 +100,25 @@ export function Navbar() {
               {auth.user?.roles.includes('admin') ? (
                 <Link
                   href="/admin"
-                  className={composeButtonClasses('soft', 'sm', false)}
+                  className={composeButtonClasses('soft', 'sm', false, 'shrink-0 whitespace-nowrap')}
                 >
                   Admin
                 </Link>
               ) : null}
               <Link
                 href={accountHref}
-                className="flex items-center gap-2 rounded-lg px-2 py-1 text-sm font-medium text-ink transition-colors hover:bg-surface-subtle hover:text-brand-600 focus-ring"
+                title={auth.user?.display_name ?? ''}
+                className="flex min-w-0 items-center gap-2 rounded-lg p-1 xl:px-2 xl:py-1 text-sm font-medium text-ink transition-colors hover:bg-surface-subtle hover:text-brand-600 focus-ring"
               >
                 <NavAvatar />
-                <span className="max-w-[9rem] truncate">
+                <span className="hidden xl:inline max-w-[7.5rem] 2xl:max-w-[9rem] truncate">
                   {auth.user?.display_name ?? ''}
                 </span>
               </Link>
               <button
                 type="button"
                 onClick={handleLogout}
-                className={composeButtonClasses('secondary', 'sm', false)}
+                className={composeButtonClasses('secondary', 'sm', false, 'shrink-0 whitespace-nowrap')}
               >
                 {tr('Wyloguj', 'Log out')}
               </button>
@@ -126,13 +127,13 @@ export function Navbar() {
             <>
               <Link
                 href="/logowanie"
-                className={composeButtonClasses('ghost', 'sm', false)}
+                className={composeButtonClasses('ghost', 'sm', false, 'shrink-0 whitespace-nowrap')}
               >
                 {tr('Zaloguj się', 'Log in')}
               </Link>
               <Link
                 href="/rejestracja"
-                className={composeButtonClasses('primary', 'sm', false)}
+                className={composeButtonClasses('primary', 'sm', false, 'shrink-0 whitespace-nowrap')}
               >
                 {tr('Załóż konto', 'Sign up')}
               </Link>
@@ -140,7 +141,7 @@ export function Navbar() {
           )}
         </div>
 
-        <div className="flex items-center gap-2 md:hidden">
+        <div className="flex items-center gap-2 lg:hidden">
           <CartBadge className="h-10 w-10" />
           <ChatBadge />
           <LanguageToggle className="h-10" />
@@ -166,7 +167,7 @@ export function Navbar() {
       </div>
 
       {menuOpen ? (
-        <div className="border-t border-line bg-surface md:hidden">
+        <div className="border-t border-line bg-surface lg:hidden">
           <div className="flex flex-col gap-1 px-4 py-4 sm:px-6">
             {navLinks.map((link) => (
               <Link
