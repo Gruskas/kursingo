@@ -10,6 +10,7 @@ import {
   IconPlus,
   IconTrash,
   IconUpload,
+  IconX,
 } from '@/components/design-system/icons';
 import { errorMessage, postJson, putJson, uploadRawImage } from '@/lib/api';
 import {
@@ -18,8 +19,9 @@ import {
   parsePriceMinorInput,
   priceUnitSuffixPl,
 } from '@/lib/format';
-import { translateCategoryName } from '@/lib/i18n';
+import { activityLanguageLabel, translateCategoryName } from '@/lib/i18n';
 import type {
+  ActivityTranslationDto,
   ActivityUpsertRequest,
   CategorySummary,
   OrganizerActivityDetail,
@@ -37,41 +39,69 @@ import {
   getPriceUnitOptions,
   getPublicationOptions,
   parseAgeCategoryInput,
+  slugifyInput,
   type ActivityForm,
 } from '@/components/organizer/shared';
 import { useLocale } from '@/providers/LocaleProvider';
 
 type EditorTab = 'basic' | 'content' | 'pricing' | 'groups';
 
-function detectErrorTab(form: ActivityForm, isEditing: boolean): EditorTab | null {
+function detectErrorTarget(
+  form: ActivityForm,
+  isEditing: boolean,
+): { tab: EditorTab; lang: string } | null {
   if (form.title.trim() === '' || Array.from(form.title.trim()).length > 140) {
-    return 'basic';
+    return { tab: 'basic', lang: form.locale };
   }
-  if (form.categorySlug.trim() === '') return 'basic';
+  if (form.categorySlug.trim() === '') return { tab: 'basic', lang: form.locale };
   try {
     parseAgeCategoryInput(form.ageCategory);
   } catch {
-    return 'basic';
+    return { tab: 'basic', lang: form.locale };
   }
   if (
     form.summary.trim() === '' ||
     Array.from(form.summary.trim()).length > 280 ||
     form.description.trim() === ''
   ) {
-    return 'content';
+    return { tab: 'content', lang: form.locale };
   }
   try {
     const minor = parsePriceMinorInput(form.priceZloty);
-    if (minor < 0) return 'pricing';
+    if (minor < 0) return { tab: 'pricing', lang: form.locale };
   } catch {
-    return 'pricing';
+    return { tab: 'pricing', lang: form.locale };
   }
   if (!isEditing) {
     for (const g of form.initialGroups) {
-      if (g.name.trim() === '' || Number(g.capacity) <= 0) return 'groups';
+      if (g.name.trim() === '' || Number(g.capacity) <= 0) {
+        return { tab: 'groups', lang: form.locale };
+      }
+    }
+  }
+  for (const t of form.translations) {
+    if (t.title.trim() === '' || Array.from(t.title.trim()).length > 140) {
+      return { tab: 'basic', lang: t.locale };
+    }
+    if (
+      t.summary.trim() === '' ||
+      Array.from(t.summary.trim()).length > 280 ||
+      t.description.trim() === ''
+    ) {
+      return { tab: 'content', lang: t.locale };
     }
   }
   return null;
+}
+
+function isTranslationComplete(t: ActivityTranslationDto): boolean {
+  return (
+    t.title.trim().length > 0 &&
+    Array.from(t.title.trim()).length <= 140 &&
+    t.summary.trim().length > 0 &&
+    Array.from(t.summary.trim()).length <= 280 &&
+    t.description.trim().length > 0
+  );
 }
 
 export function ActivityEditor({
@@ -98,6 +128,7 @@ export function ActivityEditor({
 
   const [activeTab, setActiveTab] = useState<EditorTab>('basic');
   const [form, setForm] = useState<ActivityForm>(draft);
+  const [activeLang, setActiveLang] = useState<string>(draft.locale || 'pl');
   const [nextGroupKey, setNextGroupKey] = useState(
     Math.max(1, ...draft.initialGroups.map((g) => g.key)) + 1,
   );
@@ -110,6 +141,59 @@ export function ActivityEditor({
 
   const updateField = <K extends keyof ActivityForm>(key: K, value: ActivityForm[K]) => {
     setForm((current) => ({ ...current, [key]: value }));
+  };
+
+  const primaryLocale = form.locale === 'en' ? 'en' : 'pl';
+  const secondaryLocale = primaryLocale === 'pl' ? 'en' : 'pl';
+
+  const secondaryTranslation = useMemo(
+    () => form.translations.find((t) => t.locale === secondaryLocale) ?? null,
+    [form.translations, secondaryLocale],
+  );
+
+  const activeTranslation = useMemo(
+    () =>
+      activeLang === primaryLocale
+        ? null
+        : (form.translations.find((t) => t.locale === activeLang) ?? null),
+    [activeLang, primaryLocale, form.translations],
+  );
+
+  const addSecondLanguage = () => {
+    if (!secondaryTranslation) {
+      setForm((current) => ({
+        ...current,
+        translations: [
+          ...current.translations,
+          { locale: secondaryLocale, title: '', summary: '', description: '' },
+        ],
+      }));
+    }
+    setActiveLang(secondaryLocale);
+    setErrorMsg(null);
+  };
+
+  const removeSecondLanguage = () => {
+    setForm((current) => ({
+      ...current,
+      translations: current.translations.filter((t) => t.locale !== secondaryLocale),
+    }));
+    if (activeLang === secondaryLocale) {
+      setActiveLang(primaryLocale);
+    }
+  };
+
+  const updateTranslationField = (
+    code: string,
+    field: 'title' | 'summary' | 'description',
+    value: string,
+  ) => {
+    setForm((current) => ({
+      ...current,
+      translations: current.translations.map((t) =>
+        t.locale === code ? { ...t, [field]: value } : t,
+      ),
+    }));
   };
 
   const agePreview = useMemo(() => {
@@ -224,8 +308,11 @@ export function ActivityEditor({
     try {
       payload = activityFormIntoRequest(form, locale);
     } catch (error) {
-      const errorTab = detectErrorTab(form, isEditing);
-      if (errorTab) setActiveTab(errorTab);
+      const target = detectErrorTarget(form, isEditing);
+      if (target) {
+        setActiveTab(target.tab);
+        setActiveLang(target.lang);
+      }
       setErrorMsg(errorMessage(error));
       return;
     }
@@ -250,7 +337,14 @@ export function ActivityEditor({
     }
   };
 
-  const summaryLength = Array.from(form.summary).length;
+  const activeTitle = activeTranslation ? activeTranslation.title : form.title;
+  const activeSummary = activeTranslation ? activeTranslation.summary : form.summary;
+  const activeDescription = activeTranslation
+    ? activeTranslation.description
+    : form.description;
+  const summaryLength = Array.from(activeSummary).length;
+  const activeLangCode = activeLang.toUpperCase();
+  const hasSecondLang = secondaryTranslation !== null;
 
   return (
     <Modal
@@ -300,66 +394,178 @@ export function ActivityEditor({
         noValidate
         className="space-y-6"
       >
-        {/* Editor Tabs */}
-        <div
-          role="tablist"
-          aria-label={tr('Sekcje formularza zajęć', 'Activity form sections')}
-          className="flex flex-wrap gap-1.5 rounded-xl border border-line bg-surface-subtle/60 p-1.5"
-        >
-          {tabs.map((tab) => {
-            const active = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setActiveTab(tab.id)}
-                className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-all cursor-pointer focus-ring ${
-                  active
+        {/* Editor Tabs + compact PL / EN switcher */}
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-surface-subtle/60 p-1.5">
+          <div
+            role="tablist"
+            aria-label={tr('Sekcje formularza zajęć', 'Activity form sections')}
+            className="flex flex-wrap gap-1.5"
+          >
+            {tabs.map((tab) => {
+              const active = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-all cursor-pointer focus-ring ${
+                    active
+                      ? 'bg-brand-500 text-white shadow-xs'
+                      : 'text-ink-secondary hover:bg-surface hover:text-ink'
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  {tab.badge ? (
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums ${
+                        active
+                          ? 'bg-white/20 text-white'
+                          : 'bg-brand-100 text-brand-700'
+                      }`}
+                    >
+                      {tab.badge}
+                    </span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
+
+          <div
+            role="group"
+            aria-label={tr('Język treści oferty', 'Listing content language')}
+            className="inline-flex items-center gap-1 rounded-lg border border-line bg-surface p-0.5"
+          >
+            <button
+              type="button"
+              onClick={() => setActiveLang(primaryLocale)}
+              className={`rounded-md px-2.5 py-1 text-xs font-semibold uppercase transition-colors cursor-pointer focus-ring ${
+                activeLang === primaryLocale
+                  ? 'bg-brand-500 text-white shadow-xs'
+                  : 'text-ink-secondary hover:text-ink'
+              }`}
+            >
+              {primaryLocale.toUpperCase()}
+            </button>
+
+            {secondaryTranslation ? (
+              <div
+                className={`inline-flex items-center rounded-md transition-colors ${
+                  activeLang === secondaryLocale
                     ? 'bg-brand-500 text-white shadow-xs'
-                    : 'text-ink-secondary hover:bg-surface hover:text-ink'
+                    : 'text-ink-secondary hover:text-ink'
                 }`}
               >
-                <span>{tab.label}</span>
-                {tab.badge ? (
+                <button
+                  type="button"
+                  onClick={() => setActiveLang(secondaryLocale)}
+                  className="inline-flex items-center gap-1.5 py-1 pl-2.5 pr-1 text-xs font-semibold uppercase cursor-pointer focus-ring rounded-l-md"
+                >
                   <span
-                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums ${
-                      active
-                        ? 'bg-white/20 text-white'
-                        : 'bg-brand-100 text-brand-700'
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      isTranslationComplete(secondaryTranslation)
+                        ? activeLang === secondaryLocale
+                          ? 'bg-emerald-200'
+                          : 'bg-emerald-500'
+                        : activeLang === secondaryLocale
+                          ? 'bg-amber-200'
+                          : 'bg-amber-500'
                     }`}
-                  >
-                    {tab.badge}
-                  </span>
-                ) : null}
+                    title={
+                      isTranslationComplete(secondaryTranslation)
+                        ? tr('Tłumaczenie kompletne', 'Translation complete')
+                        : tr('Uzupełnij tytuł i opis', 'Complete title and description')
+                    }
+                  />
+                  <span>{secondaryLocale.toUpperCase()}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={removeSecondLanguage}
+                  aria-label={tr(
+                    `Usuń wersję ${secondaryLocale.toUpperCase()}`,
+                    `Remove ${secondaryLocale.toUpperCase()} version`,
+                  )}
+                  title={tr(
+                    `Usuń wersję ${secondaryLocale.toUpperCase()}`,
+                    `Remove ${secondaryLocale.toUpperCase()} version`,
+                  )}
+                  className={`mr-0.5 inline-flex h-5 w-5 items-center justify-center rounded transition-colors cursor-pointer ${
+                    activeLang === secondaryLocale
+                      ? 'text-white/80 hover:bg-white/20 hover:text-white'
+                      : 'text-ink-muted hover:bg-danger-50 hover:text-danger-600'
+                  }`}
+                >
+                  <IconX className="h-3 w-3" />
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={addSecondLanguage}
+                title={tr(
+                  `Dodaj wersję językową: ${activityLanguageLabel(secondaryLocale, locale)}`,
+                  `Add language version: ${activityLanguageLabel(secondaryLocale, locale)}`,
+                )}
+                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-brand-600 transition-colors hover:bg-brand-50 cursor-pointer focus-ring"
+              >
+                <IconPlus className="h-3 w-3" />
+                <span>{secondaryLocale.toUpperCase()}</span>
               </button>
-            );
-          })}
+            )}
+          </div>
         </div>
 
         {/* Tab 1: Basic Info, Age Category & Location */}
         {activeTab === 'basic' ? (
           <div className="space-y-6">
             <section className="space-y-4">
-              <h3 className="text-xs font-semibold uppercase tracking-[0.08em] text-ink-muted">
-                {tr('Podstawowe informacje', 'Basic information')}
-              </h3>
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-xs font-semibold uppercase tracking-[0.08em] text-ink-muted">
+                  {tr('Podstawowe informacje', 'Basic information')}
+                </h3>
+                {hasSecondLang ? (
+                  <Badge tone="brand">
+                    {tr(`Edytujesz: ${activeLangCode}`, `Editing: ${activeLangCode}`)}
+                  </Badge>
+                ) : null}
+              </div>
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="flex flex-col gap-1.5 sm:col-span-2">
                   <label htmlFor="activity-title" className={LABEL_CLASS}>
-                    {tr('Tytuł zajęć *', 'Activity title *')}
+                    {hasSecondLang
+                      ? tr(
+                          `Tytuł zajęć (${activeLangCode}) *`,
+                          `Activity title (${activeLangCode}) *`,
+                        )
+                      : tr('Tytuł zajęć *', 'Activity title *')}
                   </label>
                   <input
                     id="activity-title"
                     type="text"
                     required
-                    value={form.title}
-                    onChange={(event) => updateField('title', event.target.value)}
-                    placeholder={tr(
-                      'np. Warsztaty ceramiczne — grupa początkująca',
-                      'e.g. Ceramics workshop — beginner group',
-                    )}
+                    value={activeTitle}
+                    onChange={(event) => {
+                      if (activeTranslation) {
+                        updateTranslationField(
+                          activeTranslation.locale,
+                          'title',
+                          event.target.value,
+                        );
+                      } else {
+                        updateField('title', event.target.value);
+                      }
+                    }}
+                    placeholder={
+                      activeTranslation && form.title.trim()
+                        ? tr(`Oryginał: ${form.title}`, `Original: ${form.title}`)
+                        : tr(
+                            'np. Warsztaty ceramiczne — grupa początkująca',
+                            'e.g. Ceramics workshop — beginner group',
+                          )
+                    }
                     className={INPUT_CLASS}
                   />
                 </div>
@@ -435,19 +641,25 @@ export function ActivityEditor({
 
                 <div className="flex flex-col gap-1.5">
                   <label htmlFor="activity-slug" className={LABEL_CLASS}>
-                    {tr('Adres URL / slug (opcjonalnie)', 'URL slug (optional)')}
+                    {tr('Link oferty (opcjonalnie)', 'Listing link (optional)')}
                   </label>
-                  <input
-                    id="activity-slug"
-                    type="text"
-                    value={form.slug}
-                    onChange={(event) => updateField('slug', event.target.value)}
-                    placeholder={tr(
-                      'generowany automatycznie z tytułu',
-                      'auto-generated from the title',
-                    )}
-                    className={INPUT_CLASS}
-                  />
+                  <div className="flex h-11 w-full items-center overflow-hidden rounded-[var(--radius-control)] border border-line-strong bg-surface shadow-xs transition-colors duration-150 hover:border-brand-300 focus-within:border-brand-500">
+                    <span className="shrink-0 border-r border-line bg-surface-subtle/70 px-2.5 text-xs font-medium text-ink-muted select-none">
+                      /zajecia/
+                    </span>
+                    <input
+                      id="activity-slug"
+                      type="text"
+                      value={form.slug}
+                      onChange={(event) => updateField('slug', event.target.value)}
+                      onBlur={() => updateField('slug', slugifyInput(form.slug) ?? '')}
+                      placeholder={tr(
+                        'automatycznie z tytułu',
+                        'auto-generated from title',
+                      )}
+                      className="h-full min-w-0 flex-1 bg-transparent px-3 text-sm text-ink placeholder:text-ink-muted focus:outline-none"
+                    />
+                  </div>
                 </div>
               </div>
             </section>
@@ -561,14 +773,26 @@ export function ActivityEditor({
         {activeTab === 'content' ? (
           <div className="space-y-6">
             <section className="space-y-4">
-              <h3 className="text-xs font-semibold uppercase tracking-[0.08em] text-ink-muted">
-                {tr('Opis oferty', 'Listing description')}
-              </h3>
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-xs font-semibold uppercase tracking-[0.08em] text-ink-muted">
+                  {tr('Opis oferty', 'Listing description')}
+                </h3>
+                {hasSecondLang ? (
+                  <Badge tone="brand">
+                    {tr(`Edytujesz: ${activeLangCode}`, `Editing: ${activeLangCode}`)}
+                  </Badge>
+                ) : null}
+              </div>
               <div className="space-y-4">
                 <div className="flex flex-col gap-1.5">
                   <div className="flex items-center justify-between">
                     <label htmlFor="activity-summary" className={LABEL_CLASS}>
-                      {tr('Krótki opis na liście *', 'Short summary for listings *')}
+                      {hasSecondLang
+                        ? tr(
+                            `Krótki opis na liście (${activeLangCode}) *`,
+                            `Short summary for listings (${activeLangCode}) *`,
+                          )
+                        : tr('Krótki opis na liście *', 'Short summary for listings *')}
                     </label>
                     <span
                       className={`text-[11px] tabular-nums ${
@@ -582,26 +806,55 @@ export function ActivityEditor({
                     id="activity-summary"
                     rows={2}
                     required
-                    value={form.summary}
-                    onChange={(event) => updateField('summary', event.target.value)}
-                    placeholder={tr(
-                      'Jedno lub dwa zdania, które zachęcą uczestników na liście wyników.',
-                      'One or two sentences that highlight your activity in search results.',
-                    )}
+                    value={activeSummary}
+                    onChange={(event) => {
+                      if (activeTranslation) {
+                        updateTranslationField(
+                          activeTranslation.locale,
+                          'summary',
+                          event.target.value,
+                        );
+                      } else {
+                        updateField('summary', event.target.value);
+                      }
+                    }}
+                    placeholder={
+                      activeTranslation && form.summary.trim()
+                        ? tr(`Oryginał: ${form.summary}`, `Original: ${form.summary}`)
+                        : tr(
+                            'Jedno lub dwa zdania, które zachęcą uczestników na liście wyników.',
+                            'One or two sentences that highlight your activity in search results.',
+                          )
+                    }
                     className={TEXTAREA_CLASS}
                   />
                 </div>
 
                 <div className="flex flex-col gap-1.5">
                   <label htmlFor="activity-description" className={LABEL_CLASS}>
-                    {tr('Pełny opis zajęć *', 'Full activity description *')}
+                    {hasSecondLang
+                      ? tr(
+                          `Pełny opis zajęć (${activeLangCode}) *`,
+                          `Full activity description (${activeLangCode}) *`,
+                        )
+                      : tr('Pełny opis zajęć *', 'Full activity description *')}
                   </label>
                   <textarea
                     id="activity-description"
                     rows={5}
                     required
-                    value={form.description}
-                    onChange={(event) => updateField('description', event.target.value)}
+                    value={activeDescription}
+                    onChange={(event) => {
+                      if (activeTranslation) {
+                        updateTranslationField(
+                          activeTranslation.locale,
+                          'description',
+                          event.target.value,
+                        );
+                      } else {
+                        updateField('description', event.target.value);
+                      }
+                    }}
                     placeholder={tr(
                       'Program zajęć, dla kogo są przeznaczone, czego uczestnik się nauczy i co zabrać.',
                       'Curriculum, who it is for, what participants will learn, and what to bring.',
@@ -609,6 +862,36 @@ export function ActivityEditor({
                     className={TEXTAREA_CLASS}
                   />
                 </div>
+
+                {activeTranslation &&
+                (form.summary.trim() || form.description.trim()) ? (
+                  <details className="rounded-xl border border-line bg-surface-subtle/50 px-3.5 py-2.5 text-xs">
+                    <summary className="cursor-pointer font-medium text-ink-secondary">
+                      {tr(
+                        `Podgląd tekstu oryginalnego (${primaryLocale.toUpperCase()})`,
+                        `View original text (${primaryLocale.toUpperCase()})`,
+                      )}
+                    </summary>
+                    <div className="mt-2.5 space-y-2 border-t border-line pt-2.5 text-ink-secondary">
+                      {form.summary.trim() ? (
+                        <p>
+                          <strong className="text-ink">
+                            {tr('Krótki opis:', 'Summary:')}
+                          </strong>{' '}
+                          {form.summary}
+                        </p>
+                      ) : null}
+                      {form.description.trim() ? (
+                        <p className="whitespace-pre-line">
+                          <strong className="text-ink">
+                            {tr('Pełny opis:', 'Description:')}
+                          </strong>{' '}
+                          {form.description}
+                        </p>
+                      ) : null}
+                    </div>
+                  </details>
+                ) : null}
               </div>
             </section>
 

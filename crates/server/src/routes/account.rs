@@ -7,7 +7,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use chrono::{Datelike, Utc};
-use kurs_shared::{
+use kursingo_shared::{
     auth::{
         AuthUserResponse, ChangePasswordRequest, DeleteAccountRequest, UpdateAccountProfileRequest,
         normalize_and_validate_display_name, normalize_and_validate_locale, validate_password,
@@ -445,6 +445,38 @@ pub async fn delete_account(
         .await
         .map_err(|err| AppError::Internal(err.into()))?;
 
+    // Prevent deleting the last active administrator account.
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('kursingo_admin_roles'))")
+        .execute(&mut *tx)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+    let is_admin: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM user_roles WHERE user_id = $1 AND role = 'admin')",
+    )
+    .bind(user_id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    if is_admin {
+        let active_admins: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*)::BIGINT
+             FROM user_roles ur
+             INNER JOIN users u ON u.id = ur.user_id
+             WHERE ur.role = 'admin' AND u.is_active = TRUE",
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+        if active_admins <= 1 {
+            return Err(AppError::Conflict(
+                "Nie możesz usunąć konta ostatniego aktywnego administratora.".to_string(),
+            ));
+        }
+    }
+
     // Check if the user owns an organizer profile with upcoming confirmed bookings.
     let organizer_id =
         sqlx::query_scalar::<_, Uuid>("SELECT id FROM organizer_profiles WHERE user_id = $1")
@@ -574,6 +606,9 @@ pub async fn delete_account(
                      instagram_url = NULL,
                      facebook_url = NULL,
                      verified_at = NULL,
+                     verification_status = 'suspended',
+                     verification_note = NULL,
+                     verified_by = NULL,
                      updated_at = NOW()
                  WHERE id = $1",
             )
@@ -617,8 +652,23 @@ pub async fn delete_account(
         .await
         .map_err(|err| AppError::Internal(err.into()))?;
 
-    if preserve_organizer_history {
+    // Keep anonymized user row when organizer history OR immutable admin audit log entries reference it.
+    let has_audit_entries: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM admin_audit_log WHERE actor_user_id = $1)",
+    )
+    .bind(user_id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    if preserve_organizer_history || has_audit_entries {
         let anonymized_email = format!("deleted-{user_id}@deleted.kursingo.local");
+        sqlx::query("DELETE FROM user_roles WHERE user_id = $1")
+            .bind(user_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))?;
+
         sqlx::query(
             "UPDATE users
              SET email = $2,
@@ -703,7 +753,7 @@ mod tests {
                 ..Default::default()
             }
             .normalize(year),
-            Ok(kurs_shared::participants::NormalizedParticipantInput {
+            Ok(kursingo_shared::participants::NormalizedParticipantInput {
                 first_name: "Jan".to_string(),
                 last_name: None,
                 birth_year: Some(year),

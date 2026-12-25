@@ -8,12 +8,12 @@
 use anyhow::anyhow;
 use axum::{
     Json,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
 use chrono::{DateTime, Utc};
-use kurs_shared::{
+use kursingo_shared::{
     admin::CreateModerationReportRequest,
     auth::AccountRole,
     marketplace::{
@@ -31,6 +31,7 @@ use crate::{
     auth::extractors::{AuthenticatedUser, resolve_optional_user},
     config::AppEnv,
     error::AppError,
+    routes::marketplace::{LocaleQuery, resolve_locale},
     state::AppState,
 };
 
@@ -79,6 +80,8 @@ struct ActivityCardRow {
     total_capacity: i64,
     average_rating: Option<f64>,
     reviews_count: i64,
+    organizer_average_rating: Option<f64>,
+    organizer_reviews_count: i64,
 }
 
 fn map_card_row(row: ActivityCardRow) -> Result<ActivitySummary, AppError> {
@@ -96,6 +99,8 @@ fn map_card_row(row: ActivityCardRow) -> Result<ActivitySummary, AppError> {
         organizer_slug: row.organizer_slug,
         organizer_name: row.organizer_name,
         organizer_verified: row.organizer_verified,
+        organizer_average_rating: row.organizer_average_rating,
+        organizer_reviews_count: row.organizer_reviews_count,
         delivery_mode,
         currency: row.currency,
         price_minor: row.price_minor,
@@ -118,10 +123,10 @@ const CARD_SELECT_PREFIX: &str = "\
 SELECT
     a.id,
     a.slug,
-    a.title,
-    a.summary,
+    COALESCE(at_req.title, a.title) AS title,
+    COALESCE(at_req.summary, a.summary) AS summary,
     c.slug AS category_slug,
-    COALESCE(t_pl.name, c.slug) AS category_name,
+    COALESCE(t_req.name, t_pl.name, c.slug) AS category_name,
     o.slug AS organizer_slug,
     o.display_name AS organizer_name,
     (o.verified_at IS NOT NULL) AS organizer_verified,
@@ -138,10 +143,16 @@ SELECT
     COALESCE(g_agg.active_group_count, 0)::BIGINT AS active_group_count,
     COALESCE(g_agg.total_capacity, 0)::BIGINT AS total_capacity,
     r_agg.average_rating,
-    COALESCE(r_agg.reviews_count, 0)::BIGINT AS reviews_count
+    COALESCE(r_agg.reviews_count, 0)::BIGINT AS reviews_count,
+    org_r_agg.organizer_average_rating,
+    COALESCE(org_r_agg.organizer_reviews_count, 0)::BIGINT AS organizer_reviews_count
 FROM activities a
 INNER JOIN categories c ON c.id = a.category_id
 INNER JOIN organizer_profiles o ON o.id = a.organizer_id
+LEFT JOIN activity_translations at_req
+    ON at_req.activity_id = a.id AND at_req.locale = $2
+LEFT JOIN category_translations t_req
+    ON t_req.category_id = c.id AND t_req.locale = $2
 LEFT JOIN category_translations t_pl
     ON t_pl.category_id = c.id AND t_pl.locale = 'pl'
 LEFT JOIN LATERAL (
@@ -166,7 +177,22 @@ LEFT JOIN LATERAL (
         COUNT(*)::BIGINT AS reviews_count
     FROM activity_reviews ar
     WHERE ar.activity_id = a.id
-) r_agg ON TRUE";
+) r_agg ON TRUE
+LEFT JOIN LATERAL (
+    SELECT
+        AVG(combined.rating)::DOUBLE PRECISION AS organizer_average_rating,
+        COUNT(*)::BIGINT AS organizer_reviews_count
+    FROM (
+        SELECT ar2.rating
+        FROM activity_reviews ar2
+        INNER JOIN activities a2 ON a2.id = ar2.activity_id
+        WHERE a2.organizer_id = o.id AND a2.status = 'published'
+        UNION ALL
+        SELECT orv.rating
+        FROM organizer_reviews orv
+        WHERE orv.organizer_id = o.id
+    ) combined
+) org_r_agg ON TRUE";
 
 // ---------------------------------------------------------------------------
 // Public organizer profile
@@ -221,11 +247,13 @@ struct PublicOrganizerReviewRow {
 pub async fn get_public_organizer(
     State(state): State<AppState>,
     Path(slug): Path<String>,
+    Query(params): Query<LocaleQuery>,
 ) -> Result<Response, AppError> {
     if !is_valid_slug(&slug) {
         return Err(AppError::NotFound);
     }
     let pool = require_pg(&state)?;
+    let locale = resolve_locale(params.locale.as_deref(), &state.config.default_locale);
 
     let org = sqlx::query_as::<_, PublicOrganizerRow>(
         "SELECT
@@ -282,6 +310,7 @@ pub async fn get_public_organizer(
         async {
             sqlx::query_as::<_, ActivityCardRow>(sqlx::AssertSqlSafe(sql))
                 .bind(org.id)
+                .bind(&locale)
                 .fetch_all(pool)
                 .await
                 .map_err(|err| AppError::Internal(err.into()))
@@ -302,7 +331,7 @@ pub async fn get_public_organizer(
             sqlx::query_as::<_, PublicOrganizerSessionRow>(
                 "SELECT
                     a.slug AS activity_slug,
-                    a.title AS activity_title,
+                    COALESCE(at_req.title, a.title) AS activity_title,
                     a.cover_image_url,
                     g.name AS group_name,
                     s.starts_at,
@@ -318,6 +347,8 @@ pub async fn get_public_organizer(
                  FROM activity_sessions s
                  INNER JOIN activity_groups g ON g.id = s.group_id
                  INNER JOIN activities a ON a.id = g.activity_id
+                 LEFT JOIN activity_translations at_req
+                    ON at_req.activity_id = a.id AND at_req.locale = $2
                  WHERE a.organizer_id = $1
                    AND a.status = 'published'
                    AND g.is_active = TRUE
@@ -327,6 +358,7 @@ pub async fn get_public_organizer(
                  LIMIT 6",
             )
             .bind(org.id)
+            .bind(&locale)
             .fetch_all(pool)
             .await
             .map_err(|err| AppError::Internal(err.into()))
@@ -341,15 +373,18 @@ pub async fn get_public_organizer(
                     ar.comment,
                     ar.created_at,
                     a.slug AS activity_slug,
-                    a.title AS activity_title
+                    COALESCE(at_req.title, a.title) AS activity_title
                  FROM activity_reviews ar
                  INNER JOIN activities a ON a.id = ar.activity_id
+                 LEFT JOIN activity_translations at_req
+                    ON at_req.activity_id = a.id AND at_req.locale = $2
                  INNER JOIN users u ON u.id = ar.user_id
                  WHERE a.organizer_id = $1 AND a.status = 'published'
                  ORDER BY ar.created_at DESC
                  LIMIT 6",
             )
             .bind(org.id)
+            .bind(&locale)
             .fetch_all(pool)
             .await
             .map_err(|err| AppError::Internal(err.into()))
@@ -1085,9 +1120,11 @@ pub async fn list_favorite_ids(
 pub async fn list_favorites(
     AuthenticatedUser(user): AuthenticatedUser,
     State(state): State<AppState>,
+    Query(params): Query<LocaleQuery>,
 ) -> Result<Json<FavoriteListResponse>, AppError> {
     let pool = require_pg(&state)?;
     let user_id = Uuid::parse_str(&user.id).map_err(|err| AppError::Internal(err.into()))?;
+    let locale = resolve_locale(params.locale.as_deref(), &state.config.default_locale);
 
     let sql = format!(
         "{CARD_SELECT_PREFIX}
@@ -1099,6 +1136,7 @@ pub async fn list_favorites(
     );
     let rows = sqlx::query_as::<_, ActivityCardRow>(sqlx::AssertSqlSafe(sql))
         .bind(user_id)
+        .bind(&locale)
         .fetch_all(pool)
         .await
         .map_err(|err| AppError::Internal(err.into()))?;

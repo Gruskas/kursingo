@@ -42,7 +42,7 @@ mod tests {
     fn health_response_round_trips_json() {
         let payload = HealthResponse {
             status: "ok".to_string(),
-            service: "kurs-server".to_string(),
+            service: "kursingo-server".to_string(),
             version: "0.1.0".to_string(),
             environment: "dev".to_string(),
         };

@@ -16,8 +16,8 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use chrono::{DateTime, NaiveDate, Utc};
-use kurs_shared::cities::{find_city_coords, normalize_pl};
-use kurs_shared::marketplace::{
+use kursingo_shared::cities::{find_city_coords, normalize_pl};
+use kursingo_shared::marketplace::{
     ActivityDetail, ActivityGroupDto, ActivityListQuery, ActivityListResponse, ActivitySessionDto,
     ActivitySort, ActivitySummary, CategorySummary, CitySuggestion, DeliveryModeDto,
     NormalizedActivityQuery, OrganizerSummary, PriceUnitDto, is_valid_slug,
@@ -143,7 +143,7 @@ pub struct LocaleQuery {
     pub locale: Option<String>,
 }
 
-fn resolve_locale(requested: Option<&str>, default_locale: &str) -> String {
+pub(crate) fn resolve_locale(requested: Option<&str>, default_locale: &str) -> String {
     requested
         .map(str::trim)
         .filter(|s| !s.is_empty() && s.len() <= 16)
@@ -378,6 +378,8 @@ struct ActivityListRow {
     organizer_slug: String,
     organizer_name: String,
     organizer_verified: bool,
+    organizer_average_rating: Option<f64>,
+    organizer_reviews_count: i64,
     delivery_mode: String,
     currency: String,
     price_minor: i64,
@@ -427,7 +429,13 @@ fn push_activity_filters(
         qb.push_bind(pattern.to_string());
         qb.push(") ESCAPE '\\' OR normalize_pl_search(o.display_name) LIKE normalize_pl_search(");
         qb.push_bind(pattern.to_string());
-        qb.push(") ESCAPE '\\')");
+        qb.push(
+            ") ESCAPE '\\' OR EXISTS (SELECT 1 FROM activity_translations at_s WHERE at_s.activity_id = a.id AND (normalize_pl_search(at_s.title) LIKE normalize_pl_search(",
+        );
+        qb.push_bind(pattern.to_string());
+        qb.push(") ESCAPE '\\' OR normalize_pl_search(at_s.summary) LIKE normalize_pl_search(");
+        qb.push_bind(pattern.to_string());
+        qb.push(") ESCAPE '\\')))");
     }
 
     if let Some(ref cat_slug) = filter.category_slug {
@@ -580,13 +588,15 @@ pub async fn list_activities(
         "SELECT
             a.id,
             a.slug,
-            a.title,
-            a.summary,
+            COALESCE(at_req.title, a.title) AS title,
+            COALESCE(at_req.summary, a.summary) AS summary,
             c.slug AS category_slug,
             COALESCE(t_req.name, t_pl.name, c.slug) AS category_name,
             o.slug AS organizer_slug,
             o.display_name AS organizer_name,
             (o.verified_at IS NOT NULL) AS organizer_verified,
+            org_r_agg.organizer_average_rating,
+            COALESCE(org_r_agg.organizer_reviews_count, 0)::BIGINT AS organizer_reviews_count,
             a.delivery_mode,
             a.currency,
             a.price_minor,
@@ -624,6 +634,11 @@ pub async fn list_activities(
         );
     }
     list_qb.push(
+        " LEFT JOIN activity_translations at_req
+            ON at_req.activity_id = a.id AND at_req.locale = ",
+    );
+    list_qb.push_bind(filter.locale.clone());
+    list_qb.push(
         " LEFT JOIN category_translations t_req
             ON t_req.category_id = c.id AND t_req.locale = ",
     );
@@ -653,7 +668,22 @@ pub async fn list_activities(
                 COUNT(*)::BIGINT AS reviews_count
             FROM activity_reviews ar
             WHERE ar.activity_id = a.id
-          ) r_agg ON TRUE",
+          ) r_agg ON TRUE
+          LEFT JOIN LATERAL (
+            SELECT
+                AVG(combined.rating)::DOUBLE PRECISION AS organizer_average_rating,
+                COUNT(*)::BIGINT AS organizer_reviews_count
+            FROM (
+                SELECT ar2.rating
+                FROM activity_reviews ar2
+                INNER JOIN activities a2 ON a2.id = ar2.activity_id
+                WHERE a2.organizer_id = o.id AND a2.status = 'published'
+                UNION ALL
+                SELECT orv.rating
+                FROM organizer_reviews orv
+                WHERE orv.organizer_id = o.id
+            ) combined
+          ) org_r_agg ON TRUE",
     );
 
     push_activity_filters(
@@ -724,6 +754,8 @@ pub async fn list_activities(
             organizer_slug: row.organizer_slug,
             organizer_name: row.organizer_name,
             organizer_verified: row.organizer_verified,
+            organizer_average_rating: row.organizer_average_rating,
+            organizer_reviews_count: row.organizer_reviews_count,
             delivery_mode,
             currency: row.currency,
             price_minor: row.price_minor,
@@ -789,6 +821,8 @@ struct ActivityDetailRow {
     is_featured: bool,
     average_rating: Option<f64>,
     reviews_count: i64,
+    organizer_average_rating: Option<f64>,
+    organizer_reviews_count: i64,
 }
 
 #[derive(sqlx::FromRow)]
@@ -844,9 +878,9 @@ pub async fn get_activity(
         "SELECT
             a.id,
             a.slug,
-            a.title,
-            a.summary,
-            a.description,
+            COALESCE(at_req.title, a.title) AS title,
+            COALESCE(at_req.summary, a.summary) AS summary,
+            COALESCE(at_req.description, a.description) AS description,
             c.slug AS category_slug,
             COALESCE(t_req.name, t_pl.name, c.slug) AS category_name,
             o.slug AS organizer_slug,
@@ -857,7 +891,7 @@ pub async fn get_activity(
             o.city AS organizer_city,
             (o.verified_at IS NOT NULL) AS organizer_verified,
             a.delivery_mode,
-            a.locale,
+            COALESCE(at_req.locale, a.locale) AS locale,
             a.currency,
             a.price_minor,
             a.price_unit,
@@ -870,11 +904,15 @@ pub async fn get_activity(
             a.cover_image_url,
             a.is_featured,
             r_agg.average_rating,
-            COALESCE(r_agg.reviews_count, 0)::BIGINT AS reviews_count
+            COALESCE(r_agg.reviews_count, 0)::BIGINT AS reviews_count,
+            org_r_agg.organizer_average_rating,
+            COALESCE(org_r_agg.organizer_reviews_count, 0)::BIGINT AS organizer_reviews_count
          FROM activities a
          INNER JOIN categories c ON c.id = a.category_id
          INNER JOIN organizer_profiles o ON o.id = a.organizer_id
          INNER JOIN users ou ON ou.id = o.user_id AND ou.is_active = TRUE
+         LEFT JOIN activity_translations at_req
+            ON at_req.activity_id = a.id AND at_req.locale = $2
          LEFT JOIN category_translations t_req
             ON t_req.category_id = c.id AND t_req.locale = $2
          LEFT JOIN category_translations t_pl
@@ -886,6 +924,21 @@ pub async fn get_activity(
             FROM activity_reviews ar
             WHERE ar.activity_id = a.id
          ) r_agg ON TRUE
+         LEFT JOIN LATERAL (
+            SELECT
+                AVG(combined.rating)::DOUBLE PRECISION AS organizer_average_rating,
+                COUNT(*)::BIGINT AS organizer_reviews_count
+            FROM (
+                SELECT ar2.rating
+                FROM activity_reviews ar2
+                INNER JOIN activities a2 ON a2.id = ar2.activity_id
+                WHERE a2.organizer_id = o.id AND a2.status = 'published'
+                UNION ALL
+                SELECT orv.rating
+                FROM organizer_reviews orv
+                WHERE orv.organizer_id = o.id
+            ) combined
+         ) org_r_agg ON TRUE
          WHERE a.slug = $1 AND a.status = 'published'",
     )
     .bind(&slug)
@@ -903,7 +956,7 @@ pub async fn get_activity(
     let price_unit = PriceUnitDto::parse(&row.price_unit)
         .ok_or_else(|| AppError::Internal(anyhow!("invalid price_unit in DB")))?;
 
-    let (group_rows, gallery_images) = tokio::try_join!(
+    let (group_rows, gallery_images, extra_locales) = tokio::try_join!(
         async {
             sqlx::query_as::<_, GroupRow>(
                 "SELECT id, name, schedule_label, capacity, starts_on, ends_on
@@ -922,6 +975,18 @@ pub async fn get_activity(
                  FROM activity_images
                  WHERE activity_id = $1
                  ORDER BY sort_order ASC, created_at ASC",
+            )
+            .bind(row.id)
+            .fetch_all(pool)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))
+        },
+        async {
+            sqlx::query_scalar::<_, String>(
+                "SELECT locale FROM activities WHERE id = $1
+                 UNION
+                 SELECT locale FROM activity_translations WHERE activity_id = $1
+                 ORDER BY locale ASC",
             )
             .bind(row.id)
             .fetch_all(pool)
@@ -1022,9 +1087,12 @@ pub async fn get_activity(
                 website_url: row.organizer_website_url,
                 city: row.organizer_city,
                 verified: row.organizer_verified,
+                average_rating: row.organizer_average_rating,
+                reviews_count: row.organizer_reviews_count,
             },
             delivery_mode,
             locale: row.locale,
+            available_locales: extra_locales,
             currency: row.currency,
             price_minor: row.price_minor,
             price_unit,

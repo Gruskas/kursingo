@@ -38,7 +38,7 @@ export function AccountFavoritesTab({
     let active = true;
     setLoading(true);
     Promise.all([
-      getJson<FavoriteListResponse>('/api/v1/favorites'),
+      getJson<FavoriteListResponse>(`/api/v1/favorites?locale=${locale}`),
       getJson<WaitlistListResponse>('/api/v1/waitlist'),
     ])
       .then(([favRes, wlRes]) => {
@@ -55,7 +55,7 @@ export function AccountFavoritesTab({
     return () => {
       active = false;
     };
-  }, [onNotify]);
+  }, [onNotify, locale]);
 
   const leaveWaitlist = async (entryId: string) => {
     if (removingId) return;

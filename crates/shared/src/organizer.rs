@@ -95,14 +95,36 @@ pub struct OrganizerProfileUpdate {
     pub facebook_url: Option<String>,
 }
 
+/// Translated text fields for an activity in a secondary language.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ActivityTranslationDto {
+    pub locale: String,
+    pub title: String,
+    pub summary: String,
+    pub description: String,
+}
+
+fn default_locale_pl() -> String {
+    "pl".to_string()
+}
+
+/// Validates supported activity locales (`pl` or `en`).
+pub fn is_valid_activity_locale(raw: &str) -> bool {
+    matches!(raw, "pl" | "en")
+}
+
 /// Full-replacement payload for organizer activity create/update.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ActivityUpsertRequest {
     #[serde(default)]
     pub slug: Option<String>,
+    #[serde(default)]
+    pub locale: Option<String>,
     pub title: String,
     pub summary: String,
     pub description: String,
+    #[serde(default)]
+    pub translations: Vec<ActivityTranslationDto>,
     pub category_slug: String,
     pub delivery_mode: DeliveryModeDto,
     pub price_minor: i64,
@@ -130,9 +152,11 @@ pub struct ActivityUpsertRequest {
 #[derive(Debug, Clone, PartialEq)]
 pub struct NormalizedActivityUpsert {
     pub slug: Option<String>,
+    pub locale: String,
     pub title: String,
     pub summary: String,
     pub description: String,
+    pub translations: Vec<ActivityTranslationDto>,
     pub category_slug: String,
     pub delivery_mode: DeliveryModeDto,
     pub price_minor: i64,
@@ -148,6 +172,7 @@ pub struct NormalizedActivityUpsert {
 }
 
 pub const MAX_ACTIVITY_DESCRIPTION_CHARS: usize = 15_000;
+pub const MAX_ACTIVITY_TRANSLATIONS: usize = 15;
 pub const MAX_CITY_CHARS: usize = 100;
 pub const MAX_ADDRESS_LINE_CHARS: usize = 200;
 pub const MAX_BIO_CHARS: usize = 5_000;
@@ -290,11 +315,59 @@ impl ActivityUpsertRequest {
             return Err("Galeria zawiera nieprawidłowy adres zdjęcia.");
         }
 
+        let locale = self
+            .locale
+            .map(|l| l.trim().to_ascii_lowercase())
+            .filter(|l| !l.is_empty())
+            .unwrap_or_else(default_locale_pl);
+        if !is_valid_activity_locale(&locale) {
+            return Err("Nieprawidłowy kod języka głównego zajęć.");
+        }
+
+        if self.translations.len() > MAX_ACTIVITY_TRANSLATIONS {
+            return Err("Możesz dodać maksymalnie 15 dodatkowych wersji językowych.");
+        }
+        let mut seen_locales = std::collections::HashSet::with_capacity(self.translations.len() + 1);
+        seen_locales.insert(locale.clone());
+        let mut translations = Vec::with_capacity(self.translations.len());
+        for entry in self.translations {
+            let tr_locale = entry.locale.trim().to_ascii_lowercase();
+            if !is_valid_activity_locale(&tr_locale) {
+                return Err("Nieprawidłowy kod języka tłumaczenia.");
+            }
+            if !seen_locales.insert(tr_locale.clone()) {
+                return Err("Każdy język może zostać dodany tylko raz.");
+            }
+            let tr_title = entry.title.trim().to_string();
+            if tr_title.is_empty() || tr_title.chars().count() > 140 {
+                return Err("Tytuł w dodatkowej wersji językowej jest wymagany (maks. 140 znaków).");
+            }
+            let tr_summary = entry.summary.trim().to_string();
+            if tr_summary.is_empty() || tr_summary.chars().count() > 280 {
+                return Err("Krótki opis w dodatkowej wersji językowej jest wymagany (maks. 280 znaków).");
+            }
+            let tr_description = entry.description.trim().to_string();
+            if tr_description.is_empty() {
+                return Err("Pełny opis w dodatkowej wersji językowej jest wymagany.");
+            }
+            if tr_description.chars().count() > MAX_ACTIVITY_DESCRIPTION_CHARS {
+                return Err("Pełny opis w dodatkowej wersji językowej może mieć maksymalnie 15 000 znaków.");
+            }
+            translations.push(ActivityTranslationDto {
+                locale: tr_locale,
+                title: tr_title,
+                summary: tr_summary,
+                description: tr_description,
+            });
+        }
+
         Ok(NormalizedActivityUpsert {
             slug,
+            locale,
             title,
             summary,
             description,
+            translations,
             category_slug,
             delivery_mode: self.delivery_mode,
             price_minor: self.price_minor,
@@ -316,9 +389,13 @@ impl ActivityUpsertRequest {
 pub struct OrganizerActivitySummary {
     pub id: String,
     pub slug: String,
+    #[serde(default = "default_locale_pl")]
+    pub locale: String,
     pub title: String,
     pub summary: String,
     pub description: String,
+    #[serde(default)]
+    pub translations: Vec<ActivityTranslationDto>,
     pub status: ActivityStatusDto,
     pub category_slug: String,
     pub category_name: String,
@@ -594,9 +671,11 @@ mod tests {
     fn sample_request() -> ActivityUpsertRequest {
         ActivityUpsertRequest {
             slug: None,
+            locale: None,
             title: "  Ceramika dla dzieci ".to_string(),
             summary: "Kreatywne warsztaty".to_string(),
             description: "Opis".to_string(),
+            translations: Vec::new(),
             category_slug: " ART ".to_string(),
             delivery_mode: DeliveryModeDto::InPerson,
             price_minor: 9500,
@@ -687,5 +766,52 @@ mod tests {
         let mut bad_cover = sample_request();
         bad_cover.cover_image_url = Some("https://evil.example/track.jpg".to_string());
         assert!(bad_cover.normalize().is_err());
+    }
+
+    #[test]
+    fn validates_activity_translations() {
+        let mut with_en = sample_request();
+        with_en.locale = Some(" PL ".to_string());
+        with_en.translations = vec![ActivityTranslationDto {
+            locale: " EN ".to_string(),
+            title: " Ceramics for kids ".to_string(),
+            summary: " Creative workshop ".to_string(),
+            description: " Full description ".to_string(),
+        }];
+        let normalized = with_en.normalize().expect("valid translation");
+        assert_eq!(normalized.locale, "pl");
+        assert_eq!(normalized.translations.len(), 1);
+        assert_eq!(normalized.translations[0].locale, "en");
+        assert_eq!(normalized.translations[0].title, "Ceramics for kids");
+
+        // Duplicate primary locale rejected
+        let mut dup_primary = sample_request();
+        dup_primary.translations = vec![ActivityTranslationDto {
+            locale: "pl".to_string(),
+            title: "T".to_string(),
+            summary: "S".to_string(),
+            description: "D".to_string(),
+        }];
+        assert!(dup_primary.normalize().is_err());
+
+        // Invalid locale code rejected
+        let mut bad_locale = sample_request();
+        bad_locale.translations = vec![ActivityTranslationDto {
+            locale: "english".to_string(),
+            title: "T".to_string(),
+            summary: "S".to_string(),
+            description: "D".to_string(),
+        }];
+        assert!(bad_locale.normalize().is_err());
+
+        // Missing description rejected
+        let mut empty_desc = sample_request();
+        empty_desc.translations = vec![ActivityTranslationDto {
+            locale: "en".to_string(),
+            title: "T".to_string(),
+            summary: "S".to_string(),
+            description: "   ".to_string(),
+        }];
+        assert!(empty_desc.normalize().is_err());
     }
 }

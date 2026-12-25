@@ -156,6 +156,27 @@ html.theme-switching *::after {
   transition: none !important;
 }
 
+/* Smooth PL <-> EN language switch transitions (matches Klient <-> Organizator motion) */
+html.locale-leaving main,
+html.locale-leaving footer {
+  animation: modeStageLeave 130ms cubic-bezier(0.4, 0, 1, 1) forwards;
+  pointer-events: none;
+}
+
+html.locale-entering main,
+html.locale-entering footer {
+  animation: modeStageEnter 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+html.locale-leaving header nav {
+  animation: modeNavFadeOut 110ms ease-out forwards;
+  pointer-events: none;
+}
+
+html.locale-entering header nav {
+  animation: modeNavFadeIn 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 @utility focus-ring {
   outline: none;
   &:focus-visible {
@@ -372,7 +393,13 @@ html.scroll-reveal-ready .scroll-reveal.is-revealed {
   .mode-stage-leave-to-customer,
   .mode-stage-enter-to-customer,
   .mode-nav-fade-out,
-  .mode-nav-fade-in {
+  .mode-nav-fade-in,
+  html.locale-leaving main,
+  html.locale-entering main,
+  html.locale-leaving footer,
+  html.locale-entering footer,
+  html.locale-leaving header nav,
+  html.locale-entering header nav {
     animation: none !important;
   }
 }

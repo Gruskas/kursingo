@@ -1,22 +1,22 @@
 services:
   postgres:
     image: postgres:17-alpine
-    container_name: kurs-postgres
+    container_name: kursingo-postgres
     restart: unless-stopped
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:-kurs_dev}
-      POSTGRES_USER: ${POSTGRES_USER:-kurs}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-kurs_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-kursingo_dev}
+      POSTGRES_USER: ${POSTGRES_USER:-kursingo}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-kursingo_dev_password}
       TZ: UTC
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
-      - kurs_pg_data:/var/lib/postgresql/data
+      - kursingo_pg_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-kurs} -d ${POSTGRES_DB:-kurs_dev}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-kursingo} -d ${POSTGRES_DB:-kursingo_dev}"]
       interval: 5s
       timeout: 5s
       retries: 10
 
 volumes:
-  kurs_pg_data:
+  kursingo_pg_data:

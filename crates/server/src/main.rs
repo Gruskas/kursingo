@@ -119,7 +119,7 @@ async fn main() -> anyhow::Result<()> {
             {
                 anyhow::bail!(
                     "Brak DATABASE_URL w trybie dev, a ta binarka została zbudowana bez feature 'embedded-db'. \
-                     Uruchom aplikację przez .\\start.ps1 lub `cargo run -p kurs-server --features embedded-db`, \
+                     Uruchom aplikację przez `just` (lub `node scripts/dev.mjs`) albo `cargo run -p kursingo-server --features embedded-db`, \
                      ustaw DATABASE_URL w .env, albo jawnie włącz ALLOW_IN_MEMORY_DB=1 (tylko do testów)."
                 );
             }
@@ -157,7 +157,7 @@ async fn main() -> anyhow::Result<()> {
         env = app_config.env.as_str(),
         locale = %app_config.default_locale,
         currency = %app_config.default_currency,
-        "kurs-server listening"
+        "kursingo-server listening"
     );
 
     let serve_result = axum::serve(
@@ -181,18 +181,31 @@ async fn main() -> anyhow::Result<()> {
     Ok(())
 }
 
-fn build_router(state: AppState) -> Router {
+pub(crate) fn build_router(state: AppState) -> Router {
     let is_dev = state.config.env == AppEnv::Dev;
     let cors_allowed_origins = state.config.cors_allowed_origins.clone();
     let csrf_config = security::CsrfConfig::new(cors_allowed_origins.clone(), !is_dev);
     let proxy_hops = state.config.trusted_proxy_hops;
 
-    let auth_limiter =
-        rate_limit::RateLimiter::with_trusted_proxy_hops(15, Duration::from_secs(60), proxy_hops);
-    let upload_limiter =
-        rate_limit::RateLimiter::with_trusted_proxy_hops(20, Duration::from_secs(60), proxy_hops);
-    let action_limiter =
-        rate_limit::RateLimiter::with_trusted_proxy_hops(30, Duration::from_secs(60), proxy_hops);
+    let auth_limiter = rate_limit::RateLimiter::with_trusted_proxy_hops(
+        if is_dev { 600 } else { 15 },
+        Duration::from_secs(60),
+        proxy_hops,
+    );
+    let upload_limiter = rate_limit::RateLimiter::with_trusted_proxy_hops(
+        if is_dev { 600 } else { 20 },
+        Duration::from_secs(60),
+        proxy_hops,
+    );
+    let action_limiter = rate_limit::RateLimiter::with_trusted_proxy_hops(
+        if is_dev { 600 } else { 30 },
+        Duration::from_secs(60),
+        proxy_hops,
+    );
+    let admin_read_limiter =
+        rate_limit::RateLimiter::with_trusted_proxy_hops(120, Duration::from_secs(60), proxy_hops);
+    let admin_write_limiter =
+        rate_limit::RateLimiter::with_trusted_proxy_hops(40, Duration::from_secs(60), proxy_hops);
 
     let router = Router::new()
         .route("/health", get(health_check))
@@ -471,44 +484,9 @@ fn build_router(state: AppState) -> Router {
                     upload_routes::MAX_UPLOAD_BYTES + 1024,
                 )),
         )
-        .route("/api/v1/admin/overview", get(admin_routes::overview))
-        .route("/api/v1/admin/users", get(admin_routes::list_users))
-        .route(
-            "/api/v1/admin/users/{id}/active",
-            put(admin_routes::set_user_active),
-        )
-        .route(
-            "/api/v1/admin/organizers",
-            get(admin_routes::list_organizers),
-        )
-        .route(
-            "/api/v1/admin/organizers/{id}/verify",
-            put(admin_routes::set_organizer_verified),
-        )
-        .route(
-            "/api/v1/admin/activities",
-            get(admin_routes::list_activities),
-        )
-        .route(
-            "/api/v1/admin/activities/{id}/featured",
-            put(admin_routes::set_activity_featured),
-        )
-        .route(
-            "/api/v1/admin/activities/{id}/status",
-            put(admin_routes::set_activity_status),
-        )
-        .route(
-            "/api/v1/admin/categories",
-            get(admin_routes::list_categories).post(admin_routes::create_category),
-        )
-        .route(
-            "/api/v1/admin/categories/{id}",
-            put(admin_routes::update_category),
-        )
-        .route("/api/v1/admin/reports", get(admin_routes::list_reports))
-        .route(
-            "/api/v1/admin/reports/{id}",
-            put(admin_routes::resolve_report),
+        .nest(
+            "/api/v1/admin",
+            admin_routes::router(state.clone(), admin_read_limiter, admin_write_limiter),
         )
         .route(
             "/uploads/{filename}",
@@ -638,7 +616,7 @@ fn build_cors_layer(origins: &[String]) -> Option<CorsLayer> {
 
 fn init_tracing() {
     let filter = EnvFilter::try_from_default_env()
-        .unwrap_or_else(|_| EnvFilter::new("info,kurs_server=debug,tower_http=info"));
+        .unwrap_or_else(|_| EnvFilter::new("info,kursingo_server=debug,tower_http=info"));
 
     fmt().with_env_filter(filter).with_target(true).init();
 }

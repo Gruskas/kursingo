@@ -6,10 +6,16 @@ import {
   priceInputValue,
   priceUnitSuffixPl,
 } from '@/lib/format';
-import { getCurrentLocale, trLocale, type Locale } from '@/lib/i18n';
+import {
+  activityLanguageLabel,
+  getCurrentLocale,
+  trLocale,
+  type Locale,
+} from '@/lib/i18n';
 import type { BadgeTone } from '@/components/design-system/Badge';
 import type {
   ActivityStatusDto,
+  ActivityTranslationDto,
   ActivityUpsertRequest,
   BookingStatus,
   CategorySummary,
@@ -118,9 +124,11 @@ export interface InitialGroupDraft {
 export interface ActivityForm {
   id: string | null;
   slug: string;
+  locale: string;
   title: string;
   summary: string;
   description: string;
+  translations: ActivityTranslationDto[];
   categorySlug: string;
   deliveryMode: string;
   priceZloty: string;
@@ -255,9 +263,11 @@ export function newActivityForm(
   return {
     id: null,
     slug: '',
+    locale,
     title: '',
     summary: '',
     description: '',
+    translations: [],
     categorySlug: categories[0]?.slug ?? '',
     deliveryMode: 'in_person',
     priceZloty: '',
@@ -286,9 +296,16 @@ export function activityFormFromSummary(
   return {
     id: activity.id,
     slug: activity.slug,
+    locale: (activity.locale ?? 'pl').toLowerCase(),
     title: activity.title,
     summary: activity.summary,
     description: activity.description,
+    translations: (activity.translations ?? []).map((t) => ({
+      locale: t.locale.toLowerCase(),
+      title: t.title,
+      summary: t.summary,
+      description: t.description,
+    })),
     categorySlug: activity.category_slug,
     deliveryMode: activity.delivery_mode,
     priceZloty: priceInputValue(activity.price_minor),
@@ -305,6 +322,37 @@ export function activityFormFromSummary(
     status: activity.status,
     initialGroups: [],
   };
+}
+
+const POLISH_SLUG_MAP: Record<string, string> = {
+  ą: 'a',
+  ć: 'c',
+  ę: 'e',
+  ł: 'l',
+  ń: 'n',
+  ó: 'o',
+  ś: 's',
+  ź: 'z',
+  ż: 'z',
+};
+
+/** Converts arbitrary user input into a valid URL slug (`a-z`, `0-9`, `-`), or `null` if empty. */
+export function slugifyInput(raw: string): string | null {
+  const trimmed = raw
+    .trim()
+    .replace(/^https?:\/\/[^/]+/i, '')
+    .replace(/^\/?zajecia\//i, '');
+  if (!trimmed) return null;
+  const ascii = trimmed
+    .toLowerCase()
+    .replace(/[ąćęłńóśźż]/g, (ch) => POLISH_SLUG_MAP[ch] ?? ch)
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 120)
+    .replace(/-+$/g, '');
+  return ascii || null;
 }
 
 export function trimmedOption(raw: string): string | null {
@@ -446,6 +494,50 @@ export function validateActivityRequest(
     const error = validateGroup(group, locale);
     if (error) return error;
   }
+  const primaryLocale = (request.locale ?? 'pl').trim().toLowerCase();
+  const seenLocales = new Set<string>([primaryLocale]);
+  for (const translation of request.translations ?? []) {
+    const code = translation.locale.trim().toLowerCase();
+    const langLabel = activityLanguageLabel(code, locale);
+    if (code !== 'pl' && code !== 'en') {
+      return trLocale(
+        locale,
+        'Obsługiwane wersje językowe to wyłącznie polski (PL) i angielski (EN).',
+        'Only Polish (PL) and English (EN) language versions are supported.',
+      );
+    }
+    if (seenLocales.has(code)) {
+      return trLocale(
+        locale,
+        `Język ${langLabel} został już dodany.`,
+        `Language ${langLabel} has already been added.`,
+      );
+    }
+    seenLocales.add(code);
+    const tTitle = translation.title.trim();
+    if (tTitle === '' || Array.from(tTitle).length > 140) {
+      return trLocale(
+        locale,
+        `Podaj tytuł zajęć dla języka: ${langLabel} (maks. 140 znaków).`,
+        `Enter an activity title for ${langLabel} (max 140 characters).`,
+      );
+    }
+    const tSummary = translation.summary.trim();
+    if (tSummary === '' || Array.from(tSummary).length > 280) {
+      return trLocale(
+        locale,
+        `Podaj krótki opis dla języka: ${langLabel} (maks. 280 znaków).`,
+        `Enter a short summary for ${langLabel} (max 280 characters).`,
+      );
+    }
+    if (translation.description.trim() === '') {
+      return trLocale(
+        locale,
+        `Podaj pełny opis zajęć dla języka: ${langLabel}.`,
+        `Enter a full description for ${langLabel}.`,
+      );
+    }
+  }
   return null;
 }
 
@@ -494,10 +586,17 @@ export function activityFormIntoRequest(
   }
 
   const request: ActivityUpsertRequest = {
-    slug: trimmedOption(form.slug),
+    slug: slugifyInput(form.slug),
+    locale: form.locale.trim().toLowerCase() || 'pl',
     title: form.title,
     summary: form.summary,
     description: form.description,
+    translations: form.translations.map((t) => ({
+      locale: t.locale.trim().toLowerCase(),
+      title: t.title,
+      summary: t.summary,
+      description: t.description,
+    })),
     category_slug: form.categorySlug,
     delivery_mode: form.deliveryMode as DeliveryModeDto,
     price_minor: priceMinor,
@@ -524,9 +623,11 @@ export function activityRequestFromSummary(
 ): ActivityUpsertRequest {
   const request: ActivityUpsertRequest = {
     slug: activity.slug,
+    locale: activity.locale ?? 'pl',
     title: activity.title,
     summary: activity.summary,
     description: activity.description,
+    translations: activity.translations ?? [],
     category_slug: activity.category_slug,
     delivery_mode: activity.delivery_mode,
     price_minor: activity.price_minor,

@@ -25,7 +25,11 @@ import {
   IconUtensils,
 } from '@/components/design-system/icons';
 import { Section, SectionHeading } from '@/components/design-system/Layout';
-import { formatAgeRangeOr, resultsCountLabel } from '@/lib/format';
+import {
+  formatAgeRangeOr,
+  formatScheduleLabel,
+  resultsCountLabel,
+} from '@/lib/format';
 import { translateCategoryDescription, translateCategoryName } from '@/lib/i18n';
 import type { ActivitySummary, CategorySummary } from '@/lib/types';
 import { useAuth } from '@/providers/AuthProvider';
@@ -577,7 +581,8 @@ export function BenefitsSection({ activities }: { activities: ActivitySummary[] 
                         {sampleFirst.title}
                       </p>
                       <p className="truncate text-xs text-ink-muted">
-                        {sampleFirst.next_schedule_label ?? sampleFirst.organizer_name}
+                        {formatScheduleLabel(sampleFirst.next_schedule_label, locale) ??
+                          sampleFirst.organizer_name}
                       </p>
                     </div>
                   </div>
@@ -598,7 +603,8 @@ export function BenefitsSection({ activities }: { activities: ActivitySummary[] 
                         {sampleSecond.title}
                       </p>
                       <p className="truncate text-xs text-ink-muted">
-                        {sampleSecond.next_schedule_label ?? sampleSecond.organizer_name}
+                        {formatScheduleLabel(sampleSecond.next_schedule_label, locale) ??
+                          sampleSecond.organizer_name}
                       </p>
                     </div>
                   </div>

@@ -22,9 +22,11 @@ import {
   ScrollProgressBar,
 } from '@/components/ParallaxBackdrop';
 import { getJson } from '@/lib/api';
+import type { Locale } from '@/lib/i18n';
 import type { ActivityListResponse, ActivitySummary, CategorySummary } from '@/lib/types';
 import { useHomeParallax } from '@/lib/useHomeParallax';
 import { modeNavFadeClass, modeStageClass, useAuth } from '@/providers/AuthProvider';
+import { useLocale } from '@/providers/LocaleProvider';
 
 const OrganizerHomeView = dynamic(
   () =>
@@ -41,13 +43,19 @@ export interface ClientHomeCache {
   totalActivities: number;
 }
 
-let clientHomeCache: ClientHomeCache | null = null;
+const clientHomeCacheByLocale: Partial<Record<Locale, ClientHomeCache>> = {};
 
 function ClientHomeView({ initialData }: { initialData?: ClientHomeCache | null }) {
   const auth = useAuth();
+  const { locale } = useLocale();
   const stageRef = useRef<HTMLDivElement>(null);
 
-  const seed = initialData ?? clientHomeCache;
+  const seed =
+    clientHomeCacheByLocale[locale] ??
+    (locale === 'pl' ? initialData : null) ??
+    initialData ??
+    clientHomeCacheByLocale.pl ??
+    null;
 
   const [categories, setCategories] = useState<CategorySummary[]>(
     () => seed?.categories ?? [],
@@ -64,26 +72,41 @@ function ClientHomeView({ initialData }: { initialData?: ClientHomeCache | null 
   const [loading, setLoading] = useState(() => !seed);
 
   useEffect(() => {
-    if (initialData) {
-      clientHomeCache = initialData;
+    if (initialData && !clientHomeCacheByLocale.pl) {
+      clientHomeCacheByLocale.pl = initialData;
+    }
+
+    const cached = clientHomeCacheByLocale[locale];
+    if (cached) {
+      setCategories(cached.categories);
+      setActivities(cached.activities);
+      setAvailableCities(cached.availableCities);
+      setTotalActivities(cached.totalActivities);
+      setLoading(false);
       return;
     }
 
     const controller = new AbortController();
 
     Promise.all([
-      getJson<CategorySummary[]>('/api/v1/categories', { signal: controller.signal }),
-      getJson<ActivityListResponse>('/api/v1/activities?per_page=24', {
+      getJson<CategorySummary[]>(`/api/v1/categories?locale=${locale}`, {
         signal: controller.signal,
       }),
+      getJson<ActivityListResponse>(
+        `/api/v1/activities?per_page=24&locale=${locale}`,
+        {
+          signal: controller.signal,
+        },
+      ),
     ])
       .then(([cats, list]) => {
-        clientHomeCache = {
+        const nextCache: ClientHomeCache = {
           categories: cats,
           activities: list.items,
           availableCities: list.available_cities,
           totalActivities: list.total,
         };
+        clientHomeCacheByLocale[locale] = nextCache;
         setCategories(cats);
         setActivities(list.items);
         setAvailableCities(list.available_cities);
@@ -97,7 +120,7 @@ function ClientHomeView({ initialData }: { initialData?: ClientHomeCache | null 
       });
 
     return () => controller.abort();
-  }, [initialData]);
+  }, [initialData, locale]);
 
   useHomeParallax(stageRef, `${loading ? 0 : 1}-${categories.length}-${activities.length}`);
 

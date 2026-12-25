@@ -549,3 +549,201 @@ export function priceInputValue(priceMinor: number): string {
   const cents = Math.abs(priceMinor % 100);
   return cents === 0 ? String(major) : `${major},${pad2(cents)}`;
 }
+
+const SCHEDULE_WORD_RE = /([A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż]+)(\.(?![A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż]))?/g;
+
+const PL_TO_EN_DAY_ABBREVS: Record<string, string> = {
+  pon: 'Mon',
+  pn: 'Mon',
+  wt: 'Tue',
+  śr: 'Wed',
+  sr: 'Wed',
+  czw: 'Thu',
+  cz: 'Thu',
+  pt: 'Fri',
+  piąt: 'Fri',
+  piat: 'Fri',
+  sob: 'Sat',
+  sb: 'Sat',
+  niedz: 'Sun',
+  ndz: 'Sun',
+  nd: 'Sun',
+};
+
+const PL_TO_EN_WORDS: Record<string, string> = {
+  poniedziałek: 'Monday',
+  poniedzialek: 'Monday',
+  poniedziałku: 'Monday',
+  poniedzialku: 'Monday',
+  poniedziałki: 'Mondays',
+  poniedzialki: 'Mondays',
+  wtorek: 'Tuesday',
+  wtorku: 'Tuesday',
+  wtorki: 'Tuesdays',
+  środa: 'Wednesday',
+  sroda: 'Wednesday',
+  środę: 'Wednesday',
+  srode: 'Wednesday',
+  środzie: 'Wednesday',
+  srodzie: 'Wednesday',
+  środy: 'Wednesdays',
+  srody: 'Wednesdays',
+  czwartek: 'Thursday',
+  czwartku: 'Thursday',
+  czwartki: 'Thursdays',
+  piątek: 'Friday',
+  piatek: 'Friday',
+  piątku: 'Friday',
+  piatku: 'Friday',
+  piątki: 'Fridays',
+  piatki: 'Fridays',
+  sobota: 'Saturday',
+  sobotę: 'Saturday',
+  sobote: 'Saturday',
+  sobocie: 'Saturday',
+  soboty: 'Saturdays',
+  niedziela: 'Sunday',
+  niedzielę: 'Sunday',
+  niedziele: 'Sundays',
+  niedzieli: 'Sunday',
+  codziennie: 'Daily',
+  indywidualnie: 'Individual schedule',
+  popołudnia: 'afternoons',
+  popoludnia: 'afternoons',
+  poranki: 'mornings',
+  wieczory: 'evenings',
+};
+
+const EN_TO_PL_DAY_ABBREVS: Record<string, string> = {
+  mon: 'Pon',
+  tue: 'Wt',
+  tues: 'Wt',
+  wed: 'Śr',
+  thu: 'Czw',
+  thur: 'Czw',
+  thurs: 'Czw',
+  fri: 'Pt',
+  sat: 'Sob',
+  sun: 'Niedz',
+};
+
+const EN_TO_PL_WORDS: Record<string, string> = {
+  monday: 'Poniedziałek',
+  mondays: 'Poniedziałki',
+  tuesday: 'Wtorek',
+  tuesdays: 'Wtorki',
+  wednesday: 'Środa',
+  wednesdays: 'Środy',
+  thursday: 'Czwartek',
+  thursdays: 'Czwartki',
+  friday: 'Piątek',
+  fridays: 'Piątki',
+  saturday: 'Sobota',
+  saturdays: 'Soboty',
+  sunday: 'Niedziela',
+  sundays: 'Niedziele',
+  daily: 'Codziennie',
+  weekdays: 'Dni powszednie',
+  weekends: 'Weekendy',
+  afternoons: 'popołudnia',
+  mornings: 'poranki',
+  evenings: 'wieczory',
+};
+
+const EN_DAY_TOKEN_GROUP =
+  '(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun|Mondays?|Tuesdays?|Wednesdays?|Thursdays?|Fridays?|Saturdays?|Sundays?)';
+const PL_DAY_TOKEN_GROUP =
+  '(?:Pon|Wt|Śr|Czw|Pt|Sob|Niedz|Poniedziałek|Poniedziałki|Wtorek|Wtorki|Środa|Środy|Czwartek|Czwartki|Piątek|Piątki|Sobota|Soboty|Niedziela|Niedziele)';
+
+const PL_TO_EN_PHRASES: Array<[RegExp, string]> = [
+  [/(^|[^A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż])elastyczny\s+(?:grafik|harmonogram)(?=$|[^A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż])/gi, '$1Flexible schedule'],
+  [/(^|[^A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż])(?:termin\s+)?do\s+ustalenia(?=$|[^A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż])/gi, '$1By arrangement'],
+  [/(^|[^A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż])(?:w\s+)?dni\s+powszednie(?=$|[^A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż])/gi, '$1Weekdays'],
+  [/(^|[^A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż])(?:w\s+)?weekendy(?=$|[^A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż])/gi, '$1Weekends'],
+];
+
+const EN_TO_PL_PHRASES: Array<[RegExp, string]> = [
+  [/(^|[^A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż])flexible\s+schedule(?=$|[^A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż])/gi, '$1Elastyczny grafik'],
+  [/(^|[^A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż])by\s+arrangement(?=$|[^A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż])/gi, '$1Do ustalenia'],
+  [/(^|[^A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż])individual\s+schedule(?=$|[^A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż])/gi, '$1Indywidualnie'],
+];
+
+const EN_DAY_CONJUNCTION_RE = new RegExp(
+  `(${EN_DAY_TOKEN_GROUP})\\s+i\\s+(?=${EN_DAY_TOKEN_GROUP}(?:$|[^A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż]))`,
+  'g',
+);
+const EN_DAY_PREPOSITION_RE = new RegExp(
+  `(^|[^A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż])(w)\\s+(?=${EN_DAY_TOKEN_GROUP}(?:$|[^A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż]))`,
+  'gi',
+);
+const PL_DAY_CONJUNCTION_RE = new RegExp(
+  `(${PL_DAY_TOKEN_GROUP})\\s+(?:&|and)\\s+(?=${PL_DAY_TOKEN_GROUP}(?:$|[^A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż]))`,
+  'gi',
+);
+const PL_DAY_PREPOSITION_RE = new RegExp(
+  `(^|[^A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż])(on)\\s+(?=${PL_DAY_TOKEN_GROUP}(?:$|[^A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż]))`,
+  'gi',
+);
+
+function preserveInitialCase(source: string, replacement: string): string {
+  const first = source[0];
+  if (!first) return replacement;
+  if (first === first.toLowerCase() && first !== first.toUpperCase()) {
+    return replacement[0].toLowerCase() + replacement.slice(1);
+  }
+  return replacement;
+}
+
+/**
+ * Localizes free-text group schedule labels (weekday names/abbreviations and
+ * common schedule phrases) between Polish and English.
+ */
+export function formatScheduleLabel(
+  raw: string | null | undefined,
+  locale: Locale = getCurrentLocale(),
+): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  let text = trimmed;
+  if (locale === 'en') {
+    for (const [pattern, replacement] of PL_TO_EN_PHRASES) {
+      text = text.replace(pattern, replacement);
+    }
+    text = text.replace(SCHEDULE_WORD_RE, (match, word: string, dot?: string) => {
+      const lower = word.toLowerCase();
+      const abbrev = PL_TO_EN_DAY_ABBREVS[lower];
+      if (abbrev) return abbrev;
+      const full = PL_TO_EN_WORDS[lower];
+      if (full) return `${full}${dot ?? ''}`;
+      return match;
+    });
+    text = text.replace(EN_DAY_CONJUNCTION_RE, '$1 & ');
+    text = text.replace(
+      EN_DAY_PREPOSITION_RE,
+      (_, prefix: string, prep: string) =>
+        `${prefix}${preserveInitialCase(prep, 'On')} `,
+    );
+    return text;
+  }
+
+  for (const [pattern, replacement] of EN_TO_PL_PHRASES) {
+    text = text.replace(pattern, replacement);
+  }
+  text = text.replace(SCHEDULE_WORD_RE, (match, word: string, dot?: string) => {
+    const lower = word.toLowerCase();
+    const abbrev = EN_TO_PL_DAY_ABBREVS[lower];
+    if (abbrev) return abbrev;
+    const full = EN_TO_PL_WORDS[lower];
+    if (full) return `${full}${dot ?? ''}`;
+    return match;
+  });
+  text = text.replace(PL_DAY_CONJUNCTION_RE, '$1 i ');
+  text = text.replace(
+    PL_DAY_PREPOSITION_RE,
+    (_, prefix: string, prep: string) =>
+      `${prefix}${preserveInitialCase(prep, 'W')} `,
+  );
+  return text;
+}

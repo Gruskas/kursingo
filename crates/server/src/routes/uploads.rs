@@ -23,7 +23,7 @@ use image::{
     codecs::{jpeg::JpegEncoder, webp::WebPEncoder},
     imageops::FilterType,
 };
-use kurs_shared::{
+use kursingo_shared::{
     auth::{AccountRole, AuthUserResponse},
     organizer::UploadedImageResponse,
 };

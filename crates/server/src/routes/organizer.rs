@@ -10,13 +10,13 @@ use axum::{
     http::StatusCode,
 };
 use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveDateTime, NaiveTime, Utc};
-use kurs_shared::{
+use kursingo_shared::{
     auth::{AccountRole, AuthUserResponse},
     booking::BookingStatus,
     marketplace::{DeliveryModeDto, PriceUnitDto, is_valid_slug},
     organizer::{
-        ActivityStatusDto, ActivityUpsertRequest, GroupUpsertRequest, MAX_BIO_CHARS,
-        MAX_CITY_CHARS, NormalizedActivityUpsert, OrganizerActivityDetail,
+        ActivityStatusDto, ActivityTranslationDto, ActivityUpsertRequest, GroupUpsertRequest,
+        MAX_BIO_CHARS, MAX_CITY_CHARS, NormalizedActivityUpsert, OrganizerActivityDetail,
         OrganizerActivityListResponse, OrganizerActivitySummary, OrganizerDailyBookings,
         OrganizerDashboardEvent, OrganizerDashboardKpis, OrganizerDashboardResponse,
         OrganizerDashboardSession, OrganizerGroupDto, OrganizerProfileDto, OrganizerProfileUpdate,
@@ -46,6 +46,7 @@ macro_rules! activity_summary_select {
         "SELECT
     a.id,
     a.slug,
+    a.locale,
     a.title,
     a.summary,
     a.description,
@@ -505,6 +506,7 @@ pub async fn update_profile(
 struct OrganizerActivityRow {
     id: Uuid,
     slug: String,
+    locale: String,
     title: String,
     summary: String,
     description: String,
@@ -529,7 +531,19 @@ struct OrganizerActivityRow {
     updated_at: DateTime<Utc>,
 }
 
-fn map_activity_row(row: OrganizerActivityRow) -> Result<OrganizerActivitySummary, AppError> {
+#[derive(sqlx::FromRow)]
+struct ActivityTranslationRow {
+    activity_id: Uuid,
+    locale: String,
+    title: String,
+    summary: String,
+    description: String,
+}
+
+fn map_activity_row(
+    row: OrganizerActivityRow,
+    translations: Vec<ActivityTranslationDto>,
+) -> Result<OrganizerActivitySummary, AppError> {
     let status = ActivityStatusDto::parse(&row.status)
         .ok_or_else(|| AppError::Internal(anyhow!("invalid activity status in DB")))?;
     let delivery_mode = DeliveryModeDto::parse(&row.delivery_mode)
@@ -540,9 +554,11 @@ fn map_activity_row(row: OrganizerActivityRow) -> Result<OrganizerActivitySummar
     Ok(OrganizerActivitySummary {
         id: row.id.to_string(),
         slug: row.slug,
+        locale: row.locale,
         title: row.title,
         summary: row.summary,
         description: row.description,
+        translations,
         status,
         category_slug: row.category_slug,
         category_name: row.category_name,
@@ -584,6 +600,67 @@ async fn replace_activity_gallery(
         .bind(activity_id)
         .bind(image_url)
         .bind(i16::try_from(idx).unwrap_or(i16::MAX))
+        .execute(&mut **tx)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+    }
+
+    Ok(())
+}
+
+async fn load_activity_translations_map(
+    pool: &PgPool,
+    activity_ids: &[Uuid],
+) -> Result<HashMap<Uuid, Vec<ActivityTranslationDto>>, AppError> {
+    if activity_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let rows = sqlx::query_as::<_, ActivityTranslationRow>(
+        "SELECT activity_id, locale, title, summary, description
+         FROM activity_translations
+         WHERE activity_id = ANY($1)
+         ORDER BY locale ASC",
+    )
+    .bind(activity_ids)
+    .fetch_all(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    let mut map: HashMap<Uuid, Vec<ActivityTranslationDto>> = HashMap::new();
+    for row in rows {
+        map.entry(row.activity_id)
+            .or_default()
+            .push(ActivityTranslationDto {
+                locale: row.locale,
+                title: row.title,
+                summary: row.summary,
+                description: row.description,
+            });
+    }
+    Ok(map)
+}
+
+async fn replace_activity_translations(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    activity_id: Uuid,
+    translations: &[ActivityTranslationDto],
+) -> Result<(), AppError> {
+    sqlx::query("DELETE FROM activity_translations WHERE activity_id = $1")
+        .bind(activity_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+    for item in translations {
+        sqlx::query(
+            "INSERT INTO activity_translations (activity_id, locale, title, summary, description)
+             VALUES ($1, $2, $3, $4, $5)",
+        )
+        .bind(activity_id)
+        .bind(&item.locale)
+        .bind(&item.title)
+        .bind(&item.summary)
+        .bind(&item.description)
         .execute(&mut **tx)
         .await
         .map_err(|err| AppError::Internal(err.into()))?;
@@ -687,9 +764,10 @@ async fn load_activity_detail(
         .await
         .map_err(|err| AppError::Internal(err.into()))?
         .ok_or(AppError::NotFound)?;
-    let activity = map_activity_row(row)?;
 
-    let (general_chat_thread_id, group_rows, session_rows) = tokio::try_join!(
+    let activity_ids = [activity_id];
+    let (translations_map, general_chat_thread_id, group_rows, session_rows) = tokio::try_join!(
+        load_activity_translations_map(pool, &activity_ids),
         async {
             sqlx::query_scalar::<_, Uuid>(
                 "SELECT id FROM chat_threads
@@ -778,6 +856,9 @@ async fn load_activity_detail(
         })
         .collect();
 
+    let translations = translations_map.get(&activity_id).cloned().unwrap_or_default();
+    let activity = map_activity_row(row, translations)?;
+
     Ok(OrganizerActivityDetail {
         activity,
         general_chat_thread_id: general_chat_thread_id.map(|id| id.to_string()),
@@ -800,9 +881,13 @@ pub async fn list_activities(
         .await
         .map_err(|err| AppError::Internal(err.into()))?;
 
+    let ids: Vec<Uuid> = rows.iter().map(|r| r.id).collect();
+    let mut translations_map = load_activity_translations_map(pool, &ids).await?;
+
     let mut items = Vec::with_capacity(rows.len());
     for row in rows {
-        items.push(map_activity_row(row)?);
+        let translations = translations_map.remove(&row.id).unwrap_or_default();
+        items.push(map_activity_row(row, translations)?);
     }
 
     Ok(Json(OrganizerActivityListResponse { items }))
@@ -848,9 +933,9 @@ pub async fn create_activity(
              cover_image_url, published_at)
          VALUES
              ($1, $2, $3, $4, $5, $6, $7,
-              $8, 'pl', 'PLN', $9, $10, $11,
-              $12, 'PL', $13, $14, 'Europe/Warsaw',
-              $15, $16)
+              $8, $9, 'PLN', $10, $11, $12,
+              $13, 'PL', $14, $15, 'Europe/Warsaw',
+              $16, $17)
          RETURNING id",
     )
     .bind(profile.id)
@@ -861,6 +946,7 @@ pub async fn create_activity(
     .bind(&activity.description)
     .bind(activity.status.as_str())
     .bind(activity.delivery_mode.as_str())
+    .bind(&activity.locale)
     .bind(activity.price_minor)
     .bind(activity.price_unit.as_str())
     .bind(activity.min_age_years)
@@ -873,6 +959,7 @@ pub async fn create_activity(
     .await
     .map_err(|err| AppError::Internal(err.into()))?;
 
+    replace_activity_translations(&mut tx, activity_id, &activity.translations).await?;
     replace_activity_gallery(&mut tx, activity_id, &activity.gallery_images).await?;
 
     chat_routes::ensure_general_thread(&mut tx, activity_id, user_id).await?;
@@ -948,20 +1035,21 @@ pub async fn update_activity(
         "UPDATE activities
          SET category_id = $3,
              slug = $4,
-             title = $5,
-             summary = $6,
-             description = $7,
-             status = $8,
-             delivery_mode = $9,
-             price_minor = $10,
-             price_unit = $11,
-             min_age_years = $12,
-             max_age_years = $13,
-             city = $14,
-             address_line = $15,
-             cover_image_url = $16,
+             locale = $5,
+             title = $6,
+             summary = $7,
+             description = $8,
+             status = $9,
+             delivery_mode = $10,
+             price_minor = $11,
+             price_unit = $12,
+             min_age_years = $13,
+             max_age_years = $14,
+             city = $15,
+             address_line = $16,
+             cover_image_url = $17,
              published_at = CASE
-                 WHEN $8 = 'published' AND published_at IS NULL THEN NOW()
+                 WHEN $9 = 'published' AND published_at IS NULL THEN NOW()
                  ELSE published_at
              END
          WHERE id = $1 AND organizer_id = $2
@@ -971,6 +1059,7 @@ pub async fn update_activity(
     .bind(profile.id)
     .bind(category_id)
     .bind(&slug)
+    .bind(&activity.locale)
     .bind(&activity.title)
     .bind(&activity.summary)
     .bind(&activity.description)
@@ -988,6 +1077,7 @@ pub async fn update_activity(
     .map_err(|err| AppError::Internal(err.into()))?
     .ok_or(AppError::NotFound)?;
 
+    replace_activity_translations(&mut tx, updated_id, &activity.translations).await?;
     replace_activity_gallery(&mut tx, updated_id, &activity.gallery_images).await?;
 
     tx.commit()

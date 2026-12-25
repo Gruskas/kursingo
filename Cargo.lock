@@ -1188,7 +1188,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "kurs-server"
+name = "kursingo-server"
 version = "0.1.0"
 dependencies = [
  "anyhow",
@@ -1200,7 +1200,7 @@ dependencies = [
  "getrandom 0.3.4",
  "http",
  "image",
- "kurs-shared",
+ "kursingo-shared",
  "postgresql_embedded",
  "serde",
  "serde_json",
@@ -1216,7 +1216,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "kurs-shared"
+name = "kursingo-shared"
 version = "0.1.0"
 dependencies = [
  "serde",

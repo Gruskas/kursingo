@@ -17,6 +17,7 @@ import {
   deliveryModeLabelPl,
   formatAgeRangeOr,
   formatPriceMinor,
+  formatScheduleLabel,
   priceUnitSuffixPl,
 } from '@/lib/format';
 import { translateCategoryName, type Locale } from '@/lib/i18n';
@@ -54,7 +55,8 @@ export const LiveActivityCard = memo(function LiveActivityCard({
 
   const location = locationLabel(activity, locale);
   const schedule =
-    activity.next_schedule_label ?? tr('Elastyczny grafik', 'Flexible schedule');
+    formatScheduleLabel(activity.next_schedule_label, locale) ??
+    tr('Elastyczny grafik', 'Flexible schedule');
   const price = formatPriceMinor(activity.price_minor, activity.currency, locale);
   const priceSuffix = priceUnitSuffixPl(activity.price_unit, locale);
   const age = formatAgeRangeOr(activity.min_age_years, activity.max_age_years, locale);

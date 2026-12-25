@@ -21,7 +21,7 @@ import type {
   SwitchModeRequest,
 } from '@/lib/types';
 
-const MODE_STORAGE_KEY = 'kurs_account_mode';
+const MODE_STORAGE_KEY = 'kursingo_account_mode';
 
 export interface ModeMotionState {
   phase: 'idle' | 'leaving' | 'entering';

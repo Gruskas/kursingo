@@ -89,10 +89,10 @@ export function HomeParallaxBackdrop() {
         viewBox="0 0 160 160"
         fill="none"
       >
-        <pattern id="kurs-dots-1" x="0" y="0" width="20" height="20" patternUnits="userSpaceOnUse">
+        <pattern id="kursingo-dots-1" x="0" y="0" width="20" height="20" patternUnits="userSpaceOnUse">
           <circle cx="3" cy="3" r="1.9" fill="currentColor" />
         </pattern>
-        <rect width="160" height="160" fill="url(#kurs-dots-1)" />
+        <rect width="160" height="160" fill="url(#kursingo-dots-1)" />
       </svg>
 
       <div
@@ -125,10 +125,10 @@ export function HomeParallaxBackdrop() {
         viewBox="0 0 140 180"
         fill="none"
       >
-        <pattern id="kurs-dots-2" x="0" y="0" width="20" height="20" patternUnits="userSpaceOnUse">
+        <pattern id="kursingo-dots-2" x="0" y="0" width="20" height="20" patternUnits="userSpaceOnUse">
           <circle cx="3" cy="3" r="1.9" fill="currentColor" />
         </pattern>
-        <rect width="140" height="180" fill="url(#kurs-dots-2)" />
+        <rect width="140" height="180" fill="url(#kursingo-dots-2)" />
       </svg>
 
       <div

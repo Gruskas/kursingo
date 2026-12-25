@@ -7,7 +7,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use chrono::{Duration, Utc};
-use kurs_shared::auth::{
+use kursingo_shared::auth::{
     AccountMode, AccountRole, AuthUserResponse, LoginRequest, RegisterRequest,
     SessionStatusResponse, SwitchModeRequest, normalize_and_validate_display_name,
     normalize_and_validate_email, validate_password,
@@ -19,8 +19,9 @@ use crate::{
         extractors::{AuthenticatedUser, fetch_user_roles, parse_role_strings, resolve_optional_user},
         password::{hash_password, verify_dummy_password, verify_password},
         session::{
-            SESSION_TTL_SECONDS, build_clear_cookie, build_session_cookie, extract_session_token,
-            generate_session_token, hash_session_token,
+            ADMIN_SESSION_TTL_SECONDS, SESSION_TTL_SECONDS, build_clear_cookie,
+            build_session_cookie, extract_session_token, generate_session_token,
+            hash_session_token,
         },
     },
     config::AppEnv,
@@ -232,10 +233,9 @@ async fn perform_login(
         || AppError::Unauthorized("Nieprawidłowy adres e-mail lub hasło.".to_string());
 
     let (raw_token, token_hash) = generate_session_token()?;
-    let expires_at = Utc::now() + Duration::seconds(SESSION_TTL_SECONDS);
     let user_agent = extract_user_agent(headers);
 
-    let response_body = if let Some(pool) = state.db.as_ref() {
+    let (response_body, ttl_seconds) = if let Some(pool) = state.db.as_ref() {
         let user = sqlx::query_as::<_, LoginUserRow>(
             "SELECT
                 u.id,
@@ -298,6 +298,12 @@ async fn perform_login(
         state.account_auth_limiter.reset(&email_key);
 
         let roles = parse_role_strings(user.roles)?;
+        let ttl = if roles.contains(&AccountRole::Admin) {
+            ADMIN_SESSION_TTL_SECONDS
+        } else {
+            SESSION_TTL_SECONDS
+        };
+        let expires_at = Utc::now() + Duration::seconds(ttl);
 
         sqlx::query(
             "INSERT INTO user_sessions (user_id, token_hash, user_agent, expires_at)
@@ -311,14 +317,17 @@ async fn perform_login(
         .await
         .map_err(|err| AppError::Internal(err.into()))?;
 
-        AuthUserResponse {
-            id: user.id.to_string(),
-            email: user.email,
-            display_name: user.display_name,
-            preferred_locale: user.preferred_locale,
-            roles,
-            avatar_url: user.avatar_url,
-        }
+        (
+            AuthUserResponse {
+                id: user.id.to_string(),
+                email: user.email,
+                display_name: user.display_name,
+                preferred_locale: user.preferred_locale,
+                roles,
+                avatar_url: user.avatar_url,
+            },
+            ttl,
+        )
     } else if let Some(dev_store) = state.dev_store.as_ref() {
         let Some((user, password_hash)) = dev_store.find_user_for_login(&email)? else {
             verify_dummy_password(payload.password).await;
@@ -330,14 +339,20 @@ async fn perform_login(
             return Err(invalid_credentials());
         }
 
+        let ttl = if user.roles.contains(&AccountRole::Admin) {
+            ADMIN_SESSION_TTL_SECONDS
+        } else {
+            SESSION_TTL_SECONDS
+        };
+        let expires_at = Utc::now() + Duration::seconds(ttl);
         let user_id = Uuid::parse_str(&user.id).map_err(|err| AppError::Internal(err.into()))?;
         dev_store.create_session(user_id, token_hash, user_agent, expires_at)?;
-        user
+        (user, ttl)
     } else {
         return Err(require_db(state).unwrap_err());
     };
 
-    let cookie = build_session_cookie(&raw_token, use_secure_cookies(state), SESSION_TTL_SECONDS)?;
+    let cookie = build_session_cookie(&raw_token, use_secure_cookies(state), ttl_seconds)?;
     Ok((response_body, cookie))
 }
 

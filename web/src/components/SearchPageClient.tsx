@@ -159,10 +159,11 @@ function buildHref(filters: Filters, page: number): string {
   return pairs.length ? `/szukaj?${encodeQuery(pairs)}` : '/szukaj';
 }
 
-function buildApiUrl(filters: Filters, page: number): string {
+function buildApiUrl(filters: Filters, page: number, locale: string): string {
   const pairs = filterPairs(filters, true);
   if (page > 1) pairs.push(['page', String(page)]);
   pairs.push(['per_page', String(PER_PAGE)]);
+  pairs.push(['locale', locale]);
   return `/api/v1/activities?${encodeQuery(pairs)}`;
 }
 
@@ -286,15 +287,21 @@ function SearchContent({
   }, [urlKey]);
 
   useEffect(() => {
-    if (usedSsrRef.current && reload === 0 && urlKey === initialQueryKey) {
+    if (
+      usedSsrRef.current &&
+      reload === 0 &&
+      urlKey === initialQueryKey &&
+      locale === 'pl'
+    ) {
       usedSsrRef.current = false;
       return;
     }
+    usedSsrRef.current = false;
     const controller = new AbortController();
     const params = new URLSearchParams(urlKey);
     const currentFilters = readFilters(params);
     const currentPage = readPage(params);
-    const url = buildApiUrl(currentFilters, currentPage);
+    const url = buildApiUrl(currentFilters, currentPage, locale);
 
     setLoading(true);
     setLoadError(null);
@@ -319,7 +326,7 @@ function SearchContent({
       });
 
     return () => controller.abort();
-  }, [urlKey, reload, initialQueryKey]);
+  }, [urlKey, reload, initialQueryKey, locale]);
 
   const parseAgeFilter = (raw: string): number | null => {
     const trimmed = raw.trim();

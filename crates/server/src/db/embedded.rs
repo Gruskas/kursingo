@@ -18,8 +18,8 @@ use anyhow::{Context, bail};
 use postgresql_embedded::{BOOTSTRAP_SUPERUSER, PostgreSQL, Settings, Status, V17};
 
 const EMBEDDED_PG_HOST: &str = "127.0.0.1";
-const EMBEDDED_PG_DB: &str = "kurs_dev";
-const EMBEDDED_PG_PASSWORD: &str = "kurs_dev_password";
+const EMBEDDED_PG_DB: &str = "kursingo_dev";
+const EMBEDDED_PG_PASSWORD: &str = "kursingo_dev_password";
 const THESEUS_RELEASES_URL: &str = "https://github.com/theseus-rs/postgresql-binaries";
 const PG_COMMAND_TIMEOUT_SECS: u64 = 60;
 
@@ -49,6 +49,10 @@ impl EmbeddedPostgres {
 
         let already_cached = has_cached_binaries(&paths.cache_dir);
         let already_initialized = paths.data_dir.join("postgresql.conf").exists();
+
+        if !already_initialized && paths.password_file.exists() {
+            let _ = fs::remove_file(&paths.password_file);
+        }
 
         // Construct `Settings` directly instead of calling `Settings::new()` so
         // `postgresql_embedded` never allocates scratch directories in the OS temp folder.
@@ -136,7 +140,7 @@ impl EmbeddedPostgres {
         let db_exists = instance
             .database_exists(EMBEDDED_PG_DB)
             .await
-            .context("nie udało się sprawdzić istnienia lokalnej bazy kurs_dev")?;
+            .context("nie udało się sprawdzić istnienia lokalnej bazy kursingo_dev")?;
 
         if !db_exists {
             instance
@@ -299,7 +303,7 @@ mod tests {
 
     #[test]
     fn prepares_isolated_data_subdirectories() {
-        let unique = format!("kurs-embedded-test-{}", uuid::Uuid::new_v4());
+        let unique = format!("kursingo-embedded-test-{}", uuid::Uuid::new_v4());
         let base = std::env::temp_dir().join(unique);
         let paths = prepare_data_dirs(&base).expect("create dirs");
 

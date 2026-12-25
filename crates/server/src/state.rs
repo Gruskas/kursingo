@@ -6,7 +6,7 @@ use std::{
     time::Instant,
 };
 
-use kurs_shared::chat::ChatMessageDto;
+use kursingo_shared::chat::ChatMessageDto;
 use sqlx::PgPool;
 use tokio::sync::{RwLock, broadcast};
 use uuid::Uuid;

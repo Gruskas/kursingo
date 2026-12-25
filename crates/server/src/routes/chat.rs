@@ -13,7 +13,7 @@ use axum::{
     response::sse::{Event, KeepAlive, Sse},
 };
 use chrono::{DateTime, Utc};
-use kurs_shared::{
+use kursingo_shared::{
     auth::AccountRole,
     chat::{
         ChatMemberDto, ChatMessageDto, ChatMessageListResponse, ChatMessagesQuery, ChatStreamEvent,

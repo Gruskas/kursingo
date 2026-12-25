@@ -60,7 +60,7 @@ export function Navbar() {
   const handleLogout = async () => {
     await auth.logout();
     setMenuOpen(false);
-    if (pathname.startsWith('/organizer')) {
+    if (pathname.startsWith('/organizer') || pathname.startsWith('/admin')) {
       router.push('/');
     }
   };
@@ -178,6 +178,15 @@ export function Navbar() {
                 {link.label}
               </Link>
             ))}
+            {auth.isLoggedIn && auth.user?.roles.includes('admin') ? (
+              <Link
+                href="/admin"
+                onClick={() => setMenuOpen(false)}
+                className="rounded-[var(--radius-control)] bg-brand-50 px-3 py-2.5 text-sm font-semibold text-brand-700 hover:bg-brand-100"
+              >
+                {tr('Panel administratora', 'Admin panel')}
+              </Link>
+            ) : null}
             <div className="mt-3 grid grid-cols-2 gap-2.5 border-t border-line pt-4">
               {auth.isLoggedIn ? (
                 <>

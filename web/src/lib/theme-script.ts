@@ -1,6 +1,6 @@
 export const THEME_BOOTSTRAP_SCRIPT = String.raw`(function(){
-  var KEY='kurs_theme';
-  var LOCALE_KEY='kurs_locale';
+  var KEY='kursingo_theme';
+  var LOCALE_KEY='kursingo_locale';
   var root=document.documentElement;
   try{var loc=localStorage.getItem(LOCALE_KEY);if(loc==='en'||loc==='pl')root.lang=loc;}catch(_){}
   function readStored(){
@@ -22,7 +22,7 @@ export const THEME_BOOTSTRAP_SCRIPT = String.raw`(function(){
   root.style.colorScheme=initialDark?'dark':'light';
 
   var activeTransition=null;
-  window.__kursTheme={
+  window.__kursingoTheme={
     isDark:isDarkNow,
     toggle:function(el,fallbackX,fallbackY){
       var nextDark=!isDarkNow();

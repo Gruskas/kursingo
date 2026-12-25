@@ -42,6 +42,7 @@ import {
   formatAgeRangePl,
   formatDatetimeLocalPl,
   formatIsoDatePl,
+  formatScheduleLabel,
   formatTimeLocalPl,
 } from '@/lib/format';
 import { translateCategoryName } from '@/lib/i18n';
@@ -257,6 +258,14 @@ export function ActivitiesCatalogView({
                           ? `${activity.city} (${deliveryModeLabelPl(activity.delivery_mode, locale)})`
                           : deliveryModeLabelPl(activity.delivery_mode, locale)}
                       </span>
+                      {activity.translations && activity.translations.length > 0 ? (
+                        <Badge tone="outline">
+                          {[
+                            (activity.locale ?? 'pl').toUpperCase(),
+                            ...activity.translations.map((t) => t.locale.toUpperCase()),
+                          ].join(' · ')}
+                        </Badge>
+                      ) : null}
                     </div>
 
                     <button
@@ -1111,6 +1120,14 @@ export function ActivityWorkspaceView({
                       locale,
                     )}
                   </Badge>
+                  {activity.translations && activity.translations.length > 0 ? (
+                    <Badge tone="outline">
+                      {[
+                        (activity.locale ?? 'pl').toUpperCase(),
+                        ...activity.translations.map((t) => t.locale.toUpperCase()),
+                      ].join(' · ')}
+                    </Badge>
+                  ) : null}
                   <span className="text-xs font-semibold text-ink tabular-nums">
                     {priceLabel(activity, locale)}
                   </span>
@@ -1291,7 +1308,7 @@ export function ActivityWorkspaceView({
                         </Badge>
                       </div>
                       <p className="mt-1 text-xs text-ink-secondary">
-                        {group.schedule_label ||
+                        {formatScheduleLabel(group.schedule_label, locale) ??
                           tr('Brak etykiety harmonogramu', 'No schedule label')}
                         {group.starts_on
                           ? ` · ${tr('od', 'from')} ${formatIsoDatePl(group.starts_on, locale)}`

@@ -35,6 +35,7 @@ import {
   formatDatetimeLocalPl,
   formatIsoDatePl,
   formatPriceMinor,
+  formatScheduleLabel,
   formatTimeLocalPl,
   isValidSlug,
   participantDisplayName,
@@ -124,7 +125,9 @@ function GroupCardView({
   activeBookings: BookingSummary[];
 }) {
   const { locale, tr } = useLocale();
-  const schedule = group.schedule_label ?? tr('Elastyczny grafik', 'Flexible schedule');
+  const schedule =
+    formatScheduleLabel(group.schedule_label, locale) ??
+    tr('Elastyczny grafik', 'Flexible schedule');
   const dates = groupDates(group, locale);
   const hasSessions = group.upcoming_sessions.length > 0;
   const groupBookings = activeBookings.filter((booking) =>
@@ -943,7 +946,7 @@ export default function ActivityDetailPage({
   initialDetail?: ActivityDetail | null;
 }) {
   const auth = useAuth();
-  const { tr } = useLocale();
+  const { locale, tr } = useLocale();
   const router = useRouter();
   const params = useParams<{ slug: string }>();
   const slug = params?.slug ?? initialDetail?.slug ?? '';
@@ -994,6 +997,7 @@ export default function ActivityDetailPage({
     if (
       initialDetail &&
       initialDetail.slug === slug &&
+      locale === 'pl' &&
       reloadToken === 0 &&
       detailReloadToken === 0
     ) {
@@ -1005,7 +1009,7 @@ export default function ActivityDetailPage({
     const controller = new AbortController();
     setLoadError(null);
 
-    getJson<ActivityDetail>(`/api/v1/activities/${slug}`, {
+    getJson<ActivityDetail>(`/api/v1/activities/${slug}?locale=${locale}`, {
       signal: controller.signal,
     })
       .then((payload) => {
@@ -1027,7 +1031,7 @@ export default function ActivityDetailPage({
     return () => {
       controller.abort();
     };
-  }, [slug, reloadToken, detailReloadToken, initialDetail]);
+  }, [slug, reloadToken, detailReloadToken, initialDetail, locale]);
 
   useEffect(() => {
     if (detail?.title) {
@@ -1619,6 +1623,19 @@ function ActivityDetailContent({
                     <IconShieldCheck className="h-3 w-3" />
                     {tr('Zweryfikowany', 'Verified')}
                   </Badge>
+                ) : null}
+                {(organizer.reviews_count ?? 0) > 0 && organizer.average_rating != null ? (
+                  <Link
+                    href={`/organizator/${organizer.slug}#opinie`}
+                    className="inline-flex items-center gap-1 rounded-full border border-line bg-surface-subtle px-2 py-0.5 text-xs font-semibold text-ink tabular-nums transition-colors hover:border-brand-300"
+                    title={tr('Ocena organizatora', 'Organizer rating')}
+                  >
+                    <IconStar className="h-3.5 w-3.5 text-amber-500" />
+                    {organizer.average_rating.toFixed(1)}
+                    <span className="font-normal text-ink-muted">
+                      ({organizer.reviews_count})
+                    </span>
+                  </Link>
                 ) : null}
               </div>
               {organizer.city ? (

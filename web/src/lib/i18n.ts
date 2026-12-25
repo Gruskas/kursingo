@@ -1,7 +1,7 @@
 export type Locale = 'pl' | 'en';
 
 export const DEFAULT_LOCALE: Locale = 'pl';
-export const LOCALE_STORAGE_KEY = 'kurs_locale';
+export const LOCALE_STORAGE_KEY = 'kursingo_locale';
 
 export const SITE_TITLE = 'Kursingo — Odkrywaj zajęcia, kursy i warsztaty';
 const SITE_TITLE_EN = 'Kursingo — Discover classes, courses and workshops';
@@ -134,6 +134,29 @@ export function translateCategoryDescription(
     if (bySlug) return bySlug.description;
   }
   return fallbackDescription;
+}
+
+export interface ActivityLanguageOption {
+  code: string;
+  labelPl: string;
+  labelEn: string;
+  nativeName: string;
+}
+
+export const ACTIVITY_LANGUAGE_OPTIONS: readonly ActivityLanguageOption[] = [
+  { code: 'pl', labelPl: 'Polski', labelEn: 'Polish', nativeName: 'Polski' },
+  { code: 'en', labelPl: 'Angielski', labelEn: 'English', nativeName: 'English' },
+];
+
+export function activityLanguageLabel(
+  code: string,
+  uiLocale: Locale = activeLocale,
+): string {
+  const normalized = code.trim().toLowerCase();
+  const match = ACTIVITY_LANGUAGE_OPTIONS.find((opt) => opt.code === normalized);
+  if (!match) return normalized.toUpperCase();
+  const name = uiLocale === 'en' ? match.labelEn : match.labelPl;
+  return `${name} (${match.code.toUpperCase()})`;
 }
 
 export function routeTitleForPath(pathname: string, locale: Locale): string | null {

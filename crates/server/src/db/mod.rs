@@ -7,7 +7,7 @@ pub mod seed;
 use std::time::Duration;
 
 use anyhow::Context;
-use kurs_shared::cities::{POLISH_CITIES, normalize_pl};
+use kursingo_shared::cities::{POLISH_CITIES, normalize_pl};
 use sqlx::{PgPool, migrate::Migrator, postgres::PgPoolOptions};
 
 /// Embedded SQLx migrations loaded from the workspace `migrations/` directory.
@@ -33,7 +33,7 @@ pub async fn run_migrations(pool: &PgPool) -> anyhow::Result<()> {
     sync_city_coordinates(pool).await
 }
 
-/// Keeps the `city_coordinates` lookup table synchronized with `kurs_shared::cities::POLISH_CITIES`.
+/// Keeps the `city_coordinates` lookup table synchronized with `kursingo_shared::cities::POLISH_CITIES`.
 async fn sync_city_coordinates(pool: &PgPool) -> anyhow::Result<()> {
     let mut names = Vec::with_capacity(POLISH_CITIES.len());
     let mut normalized = Vec::with_capacity(POLISH_CITIES.len());

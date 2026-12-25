@@ -75,7 +75,7 @@ export default function OrganizerPublicProfileClient({
       return;
     }
 
-    if (initialProfile && initialProfile.slug === slug) {
+    if (initialProfile && initialProfile.slug === slug && locale === 'pl') {
       setProfile(initialProfile);
       setError(null);
       setLoading(false);
@@ -88,7 +88,7 @@ export default function OrganizerPublicProfileClient({
     setError(null);
     setActiveCategory('all');
 
-    getJson<PublicOrganizerProfile>(`/api/v1/organizers/${slug}`, {
+    getJson<PublicOrganizerProfile>(`/api/v1/organizers/${slug}?locale=${locale}`, {
       signal: controller.signal,
     })
       .then((res) => {
@@ -112,11 +112,11 @@ export default function OrganizerPublicProfileClient({
     return () => {
       controller.abort();
     };
-  }, [slug, initialProfile]);
+  }, [slug, initialProfile, locale]);
 
   const refreshProfile = () => {
     if (!isValidSlug(slug)) return;
-    getJson<PublicOrganizerProfile>(`/api/v1/organizers/${slug}`)
+    getJson<PublicOrganizerProfile>(`/api/v1/organizers/${slug}?locale=${locale}`)
       .then((res) => setProfile(res))
       .catch(() => {});
   };

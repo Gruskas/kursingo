@@ -1,43 +1,69 @@
+set shell := ["sh", "-eu", "-c"]
 set windows-shell := ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command"]
 
 # Uruchomienie calosci: API (Rust) + strona (Next.js)
 start:
-    ./start.ps1
+    node scripts/dev.mjs
 
 # Uruchomienie tylko API (Rust/Axum + baza danych)
-api:
-    ./start-api.ps1
+api *args:
+    node scripts/dev.mjs --api-only {{args}}
 
 # Uruchomienie tylko strony (Next.js)
-web:
-    ./start-web.ps1
+web *args:
+    node scripts/dev.mjs --web-only {{args}}
+
+# Uruchomienie calosci w trybie release (cargo --release + next build & next start)
+release *args:
+    node scripts/dev.mjs --release {{args}}
+
+# Uruchomienie tylko API w trybie release (Rust/Axum --release)
+release-api *args:
+    node scripts/dev.mjs --release --api-only {{args}}
+
+# Uruchomienie tylko strony w trybie release (next build & next start)
+release-web *args:
+    node scripts/dev.mjs --release --web-only {{args}}
 
 # Wymuszenie przebudowy serwera i zaleznosci frontendu przed startem
 build:
-    ./start.ps1 -Build
+    node scripts/dev.mjs --build
 
 # Uruchomienie z PostgreSQL w Docker Compose
 docker:
-    ./start.ps1 -Docker
+    node scripts/dev.mjs --docker
+
+# Uruchomienie z ulotna baza in-memory (tylko testy dev)
+in-memory:
+    node scripts/dev.mjs --in-memory
 
 # Uruchomienie samego PostgreSQL przez Docker Compose
 db:
     docker compose -f infra/docker-compose.yml up -d --wait
 
 # Inicjalizacja realistycznych danych testowych (organizatorzy, zajecia, zapisy, czaty)
-seed:
-    ./scripts/init-demo-data.ps1
+seed *args:
+    node scripts/seed-db.mjs {{args}}
 
 # Wyczyszczenie wszystkich danych z bazy (z zachowaniem kategorii i migracji)
-reset-db:
-    ./scripts/reset-db.ps1
+reset-db *args:
+    node scripts/reset-db.mjs {{args}}
+
+# Nadanie roli administratora istniejacemu kontu (uzycie: just grant-admin ops@example.com)
+grant-admin email *args:
+    node scripts/grant-admin.mjs --email "{{email}}" {{args}}
+
+# Odebranie roli administratora istniejacemu kontu (uzycie: just revoke-admin ops@example.com)
+revoke-admin email *args:
+    node scripts/grant-admin.mjs --email "{{email}}" --revoke {{args}}
 
 # Build produkcyjny: serwer (bez feature embedded-db) + Next.js
 prod-build:
-    cargo build --release --package kurs-server
-    Set-Location web; npm run build
+    cargo build --release --package kursingo-server
+    npm --prefix web run build
 
 # Testy workspace + lint/typecheck frontendu
 test:
     cargo test --workspace
-    Set-Location web; npm run lint; npx tsc --noEmit
+    npm --prefix web run lint
+    npm --prefix web run typecheck

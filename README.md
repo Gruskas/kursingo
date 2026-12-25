@@ -2,47 +2,69 @@
 
 Marketplace zajęć, kursów i warsztatów: czyste REST API w Rust (Axum 0.8 + SQLx + PostgreSQL) oraz frontend w Next.js 16 (App Router, React 19, TypeScript, Tailwind CSS v4).
 
+## Dokumentacja
+
+- [docs/api.md](docs/api.md) — pełna referencja REST API, autoryzacji, rate-limitów, kodów błędów i panelu administratora.
+- [docs/web.md](docs/web.md) — architektura frontendu Next.js, proxy BFF, mapa tras, providery, SSE i design system.
+
 ## Architektura
 
-- `crates/server` — API HTTP (Axum): sesje `kurs_session`, katalog, rezerwacje, czat, panel organizatora, uploady `/uploads/*`.
+- `crates/server` — API HTTP (Axum): sesje `kursingo_session`, katalog, rezerwacje, czat, panel organizatora, panel administratora, uploady `/uploads/*`.
 - `crates/shared` — współdzielone DTO, walidacja i formatowanie.
 - `web/` — Next.js (App Router). W trybie deweloperskim i produkcyjnym proxuje `/api/*`, `/uploads/*` i `/health*` do API (`API_ORIGIN`), dzięki czemu przeglądarka zawsze rozmawia z jednym originem i ciasteczko sesji działa bez CORS.
 
 Domyślnie API nasłuchuje na `http://127.0.0.1:8080`, a UI na `http://127.0.0.1:3000`.
 
-## Szybki start
+## Szybki start (Windows / Linux / macOS)
 
-```powershell
-.\start.ps1      # całość: API (Rust :8080) + strona (Next.js :3000)
-.\start-api.ps1  # tylko API (Rust/Axum :8080 + baza, bez Node/Next.js)
-.\start-web.ps1  # tylko strona (Next.js :3000 -> API_ORIGIN, bez Rust/bazy)
+Zalecane przez [`just`](https://github.com/casey/just) (działa tak samo na Windows i Linux):
+
+```sh
+just           # całość: API (Rust :8080) + strona (Next.js :3000)
+just api       # tylko API (Rust/Axum :8080 + baza)
+just web       # tylko strona (Next.js :3000 -> API_ORIGIN)
 ```
 
-Launcher:
+Bez `just` możesz wywołać launcher bezpośrednio:
+
+```sh
+node scripts/dev.mjs
+node scripts/dev.mjs --api-only
+node scripts/dev.mjs --web-only
+```
+
+Launcher (`scripts/dev.mjs`):
 
 1. Tworzy `.env` na podstawie `.env.example` (jeśli nie istnieje).
-2. Wybiera bazę: `DATABASE_URL` > `-Docker` > `-InMemory` > lokalny PostgreSQL 17 w `.data/`.
-3. Instaluje zależności frontendu (`npm ci`/`npm install`) i buduje `kurs-server` (feature `embedded-db`, gdy używana jest lokalna baza).
-4. Uruchamia API na `:8080`, czeka na `/health`, następnie uruchamia `npm run dev` na `:3000` (albo tylko wybrany komponent przez `start-api.ps1` / `start-web.ps1`).
-5. `Ctrl+C` zatrzymuje Next.js, `kurs-server` oraz lokalny PostgreSQL (porty zwolnione).
+2. Wybiera bazę: `DATABASE_URL` > `--docker` > `--in-memory` > lokalny PostgreSQL 17 w `.data/`.
+3. Instaluje zależności frontendu (`npm ci`/`npm install`) i buduje `kursingo-server` (feature `embedded-db`, gdy używana jest lokalna baza).
+4. Uruchamia API na `:8080`, czeka na `/health`, następnie uruchamia `npm run dev` na `:3000` (albo tylko wybrany komponent przez `--api-only` / `--web-only`).
+5. `Ctrl+C` zatrzymuje Next.js, `kursingo-server` oraz lokalny PostgreSQL (porty zwolnione).
 
-Jeśli masz `just`: `just` (całość), `just api` (tylko API), `just web` (tylko strona), `just build`, `just docker`, `just db`, `just prod-build`, `just test`.
+## Opcje i zadania `just`
 
-## Opcje
-
-```powershell
-.\start.ps1 -Build     # przebuduj serwer i zależności frontendu przed startem
-.\start.ps1 -Docker    # PostgreSQL z infra/docker-compose.yml
-.\start.ps1 -InMemory  # jawny tryb in-memory bez PostgreSQL (tylko testy dev)
-.\start-api.ps1 -Docker   # tylko API z PostgreSQL w Dockerze
-.\start-web.ps1 -Build    # tylko strona z odświeżeniem zależności npm
+```sh
+just build                        # przebuduj serwer i zależności frontendu przed startem
+just docker                       # PostgreSQL z infra/docker-compose.yml
+just in-memory                    # jawny tryb in-memory bez PostgreSQL (tylko testy dev)
+just db                           # sam PostgreSQL przez Docker Compose
+just api --docker                 # tylko API z PostgreSQL w Dockerze
+just web --build                  # tylko strona z odświeżeniem zależności npm
+just seed                         # inicjalizacja danych testowych przez działające API
+just reset-db                     # wyczyszczenie danych z bazy (zachowuje kategorie i migracje)
+just reset-db --force --seed      # wyczyszczenie bez pytania + ponowny seed
+just grant-admin ops@example.com  # nadanie roli administratora istniejącemu kontu
+just revoke-admin ops@example.com # odebranie roli administratora
+just prod-build                   # build produkcyjny (Rust --release + Next.js)
+just test                         # cargo test + eslint + tsc --noEmit
 ```
 
 ## Wymagania
 
 - Rust `1.88+`
 - Node.js `22+` + npm
-- Docker Desktop (opcjonalnie, dla `-Docker`)
+- `just` (zalecane, wieloplatformowe)
+- Docker Desktop / Docker Engine (opcjonalnie, dla `just docker` / `just db`)
 
 ## Lokalna baza dev (bez Dockera)
 
@@ -50,20 +72,17 @@ Stan lokalnego PostgreSQL żyje w `<projekt>/.data/`:
 
 - `.data/postgres/` — trwały klaster (`PGDATA`)
 - `.data/pg-cache/` — pobrane binarki PostgreSQL
+- `.data/uploads/` — przesłane pliki w trybie dev
 - `.data/tmp/` — pliki tymczasowe procesu bazy
 
-Domyślny port: `127.0.0.1:5439` (`EMBEDDED_PG_PORT`). Reset:
-
-```powershell
-Remove-Item -Recurse -Force .\.data\postgres
-```
+Domyślny port: `127.0.0.1:5439` (`EMBEDDED_PG_PORT`). Pełny reset klastra: usuń katalog `.data/postgres`.
 
 ## Produkcja / Docker
 
-- Feature `embedded-db` jest opcjonalny; `cargo build --release --package kurs-server` go nie wciąga.
+- Feature `embedded-db` jest opcjonalny; `cargo build --release --package kursingo-server` go nie wciąga.
 - W `staging`/`prod` wymagany jest zewnętrzny PostgreSQL (`DATABASE_URL`).
-- Build produkcyjny: `just prod-build` (`cargo build --release` + `cd web && npm run build`).
-- Start UI produkcyjnie: `cd web && npm run start` (po `npm run build`), z ustawionym `API_ORIGIN`.
+- Build produkcyjny: `just prod-build` (`cargo build --release` + `npm --prefix web run build`).
+- Start UI produkcyjnie: `npm --prefix web run start` (po buildzie), z ustawionym `API_ORIGIN`.
 
 ## Adresy
 
@@ -74,6 +93,7 @@ Remove-Item -Recurse -Force .\.data\postgres
 - `/konto` — rezerwacje, uczestnicy, profil, przełącznik trybu
 - `/wiadomosci` — czat (grupy, ogólny, prywatny 1:1)
 - `/organizer` — panel organizatora
+- `/admin` — panel administratora
 - `/health`, `/health/ready` — status API
 - `/api/v1/*` — REST API
 - `/uploads/*` — przesłane obrazy
@@ -84,11 +104,14 @@ Remove-Item -Recurse -Force .\.data\postgres
 - `crates/shared` — DTO, walidacja, formatowanie
 - `web/` — Next.js App Router (`web/src/app`, `web/src/components`, `web/src/lib`, `web/src/providers`)
 - `migrations/` — migracje SQLx
-- `scripts/init-demo-data.ps1` — idempotentna inicjalizacja realistycznych danych testowych (konta organizatorów, zajęcia, grupy, terminy, konta klientów, zapisy i czaty; uruchom po starcie API: `.\scripts\init-demo-data.ps1` lub `just seed`)
-- `scripts/reset-db.ps1` — czyszczenie danych z bazy PostgreSQL z zachowaniem kategorii i migracji (`.\scripts\reset-db.ps1`, opcjonalnie `-Force`, `-ClearUploads`, `-Seed` lub `just reset-db`)
+- `docs/` — dokumentacja API (`docs/api.md`) i frontendu (`docs/web.md`)
 - `infra/docker-compose.yml` — PostgreSQL 17 w Dockerze
-- `start.ps1`, `start-api.ps1`, `start-web.ps1` — launchery dev (całość / tylko API / tylko strona)
-- `justfile` — skróty zadań
+- `scripts/dev.mjs` — wieloplatformowy launcher dev (Windows / Linux / macOS)
+- `scripts/seed-db.mjs` + `scripts/seed-catalog.json` — idempotentna inicjalizacja danych testowych
+- `scripts/reset-db.mjs` — czyszczenie bazy z zachowaniem kategorii i migracji
+- `scripts/grant-admin.mjs` — nadawanie i odbieranie roli administratora
+- `scripts/lib/env.mjs` — wspólne funkcje konfiguracji `.env` i `psql`
+- `justfile` — wieloplatformowe skróty zadań (Windows + Linux/macOS)
 
 ## Zmienne środowiskowe
 
@@ -101,4 +124,4 @@ Remove-Item -Recurse -Force .\.data\postgres
 - `DB_AUTO_MIGRATE`, `DB_SEED_DEMO`, `ALLOW_IN_MEMORY_DB`
 - `RUST_LOG`
 
-Docker Compose: `postgres://kurs:kurs_dev_password@127.0.0.1:5432/kurs_dev`
+Docker Compose: `postgres://kursingo:kursingo_dev_password@127.0.0.1:5432/kursingo_dev`

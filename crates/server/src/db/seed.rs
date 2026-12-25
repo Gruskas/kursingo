@@ -51,7 +51,7 @@ pub(crate) struct SeedActivity {
 
 pub(crate) const DEMO_ORGANIZERS: [SeedOrganizer; 8] = [
     SeedOrganizer {
-        email: "demo-kort@kurs.local",
+        email: "demo-kort@kursingo.local",
         slug: "akademia-ruchu-kort",
         display_name: "Akademia Ruchu Kort",
         city: "Warszawa",
@@ -59,7 +59,7 @@ pub(crate) const DEMO_ORGANIZERS: [SeedOrganizer; 8] = [
         verified: true,
     },
     SeedOrganizer {
-        email: "demo-glina@kurs.local",
+        email: "demo-glina@kursingo.local",
         slug: "pracownia-glina-i-forma",
         display_name: "Pracownia Glina & Forma",
         city: "Kraków",
@@ -67,7 +67,7 @@ pub(crate) const DEMO_ORGANIZERS: [SeedOrganizer; 8] = [
         verified: true,
     },
     SeedOrganizer {
-        email: "demo-brzmienie@kurs.local",
+        email: "demo-brzmienie@kursingo.local",
         slug: "studio-brzmienie",
         display_name: "Studio Brzmienie",
         city: "Wrocław",
@@ -75,7 +75,7 @@ pub(crate) const DEMO_ORGANIZERS: [SeedOrganizer; 8] = [
         verified: true,
     },
     SeedOrganizer {
-        email: "demo-most@kurs.local",
+        email: "demo-most@kursingo.local",
         slug: "szkola-most-jezykowy",
         display_name: "Szkoła Most Językowy",
         city: "Warszawa",
@@ -83,7 +83,7 @@ pub(crate) const DEMO_ORGANIZERS: [SeedOrganizer; 8] = [
         verified: true,
     },
     SeedOrganizer {
-        email: "demo-taniec@kurs.local",
+        email: "demo-taniec@kursingo.local",
         slug: "przestrzen-ruchu",
         display_name: "Przestrzeń Ruchu",
         city: "Gdańsk",
@@ -91,7 +91,7 @@ pub(crate) const DEMO_ORGANIZERS: [SeedOrganizer; 8] = [
         verified: true,
     },
     SeedOrganizer {
-        email: "demo-lab@kurs.local",
+        email: "demo-lab@kursingo.local",
         slug: "lab-mlodych-tworcow",
         display_name: "Lab Młodych Twórców",
         city: "Warszawa",
@@ -99,7 +99,7 @@ pub(crate) const DEMO_ORGANIZERS: [SeedOrganizer; 8] = [
         verified: true,
     },
     SeedOrganizer {
-        email: "demo-kuchnia@kurs.local",
+        email: "demo-kuchnia@kursingo.local",
         slug: "studio-smaku-poznan",
         display_name: "Studio Smaku",
         city: "Poznań",
@@ -107,7 +107,7 @@ pub(crate) const DEMO_ORGANIZERS: [SeedOrganizer; 8] = [
         verified: true,
     },
     SeedOrganizer {
-        email: "demo-dzieci@kurs.local",
+        email: "demo-dzieci@kursingo.local",
         slug: "akademia-malych-odkrywcow",
         display_name: "Akademia Małych Odkrywców",
         city: "Kraków",
@@ -348,8 +348,8 @@ pub async fn seed_dev_catalog(pool: &PgPool, env: AppEnv) -> anyhow::Result<()> 
 
         sqlx::query(
             "INSERT INTO organizer_profiles
-                (user_id, slug, display_name, bio, city, country_code, default_currency, verified_at)
-             VALUES ($1, $2, $3, $4, $5, 'PL', 'PLN', CASE WHEN $6 THEN NOW() ELSE NULL END)
+                (user_id, slug, display_name, bio, city, country_code, default_currency, verified_at, verification_status)
+             VALUES ($1, $2, $3, $4, $5, 'PL', 'PLN', CASE WHEN $6 THEN NOW() ELSE NULL END, CASE WHEN $6 THEN 'verified' ELSE 'pending' END)
              ON CONFLICT (slug) DO UPDATE SET
                 display_name = EXCLUDED.display_name,
                 bio = EXCLUDED.bio,

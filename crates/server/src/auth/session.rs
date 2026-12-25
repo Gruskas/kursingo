@@ -7,8 +7,9 @@ use sha2::{Digest, Sha256};
 
 use crate::error::AppError;
 
-pub const SESSION_COOKIE_NAME: &str = "kurs_session";
+pub const SESSION_COOKIE_NAME: &str = "kursingo_session";
 pub const SESSION_TTL_SECONDS: i64 = 60 * 60 * 24 * 14; // 14 days
+pub const ADMIN_SESSION_TTL_SECONDS: i64 = 60 * 60 * 12; // 12 hours for privileged admin accounts
 
 /// Generates a CSPRNG 32-byte opaque session token and its SHA-256 hash.
 ///
@@ -90,7 +91,7 @@ mod tests {
         let mut headers = HeaderMap::new();
         headers.insert(
             header::COOKIE,
-            HeaderValue::from_static("theme=light; kurs_session=abc_123; other=xyz"),
+            HeaderValue::from_static("theme=light; kursingo_session=abc_123; other=xyz"),
         );
         assert_eq!(extract_session_token(&headers), Some("abc_123".to_string()));
 

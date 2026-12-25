@@ -9,7 +9,7 @@ use axum::{
     http::StatusCode,
 };
 use chrono::{DateTime, Utc};
-use kurs_shared::{
+use kursingo_shared::{
     auth::AuthUserResponse,
     booking::{
         BookingListResponse, BookingStatus, BookingSummary, CheckoutItemRequest, CheckoutRequest,

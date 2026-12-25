@@ -1,5 +1,5 @@
 [package]
-name = "kurs-server"
+name = "kursingo-server"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,7 +10,7 @@ default = []
 embedded-db = ["dep:postgresql_embedded"]
 
 [dependencies]
-kurs-shared.workspace = true
+kursingo-shared.workspace = true
 axum.workspace = true
 tokio.workspace = true
 tokio-stream.workspace = true

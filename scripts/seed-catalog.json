@@ -5,7 +5,7 @@
       "display_name": "Akademia Ruchu Kort",
       "city": "Warszawa",
       "website_url": "https://akademiakort.example.pl",
-      "bio": "Kameralne zajęcia tenisa, sportów rakietowych i treningu motorycznego dla dzieci, młodzieży i dorosłych w Warszawie.",
+      "bio": "Akademia Ruchu Kort to warszawskie centrum sportów rakietowych i treningu motorycznego działające od 2018 roku. Prowadzimy małe grupy dla dorosłych oraz akademię Tenis10 dla dzieci i młodzieży. Stawiamy na przyjazną atmosferę bez presji, indywidualne wskazówki techniczne i pełny sprzęt na start.",
       "activities": [
         {
           "slug": "tenis-ziemny-dla-poczatkujacych-warszawa",
@@ -23,8 +23,28 @@
           "cover_image_url": "/images/activity-tennis.jpg",
           "featured": true,
           "groups": [
-            { "name": "Grupa wieczorna — podstawy", "schedule_label": "Wt, Czw · 18:30", "capacity": 4, "start_offset_days": 2, "hour_utc": 17, "duration_min": 60, "sessions_count": 3 },
-            { "name": "Sobotni poranek — start", "schedule_label": "Sob · 09:30", "capacity": 4, "start_offset_days": 4, "hour_utc": 8, "duration_min": 60, "sessions_count": 3 }
+            {
+              "name": "Grupa wieczorna — podstawy",
+              "schedule_label": "Wt, Czw · 18:30",
+              "capacity": 4,
+              "start_offset_days": 2,
+              "hour_utc": 17,
+              "duration_min": 60,
+              "sessions_count": 3
+            },
+            {
+              "name": "Sobotni poranek — start",
+              "schedule_label": "Sob · 09:30",
+              "capacity": 4,
+              "start_offset_days": 4,
+              "hour_utc": 8,
+              "duration_min": 60,
+              "sessions_count": 3
+            }
+          ],
+          "gallery_images": [
+            "/images/activity-fitness.jpg",
+            "/images/activity-soccer.jpg"
           ]
         },
         {
@@ -43,7 +63,15 @@
           "cover_image_url": "/images/activity-tennis.jpg",
           "featured": false,
           "groups": [
-            { "name": "Młodzi zawodnicy 8–15 lat", "schedule_label": "Pon, Śr · 16:30", "capacity": 6, "start_offset_days": 3, "hour_utc": 15, "duration_min": 60, "sessions_count": 3 }
+            {
+              "name": "Młodzi zawodnicy 8–15 lat",
+              "schedule_label": "Pon, Śr · 16:30",
+              "capacity": 6,
+              "start_offset_days": 3,
+              "hour_utc": 15,
+              "duration_min": 60,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -62,7 +90,15 @@
           "cover_image_url": "/images/activity-boxing.jpg",
           "featured": false,
           "groups": [
-            { "name": "Grupa otwarta — boks fit", "schedule_label": "Pon, Śr · 19:00", "capacity": 12, "start_offset_days": 2, "hour_utc": 18, "duration_min": 60, "sessions_count": 3 }
+            {
+              "name": "Grupa otwarta — boks fit",
+              "schedule_label": "Pon, Śr · 19:00",
+              "capacity": 12,
+              "start_offset_days": 2,
+              "hour_utc": 18,
+              "duration_min": 60,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -81,7 +117,15 @@
           "cover_image_url": "/images/activity-soccer.jpg",
           "featured": false,
           "groups": [
-            { "name": "Młode Orły 6–11 lat", "schedule_label": "Wt, Czw · 17:00", "capacity": 14, "start_offset_days": 2, "hour_utc": 16, "duration_min": 60, "sessions_count": 3 }
+            {
+              "name": "Młode Orły 6–11 lat",
+              "schedule_label": "Wt, Czw · 17:00",
+              "capacity": 14,
+              "start_offset_days": 2,
+              "hour_utc": 16,
+              "duration_min": 60,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -100,7 +144,15 @@
           "cover_image_url": "/images/activity-fitness.jpg",
           "featured": false,
           "groups": [
-            { "name": "Biegacze — środa wieczór", "schedule_label": "Śr · 18:30", "capacity": 10, "start_offset_days": 3, "hour_utc": 17, "duration_min": 60, "sessions_count": 3 }
+            {
+              "name": "Biegacze — środa wieczór",
+              "schedule_label": "Śr · 18:30",
+              "capacity": 10,
+              "start_offset_days": 3,
+              "hour_utc": 17,
+              "duration_min": 60,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -119,7 +171,15 @@
           "cover_image_url": "/images/activity-martial-arts.jpg",
           "featured": false,
           "groups": [
-            { "name": "Białe pasy 6–12 lat", "schedule_label": "Pon, Czw · 16:30", "capacity": 12, "start_offset_days": 2, "hour_utc": 15, "duration_min": 60, "sessions_count": 3 }
+            {
+              "name": "Białe pasy 6–12 lat",
+              "schedule_label": "Pon, Czw · 16:30",
+              "capacity": 12,
+              "start_offset_days": 2,
+              "hour_utc": 15,
+              "duration_min": 60,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -138,7 +198,15 @@
           "cover_image_url": "/images/activity-swimming.jpg",
           "featured": false,
           "groups": [
-            { "name": "Kraul od podstaw", "schedule_label": "Wt · 20:00", "capacity": 5, "start_offset_days": 3, "hour_utc": 19, "duration_min": 50, "sessions_count": 3 }
+            {
+              "name": "Kraul od podstaw",
+              "schedule_label": "Wt · 20:00",
+              "capacity": 5,
+              "start_offset_days": 3,
+              "hour_utc": 19,
+              "duration_min": 50,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -157,9 +225,47 @@
           "cover_image_url": "/images/activity-yoga.jpg",
           "featured": false,
           "groups": [
-            { "name": "Poranny pilates online", "schedule_label": "Wt, Pt · 07:30", "capacity": 16, "start_offset_days": 2, "hour_utc": 6, "duration_min": 45, "sessions_count": 3 }
+            {
+              "name": "Poranny pilates online",
+              "schedule_label": "Wt, Pt · 07:30",
+              "capacity": 16,
+              "start_offset_days": 2,
+              "hour_utc": 6,
+              "duration_min": 45,
+              "sessions_count": 3
+            }
           ]
         }
+      ],
+      "tagline": "Kameralne korty, certyfikowani trenerzy PZT i sprzęt testowy w cenie",
+      "banner_image_url": "/images/activity-tennis.jpg",
+      "avatar_image": "/images/activity-tennis.jpg",
+      "phone": "+48 22 601 42 10",
+      "contact_email": "kontakt@akademiakort.example.pl",
+      "instagram_url": "https://instagram.com/akademiaruchukort",
+      "facebook_url": "https://facebook.com/akademiaruchukort",
+      "children": [],
+      "bookings": [
+        {
+          "slug": "fotografia-od-podstaw-tryb-manualny-warszawa",
+          "participant_first": "Akademia",
+          "message": "Cześć! Chcę robić lepsze zdjęcia z naszych turniejów klubowych — czy aparat z jasną 50-tką będzie ok?"
+        },
+        {
+          "slug": "pizza-neapolitanska-domowy-piekarnik-warszawa",
+          "participant_first": "Akademia",
+          "message": "Po sobotnich treningach na korcie nie ma nic lepszego niż domowa neapolitana! Do zobaczenia!"
+        },
+        {
+          "slug": "konwersacje-jezyk-angielski-b2-c1",
+          "participant_first": "Akademia",
+          "message": "Hej, prowadzę też treningi dla ekspatów i chcę podszlifować swobodne konwersacje!"
+        }
+      ],
+      "favorites": [
+        "fotografia-od-podstaw-tryb-manualny-warszawa",
+        "pizza-neapolitanska-domowy-piekarnik-warszawa",
+        "domowy-barista-espresso-latte-art-gdansk"
       ]
     },
     {
@@ -167,7 +273,7 @@
       "display_name": "Klub Sportowy Fala & Balans",
       "city": "Kraków",
       "website_url": "https://falabalans.example.pl",
-      "bio": "Nowoczesny klub sportowy i studio jogi w Krakowie i miastach południowej Polski — pływanie, joga, sztuki walki i sporty drużynowe.",
+      "bio": "Klub Sportowy Fala & Balans łączy trening w wodzie, jogę Vinyasa i Yin oraz tradycyjne sztuki walki. Naszą kadrę tworzą instruktorzy pływania, nauczyciele jogi z międzynarodową certyfikacją oraz fizjoterapeuci. Każdy uczestnik otrzymuje dopasowany poziom i realne wsparcie od pierwszych zajęć.",
       "activities": [
         {
           "slug": "joga-vinyasa-flow-krakow",
@@ -185,7 +291,19 @@
           "cover_image_url": "/images/activity-yoga.jpg",
           "featured": false,
           "groups": [
-            { "name": "Wieczorna Vinyasa", "schedule_label": "Pon, Śr · 18:30", "capacity": 14, "start_offset_days": 2, "hour_utc": 17, "duration_min": 60, "sessions_count": 3 }
+            {
+              "name": "Wieczorna Vinyasa",
+              "schedule_label": "Pon, Śr · 18:30",
+              "capacity": 14,
+              "start_offset_days": 2,
+              "hour_utc": 17,
+              "duration_min": 60,
+              "sessions_count": 3
+            }
+          ],
+          "gallery_images": [
+            "/images/activity-dance.jpg",
+            "/images/activity-fitness.jpg"
           ]
         },
         {
@@ -204,7 +322,15 @@
           "cover_image_url": "/images/activity-swimming.jpg",
           "featured": false,
           "groups": [
-            { "name": "Delfinki 5–9 lat", "schedule_label": "Sob · 10:00", "capacity": 6, "start_offset_days": 4, "hour_utc": 9, "duration_min": 45, "sessions_count": 3 }
+            {
+              "name": "Delfinki 5–9 lat",
+              "schedule_label": "Sob · 10:00",
+              "capacity": 6,
+              "start_offset_days": 4,
+              "hour_utc": 9,
+              "duration_min": 45,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -223,7 +349,15 @@
           "cover_image_url": "/images/activity-martial-arts.jpg",
           "featured": false,
           "groups": [
-            { "name": "Grupa początkująca 7–15 lat", "schedule_label": "Wt, Czw · 17:30", "capacity": 14, "start_offset_days": 3, "hour_utc": 16, "duration_min": 60, "sessions_count": 3 }
+            {
+              "name": "Grupa początkująca 7–15 lat",
+              "schedule_label": "Wt, Czw · 17:30",
+              "capacity": 14,
+              "start_offset_days": 3,
+              "hour_utc": 16,
+              "duration_min": 60,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -242,7 +376,15 @@
           "cover_image_url": "/images/activity-boxing.jpg",
           "featured": false,
           "groups": [
-            { "name": "Poranny kickboxing", "schedule_label": "Wt, Czw · 07:30", "capacity": 12, "start_offset_days": 2, "hour_utc": 6, "duration_min": 60, "sessions_count": 3 }
+            {
+              "name": "Poranny kickboxing",
+              "schedule_label": "Wt, Czw · 07:30",
+              "capacity": 12,
+              "start_offset_days": 2,
+              "hour_utc": 6,
+              "duration_min": 60,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -261,7 +403,15 @@
           "cover_image_url": "/images/activity-tennis.jpg",
           "featured": false,
           "groups": [
-            { "name": "Niedzielny kort", "schedule_label": "Niedz · 11:00", "capacity": 4, "start_offset_days": 5, "hour_utc": 10, "duration_min": 75, "sessions_count": 3 }
+            {
+              "name": "Niedzielny kort",
+              "schedule_label": "Niedz · 11:00",
+              "capacity": 4,
+              "start_offset_days": 5,
+              "hour_utc": 10,
+              "duration_min": 75,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -280,7 +430,15 @@
           "cover_image_url": "/images/activity-fitness.jpg",
           "featured": false,
           "groups": [
-            { "name": "Siła i kondycja 18+", "schedule_label": "Pon, Śr, Pt · 18:00", "capacity": 10, "start_offset_days": 2, "hour_utc": 17, "duration_min": 60, "sessions_count": 3 }
+            {
+              "name": "Siła i kondycja 18+",
+              "schedule_label": "Pon, Śr, Pt · 18:00",
+              "capacity": 10,
+              "start_offset_days": 2,
+              "hour_utc": 17,
+              "duration_min": 60,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -299,7 +457,15 @@
           "cover_image_url": "/images/activity-soccer.jpg",
           "featured": false,
           "groups": [
-            { "name": "Drużyna dziewcząt 8–13", "schedule_label": "Wt, Pt · 17:00", "capacity": 14, "start_offset_days": 3, "hour_utc": 16, "duration_min": 60, "sessions_count": 3 }
+            {
+              "name": "Drużyna dziewcząt 8–13",
+              "schedule_label": "Wt, Pt · 17:00",
+              "capacity": 14,
+              "start_offset_days": 3,
+              "hour_utc": 16,
+              "duration_min": 60,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -318,17 +484,32 @@
           "cover_image_url": "/images/activity-yoga.jpg",
           "featured": false,
           "groups": [
-            { "name": "Piątkowy relaks Yin", "schedule_label": "Pt · 19:00", "capacity": 12, "start_offset_days": 4, "hour_utc": 18, "duration_min": 75, "sessions_count": 3 }
+            {
+              "name": "Piątkowy relaks Yin",
+              "schedule_label": "Pt · 19:00",
+              "capacity": 12,
+              "start_offset_days": 4,
+              "hour_utc": 18,
+              "duration_min": 75,
+              "sessions_count": 3
+            }
           ]
         }
-      ]
+      ],
+      "tagline": "Spokojny ruch, oddech i zdrowa aktywność dla całej rodziny w Krakowie",
+      "banner_image_url": "/images/activity-yoga.jpg",
+      "avatar_image": "/images/activity-yoga.jpg",
+      "phone": "+48 12 418 77 30",
+      "contact_email": "biuro@falabalans.example.pl",
+      "instagram_url": "https://instagram.com/falabalanskrakow",
+      "facebook_url": "https://facebook.com/falabalanskrakow"
     },
     {
       "email": "most@kursingo.test",
       "display_name": "Szkoła Most Językowy",
       "city": "Warszawa",
       "website_url": "https://mostjezykowy.example.pl",
-      "bio": "Praktyczne konwersacje i kursy egzaminacyjne online oraz stacjonarnie w małych grupach z native speakerami i metodykami.",
+      "bio": "Szkoła Most Językowy stawia na komunikację od pierwszej minuty lekcji. Pracujemy w maksymalnie 6-osobowych grupach z lektorami z doświadczeniem międzynarodowym. Przygotowujemy dorosłych do pracy w środowisku anglojęzycznym, maturzystów do egzaminów oraz dzieci poprzez gry i projekty.",
       "activities": [
         {
           "slug": "konwersacje-jezyk-angielski-b2-c1",
@@ -346,8 +527,28 @@
           "cover_image_url": "/images/activity-english.jpg",
           "featured": false,
           "groups": [
-            { "name": "Konwersacje wieczorne B2–C1", "schedule_label": "Pon, Śr · 19:00", "capacity": 6, "start_offset_days": 2, "hour_utc": 18, "duration_min": 60, "sessions_count": 3 },
-            { "name": "Poranny Business English", "schedule_label": "Wt, Czw · 08:00", "capacity": 6, "start_offset_days": 3, "hour_utc": 7, "duration_min": 60, "sessions_count": 3 }
+            {
+              "name": "Konwersacje wieczorne B2–C1",
+              "schedule_label": "Pon, Śr · 19:00",
+              "capacity": 6,
+              "start_offset_days": 2,
+              "hour_utc": 18,
+              "duration_min": 60,
+              "sessions_count": 3
+            },
+            {
+              "name": "Poranny Business English",
+              "schedule_label": "Wt, Czw · 08:00",
+              "capacity": 6,
+              "start_offset_days": 3,
+              "hour_utc": 7,
+              "duration_min": 60,
+              "sessions_count": 3
+            }
+          ],
+          "gallery_images": [
+            "/images/activity-study.jpg",
+            "/images/activity-coffee.jpg"
           ]
         },
         {
@@ -366,7 +567,15 @@
           "cover_image_url": "/images/activity-study.jpg",
           "featured": false,
           "groups": [
-            { "name": "Mali Odkrywcy 6–9 lat", "schedule_label": "Wt, Czw · 16:00", "capacity": 6, "start_offset_days": 2, "hour_utc": 15, "duration_min": 50, "sessions_count": 3 }
+            {
+              "name": "Mali Odkrywcy 6–9 lat",
+              "schedule_label": "Wt, Czw · 16:00",
+              "capacity": 6,
+              "start_offset_days": 2,
+              "hour_utc": 15,
+              "duration_min": 50,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -385,7 +594,15 @@
           "cover_image_url": "/images/activity-study.jpg",
           "featured": false,
           "groups": [
-            { "name": "Matura rozszerzona online", "schedule_label": "Śr · 17:30", "capacity": 6, "start_offset_days": 3, "hour_utc": 16, "duration_min": 90, "sessions_count": 3 }
+            {
+              "name": "Matura rozszerzona online",
+              "schedule_label": "Śr · 17:30",
+              "capacity": 6,
+              "start_offset_days": 3,
+              "hour_utc": 16,
+              "duration_min": 90,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -404,7 +621,15 @@
           "cover_image_url": "/images/activity-english.jpg",
           "featured": false,
           "groups": [
-            { "name": "Grupa IT & Biznes", "schedule_label": "Wt · 18:00", "capacity": 6, "start_offset_days": 2, "hour_utc": 17, "duration_min": 75, "sessions_count": 3 }
+            {
+              "name": "Grupa IT & Biznes",
+              "schedule_label": "Wt · 18:00",
+              "capacity": 6,
+              "start_offset_days": 2,
+              "hour_utc": 17,
+              "duration_min": 75,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -423,7 +648,15 @@
           "cover_image_url": "/images/activity-english.jpg",
           "featured": false,
           "groups": [
-            { "name": "Francuski A1 — start", "schedule_label": "Pon, Śr · 17:30", "capacity": 8, "start_offset_days": 2, "hour_utc": 16, "duration_min": 60, "sessions_count": 3 }
+            {
+              "name": "Francuski A1 — start",
+              "schedule_label": "Pon, Śr · 17:30",
+              "capacity": 8,
+              "start_offset_days": 2,
+              "hour_utc": 16,
+              "duration_min": 60,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -442,7 +675,15 @@
           "cover_image_url": "/images/activity-study.jpg",
           "featured": false,
           "groups": [
-            { "name": "Ósmoklasiści — sobota", "schedule_label": "Sob · 10:30", "capacity": 6, "start_offset_days": 4, "hour_utc": 9, "duration_min": 75, "sessions_count": 3 }
+            {
+              "name": "Ósmoklasiści — sobota",
+              "schedule_label": "Sob · 10:30",
+              "capacity": 6,
+              "start_offset_days": 4,
+              "hour_utc": 9,
+              "duration_min": 75,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -461,10 +702,25 @@
           "cover_image_url": "/images/activity-study.jpg",
           "featured": false,
           "groups": [
-            { "name": "Polish for Beginners A1", "schedule_label": "Czw · 18:30", "capacity": 6, "start_offset_days": 4, "hour_utc": 17, "duration_min": 60, "sessions_count": 3 }
+            {
+              "name": "Polish for Beginners A1",
+              "schedule_label": "Czw · 18:30",
+              "capacity": 6,
+              "start_offset_days": 4,
+              "hour_utc": 17,
+              "duration_min": 60,
+              "sessions_count": 3
+            }
           ]
         }
-      ]
+      ],
+      "tagline": "Żywy język w małych grupach — zero wkuwania z podręcznika",
+      "banner_image_url": "/images/activity-english.jpg",
+      "avatar_image": "/images/activity-english.jpg",
+      "phone": "+48 22 712 88 90",
+      "contact_email": "hello@mostjezykowy.example.pl",
+      "instagram_url": "https://instagram.com/mostjezykowy",
+      "facebook_url": "https://facebook.com/mostjezykowy"
     },
     {
       "email": "poliglota@kursingo.test",
@@ -489,7 +745,15 @@
           "cover_image_url": "/images/activity-english.jpg",
           "featured": false,
           "groups": [
-            { "name": "Hola Wrocław — wtorki", "schedule_label": "Wt · 18:00", "capacity": 6, "start_offset_days": 2, "hour_utc": 17, "duration_min": 60, "sessions_count": 3 }
+            {
+              "name": "Hola Wrocław — wtorki",
+              "schedule_label": "Wt · 18:00",
+              "capacity": 6,
+              "start_offset_days": 2,
+              "hour_utc": 17,
+              "duration_min": 60,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -508,7 +772,15 @@
           "cover_image_url": "/images/activity-study.jpg",
           "featured": false,
           "groups": [
-            { "name": "Niemiecki B1/B2 online", "schedule_label": "Pon, Czw · 19:00", "capacity": 6, "start_offset_days": 3, "hour_utc": 18, "duration_min": 60, "sessions_count": 3 }
+            {
+              "name": "Niemiecki B1/B2 online",
+              "schedule_label": "Pon, Czw · 19:00",
+              "capacity": 6,
+              "start_offset_days": 3,
+              "hour_utc": 18,
+              "duration_min": 60,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -527,7 +799,15 @@
           "cover_image_url": "/images/activity-english.jpg",
           "featured": false,
           "groups": [
-            { "name": "Ciao Italia — środy", "schedule_label": "Śr · 18:30", "capacity": 8, "start_offset_days": 3, "hour_utc": 17, "duration_min": 75, "sessions_count": 3 }
+            {
+              "name": "Ciao Italia — środy",
+              "schedule_label": "Śr · 18:30",
+              "capacity": 8,
+              "start_offset_days": 3,
+              "hour_utc": 17,
+              "duration_min": 75,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -546,7 +826,15 @@
           "cover_image_url": "/images/activity-study.jpg",
           "featured": false,
           "groups": [
-            { "name": "Japoński start 12–17 lat", "schedule_label": "Pt · 17:00", "capacity": 8, "start_offset_days": 4, "hour_utc": 16, "duration_min": 60, "sessions_count": 3 }
+            {
+              "name": "Japoński start 12–17 lat",
+              "schedule_label": "Pt · 17:00",
+              "capacity": 8,
+              "start_offset_days": 4,
+              "hour_utc": 16,
+              "duration_min": 60,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -565,7 +853,15 @@
           "cover_image_url": "/images/activity-study.jpg",
           "featured": false,
           "groups": [
-            { "name": "Amigos 7–11 lat", "schedule_label": "Czw · 16:30", "capacity": 8, "start_offset_days": 4, "hour_utc": 15, "duration_min": 50, "sessions_count": 3 }
+            {
+              "name": "Amigos 7–11 lat",
+              "schedule_label": "Czw · 16:30",
+              "capacity": 8,
+              "start_offset_days": 4,
+              "hour_utc": 15,
+              "duration_min": 50,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -584,7 +880,15 @@
           "cover_image_url": "/images/activity-english.jpg",
           "featured": false,
           "groups": [
-            { "name": "C1 Advanced / IELTS", "schedule_label": "Sob · 10:00", "capacity": 5, "start_offset_days": 5, "hour_utc": 9, "duration_min": 90, "sessions_count": 3 }
+            {
+              "name": "C1 Advanced / IELTS",
+              "schedule_label": "Sob · 10:00",
+              "capacity": 5,
+              "start_offset_days": 5,
+              "hour_utc": 9,
+              "duration_min": 90,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -603,7 +907,15 @@
           "cover_image_url": "/images/activity-study.jpg",
           "featured": false,
           "groups": [
-            { "name": "Norsk A1 — poniedziałki", "schedule_label": "Pon · 18:00", "capacity": 6, "start_offset_days": 3, "hour_utc": 17, "duration_min": 75, "sessions_count": 3 }
+            {
+              "name": "Norsk A1 — poniedziałki",
+              "schedule_label": "Pon · 18:00",
+              "capacity": 6,
+              "start_offset_days": 3,
+              "hour_utc": 17,
+              "duration_min": 75,
+              "sessions_count": 3
+            }
           ]
         }
       ]
@@ -613,7 +925,7 @@
       "display_name": "Studio Brzmienie",
       "city": "Wrocław",
       "website_url": "https://studiobrzmienie.example.pl",
-      "bio": "Indywidualne i grupowe lekcje pianina, gitary, wokalu oraz produkcji muzycznej z czynnymi muzykami sesyjnymi we Wrocławiu.",
+      "bio": "Studio Brzmienie we Wrocławiu to miejsce stworzone przez czynnych muzyków sesyjnych i pedagogów. Uczymy gry na pianinie, gitarze, ukulele, śpiewu rozrywkowego oraz produkcji muzycznej w Abletonie. Niezależnie od tego, czy zaczynasz od zera, czy szykujesz się na scenę — gramy utwory, które naprawdę lubisz.",
       "activities": [
         {
           "slug": "lekcje-gry-na-pianinie-indywidualne",
@@ -631,7 +943,19 @@
           "cover_image_url": "/images/activity-piano.jpg",
           "featured": true,
           "groups": [
-            { "name": "Lekcje indywidualne 50 min", "schedule_label": "Pon–Pt · popołudnia", "capacity": 2, "start_offset_days": 2, "hour_utc": 15, "duration_min": 50, "sessions_count": 4 }
+            {
+              "name": "Lekcje indywidualne 50 min",
+              "schedule_label": "Pon–Pt · popołudnia",
+              "capacity": 2,
+              "start_offset_days": 2,
+              "hour_utc": 15,
+              "duration_min": 50,
+              "sessions_count": 4
+            }
+          ],
+          "gallery_images": [
+            "/images/activity-guitar.jpg",
+            "/images/activity-study.jpg"
           ]
         },
         {
@@ -650,7 +974,15 @@
           "cover_image_url": "/images/activity-guitar.jpg",
           "featured": false,
           "groups": [
-            { "name": "Gitara start — mała grupa", "schedule_label": "Śr · 18:00", "capacity": 4, "start_offset_days": 3, "hour_utc": 17, "duration_min": 60, "sessions_count": 3 }
+            {
+              "name": "Gitara start — mała grupa",
+              "schedule_label": "Śr · 18:00",
+              "capacity": 4,
+              "start_offset_days": 3,
+              "hour_utc": 17,
+              "duration_min": 60,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -669,7 +1001,15 @@
           "cover_image_url": "/images/activity-piano.jpg",
           "featured": false,
           "groups": [
-            { "name": "Wokal — pracownia pop/soul", "schedule_label": "Czw · 17:30", "capacity": 3, "start_offset_days": 4, "hour_utc": 16, "duration_min": 55, "sessions_count": 3 }
+            {
+              "name": "Wokal — pracownia pop/soul",
+              "schedule_label": "Czw · 17:30",
+              "capacity": 3,
+              "start_offset_days": 4,
+              "hour_utc": 16,
+              "duration_min": 55,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -688,7 +1028,15 @@
           "cover_image_url": "/images/activity-guitar.jpg",
           "featured": false,
           "groups": [
-            { "name": "Małe Ukulele 7–11 lat", "schedule_label": "Wt · 16:30", "capacity": 6, "start_offset_days": 2, "hour_utc": 15, "duration_min": 45, "sessions_count": 3 }
+            {
+              "name": "Małe Ukulele 7–11 lat",
+              "schedule_label": "Wt · 16:30",
+              "capacity": 6,
+              "start_offset_days": 2,
+              "hour_utc": 15,
+              "duration_min": 45,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -707,7 +1055,15 @@
           "cover_image_url": "/images/activity-piano.jpg",
           "featured": false,
           "groups": [
-            { "name": "Ableton Live — poziom 1", "schedule_label": "Pt · 18:30", "capacity": 8, "start_offset_days": 4, "hour_utc": 17, "duration_min": 90, "sessions_count": 3 }
+            {
+              "name": "Ableton Live — poziom 1",
+              "schedule_label": "Pt · 18:30",
+              "capacity": 8,
+              "start_offset_days": 4,
+              "hour_utc": 17,
+              "duration_min": 90,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -726,7 +1082,15 @@
           "cover_image_url": "/images/activity-guitar.jpg",
           "featured": false,
           "groups": [
-            { "name": "Rock & Blues — grupa popołudniowa", "schedule_label": "Pon · 18:00", "capacity": 4, "start_offset_days": 2, "hour_utc": 17, "duration_min": 60, "sessions_count": 3 }
+            {
+              "name": "Rock & Blues — grupa popołudniowa",
+              "schedule_label": "Pon · 18:00",
+              "capacity": 4,
+              "start_offset_days": 2,
+              "hour_utc": 17,
+              "duration_min": 60,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -745,9 +1109,41 @@
           "cover_image_url": "/images/activity-piano.jpg",
           "featured": false,
           "groups": [
-            { "name": "Pianino online 18+", "schedule_label": "Wt · 19:30", "capacity": 4, "start_offset_days": 3, "hour_utc": 18, "duration_min": 50, "sessions_count": 3 }
+            {
+              "name": "Pianino online 18+",
+              "schedule_label": "Wt · 19:30",
+              "capacity": 4,
+              "start_offset_days": 3,
+              "hour_utc": 18,
+              "duration_min": 50,
+              "sessions_count": 3
+            }
           ]
         }
+      ],
+      "tagline": "Wyciszone sale, instrumenty akustyczne i lekcje dopasowane do Twojej muzyki",
+      "banner_image_url": "/images/activity-piano.jpg",
+      "avatar_image": "/images/activity-guitar.jpg",
+      "phone": "+48 71 344 51 20",
+      "contact_email": "studio@brzmienie.example.pl",
+      "instagram_url": "https://instagram.com/studiobrzmieniewro",
+      "facebook_url": "https://facebook.com/studiobrzmieniewro",
+      "children": [],
+      "bookings": [
+        {
+          "slug": "kuchnia-gruzinska-chinkali-chaczapuri-wroclaw",
+          "participant_first": "Studio",
+          "message": "Cześć! Po całym tygodniu prób w studiu chętnie nauczę się lepić prawdziwe chinkali!"
+        },
+        {
+          "slug": "hiszpanski-konwersacje-od-podstaw-wroclaw",
+          "participant_first": "Studio",
+          "message": "Hola! Marzy mi się wyjazd muzyczny do Andaluzji — startuję od podstaw!"
+        }
+      ],
+      "favorites": [
+        "kuchnia-gruzinska-chinkali-chaczapuri-wroclaw",
+        "fotografia-portretowa-studio-wroclaw"
       ]
     },
     {
@@ -773,7 +1169,15 @@
           "cover_image_url": "/images/activity-piano.jpg",
           "featured": false,
           "groups": [
-            { "name": "Muzyczne Nutki 4–7 lat", "schedule_label": "Śr · 16:30", "capacity": 8, "start_offset_days": 3, "hour_utc": 15, "duration_min": 45, "sessions_count": 3 }
+            {
+              "name": "Muzyczne Nutki 4–7 lat",
+              "schedule_label": "Śr · 16:30",
+              "capacity": 8,
+              "start_offset_days": 3,
+              "hour_utc": 15,
+              "duration_min": 45,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -792,7 +1196,15 @@
           "cover_image_url": "/images/activity-guitar.jpg",
           "featured": false,
           "groups": [
-            { "name": "Fingerstyle — grupa czwartkowa", "schedule_label": "Czw · 18:30", "capacity": 5, "start_offset_days": 4, "hour_utc": 17, "duration_min": 60, "sessions_count": 3 }
+            {
+              "name": "Fingerstyle — grupa czwartkowa",
+              "schedule_label": "Czw · 18:30",
+              "capacity": 5,
+              "start_offset_days": 4,
+              "hour_utc": 17,
+              "duration_min": 60,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -811,7 +1223,15 @@
           "cover_image_url": "/images/activity-piano.jpg",
           "featured": false,
           "groups": [
-            { "name": "Chór Wieczorny Kraków", "schedule_label": "Wt · 19:00", "capacity": 24, "start_offset_days": 2, "hour_utc": 18, "duration_min": 90, "sessions_count": 3 }
+            {
+              "name": "Chór Wieczorny Kraków",
+              "schedule_label": "Wt · 19:00",
+              "capacity": 24,
+              "start_offset_days": 2,
+              "hour_utc": 18,
+              "duration_min": 90,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -830,7 +1250,15 @@
           "cover_image_url": "/images/activity-piano.jpg",
           "featured": false,
           "groups": [
-            { "name": "Klasa fortepianu", "schedule_label": "Pon, Czw · 16:00", "capacity": 4, "start_offset_days": 2, "hour_utc": 15, "duration_min": 50, "sessions_count": 3 }
+            {
+              "name": "Klasa fortepianu",
+              "schedule_label": "Pon, Czw · 16:00",
+              "capacity": 4,
+              "start_offset_days": 2,
+              "hour_utc": 15,
+              "duration_min": 50,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -849,7 +1277,15 @@
           "cover_image_url": "/images/activity-guitar.jpg",
           "featured": false,
           "groups": [
-            { "name": "Bas & Groove", "schedule_label": "Śr · 19:00", "capacity": 4, "start_offset_days": 3, "hour_utc": 18, "duration_min": 60, "sessions_count": 3 }
+            {
+              "name": "Bas & Groove",
+              "schedule_label": "Śr · 19:00",
+              "capacity": 4,
+              "start_offset_days": 3,
+              "hour_utc": 18,
+              "duration_min": 60,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -868,7 +1304,15 @@
           "cover_image_url": "/images/activity-guitar.jpg",
           "featured": false,
           "groups": [
-            { "name": "Pracownia Songwritingu", "schedule_label": "Niedz · 17:00", "capacity": 8, "start_offset_days": 5, "hour_utc": 16, "duration_min": 90, "sessions_count": 3 }
+            {
+              "name": "Pracownia Songwritingu",
+              "schedule_label": "Niedz · 17:00",
+              "capacity": 8,
+              "start_offset_days": 5,
+              "hour_utc": 16,
+              "duration_min": 90,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -887,7 +1331,15 @@
           "cover_image_url": "/images/activity-piano.jpg",
           "featured": false,
           "groups": [
-            { "name": "Harmonia praktyczna online", "schedule_label": "Pon · 19:30", "capacity": 10, "start_offset_days": 2, "hour_utc": 18, "duration_min": 60, "sessions_count": 3 }
+            {
+              "name": "Harmonia praktyczna online",
+              "schedule_label": "Pon · 19:30",
+              "capacity": 10,
+              "start_offset_days": 2,
+              "hour_utc": 18,
+              "duration_min": 60,
+              "sessions_count": 3
+            }
           ]
         }
       ]
@@ -897,7 +1349,7 @@
       "display_name": "Przestrzeń Ruchu",
       "city": "Gdańsk",
       "website_url": "https://przestrzenruchu.example.pl",
-      "bio": "Studio tańca współczesnego, baletu i świadomego ruchu w Gdańsku oraz Gdyni z profesjonalną podłogą baletową.",
+      "bio": "Przestrzeń Ruchu to trójmiejska szkoła tańca współczesnego, baletu i świadomej pracy z ciałem. Zapraszamy dzieci, młodzież i dorosłych na zajęcia prowadzone przez tancerzy scenicznych i choreografów. Dbamy o bezpieczną technikę, zdrową mobilność i twórczą swobodę.",
       "activities": [
         {
           "slug": "taniec-wspolczesny-grupa-otwarta",
@@ -915,7 +1367,19 @@
           "cover_image_url": "/images/activity-dance.jpg",
           "featured": false,
           "groups": [
-            { "name": "Środowa grupa otwarta", "schedule_label": "Śr · 18:00", "capacity": 12, "start_offset_days": 3, "hour_utc": 17, "duration_min": 75, "sessions_count": 3 }
+            {
+              "name": "Środowa grupa otwarta",
+              "schedule_label": "Śr · 18:00",
+              "capacity": 12,
+              "start_offset_days": 3,
+              "hour_utc": 17,
+              "duration_min": 75,
+              "sessions_count": 3
+            }
+          ],
+          "gallery_images": [
+            "/images/activity-ballet.jpg",
+            "/images/activity-yoga.jpg"
           ]
         },
         {
@@ -934,7 +1398,15 @@
           "cover_image_url": "/images/activity-ballet.jpg",
           "featured": false,
           "groups": [
-            { "name": "Balet Adult — początek", "schedule_label": "Pon, Śr · 19:30", "capacity": 12, "start_offset_days": 2, "hour_utc": 18, "duration_min": 60, "sessions_count": 3 }
+            {
+              "name": "Balet Adult — początek",
+              "schedule_label": "Pon, Śr · 19:30",
+              "capacity": 12,
+              "start_offset_days": 2,
+              "hour_utc": 18,
+              "duration_min": 60,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -953,7 +1425,15 @@
           "cover_image_url": "/images/activity-ballet.jpg",
           "featured": false,
           "groups": [
-            { "name": "Małe Baletnice 5–8 lat", "schedule_label": "Wt, Czw · 16:30", "capacity": 10, "start_offset_days": 2, "hour_utc": 15, "duration_min": 50, "sessions_count": 3 }
+            {
+              "name": "Małe Baletnice 5–8 lat",
+              "schedule_label": "Wt, Czw · 16:30",
+              "capacity": 10,
+              "start_offset_days": 2,
+              "hour_utc": 15,
+              "duration_min": 50,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -972,7 +1452,15 @@
           "cover_image_url": "/images/activity-dance.jpg",
           "featured": false,
           "groups": [
-            { "name": "Modern Jazz Open", "schedule_label": "Czw · 18:30", "capacity": 14, "start_offset_days": 4, "hour_utc": 17, "duration_min": 75, "sessions_count": 3 }
+            {
+              "name": "Modern Jazz Open",
+              "schedule_label": "Czw · 18:30",
+              "capacity": 14,
+              "start_offset_days": 4,
+              "hour_utc": 17,
+              "duration_min": 75,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -991,7 +1479,15 @@
           "cover_image_url": "/images/activity-ballet.jpg",
           "featured": false,
           "groups": [
-            { "name": "Mobilność i stretching", "schedule_label": "Pt · 18:00", "capacity": 14, "start_offset_days": 4, "hour_utc": 17, "duration_min": 60, "sessions_count": 3 }
+            {
+              "name": "Mobilność i stretching",
+              "schedule_label": "Pt · 18:00",
+              "capacity": 14,
+              "start_offset_days": 4,
+              "hour_utc": 17,
+              "duration_min": 60,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -1010,7 +1506,15 @@
           "cover_image_url": "/images/activity-dance.jpg",
           "featured": false,
           "groups": [
-            { "name": "Sobotni jam i warsztat", "schedule_label": "Sob · 12:00", "capacity": 16, "start_offset_days": 5, "hour_utc": 11, "duration_min": 120, "sessions_count": 3 }
+            {
+              "name": "Sobotni jam i warsztat",
+              "schedule_label": "Sob · 12:00",
+              "capacity": 16,
+              "start_offset_days": 5,
+              "hour_utc": 11,
+              "duration_min": 120,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -1029,9 +1533,42 @@
           "cover_image_url": "/images/activity-dance.jpg",
           "featured": false,
           "groups": [
-            { "name": "Poranny flow online", "schedule_label": "Pon, Czw · 08:00", "capacity": 20, "start_offset_days": 2, "hour_utc": 7, "duration_min": 45, "sessions_count": 3 }
+            {
+              "name": "Poranny flow online",
+              "schedule_label": "Pon, Czw · 08:00",
+              "capacity": 20,
+              "start_offset_days": 2,
+              "hour_utc": 7,
+              "duration_min": 45,
+              "sessions_count": 3
+            }
           ]
         }
+      ],
+      "tagline": "Jasne sale z podłogą baletową w sercu Trójmiasta — taniec dla każdego",
+      "banner_image_url": "/images/activity-dance.jpg",
+      "avatar_image": "/images/activity-ballet.jpg",
+      "phone": "+48 58 621 33 40",
+      "contact_email": "hello@przestrzenruchu.example.pl",
+      "instagram_url": "https://instagram.com/przestrzenruchu3miasto",
+      "facebook_url": "https://facebook.com/przestrzenruchu3miasto",
+      "children": [],
+      "bookings": [
+        {
+          "slug": "domowe-sushi-od-podstaw-gdansk",
+          "participant_first": "Przestrzeń",
+          "message": "Hej sąsiedzi z Gdańska! Chętnie wpadnę na piątkowe warsztaty sushi po próbie."
+        },
+        {
+          "slug": "domowy-barista-espresso-latte-art-gdansk",
+          "participant_first": "Przestrzeń",
+          "message": "Dzień dobry! Chcemy serwować lepszą kawę w naszej recepcji i w domu — nie mogę się doczekać!"
+        }
+      ],
+      "favorites": [
+        "domowe-sushi-od-podstaw-gdansk",
+        "domowy-barista-espresso-latte-art-gdansk",
+        "cukiernictwo-nowoczesne-monoporcje-gdansk"
       ]
     },
     {
@@ -1057,7 +1594,15 @@
           "cover_image_url": "/images/activity-dance.jpg",
           "featured": false,
           "groups": [
-            { "name": "Crew 11–17 lat", "schedule_label": "Wt, Czw · 17:00", "capacity": 16, "start_offset_days": 2, "hour_utc": 16, "duration_min": 60, "sessions_count": 3 }
+            {
+              "name": "Crew 11–17 lat",
+              "schedule_label": "Wt, Czw · 17:00",
+              "capacity": 16,
+              "start_offset_days": 2,
+              "hour_utc": 16,
+              "duration_min": 60,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -1076,7 +1621,15 @@
           "cover_image_url": "/images/activity-dance.jpg",
           "featured": false,
           "groups": [
-            { "name": "Salsa P1 — poniedziałki", "schedule_label": "Pon · 19:00", "capacity": 20, "start_offset_days": 3, "hour_utc": 18, "duration_min": 60, "sessions_count": 3 }
+            {
+              "name": "Salsa P1 — poniedziałki",
+              "schedule_label": "Pon · 19:00",
+              "capacity": 20,
+              "start_offset_days": 3,
+              "hour_utc": 18,
+              "duration_min": 60,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -1095,7 +1648,15 @@
           "cover_image_url": "/images/activity-dance.jpg",
           "featured": false,
           "groups": [
-            { "name": "Bachata Start", "schedule_label": "Śr · 20:00", "capacity": 20, "start_offset_days": 3, "hour_utc": 19, "duration_min": 60, "sessions_count": 3 }
+            {
+              "name": "Bachata Start",
+              "schedule_label": "Śr · 20:00",
+              "capacity": 20,
+              "start_offset_days": 3,
+              "hour_utc": 19,
+              "duration_min": 60,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -1114,7 +1675,15 @@
           "cover_image_url": "/images/activity-ballet.jpg",
           "featured": false,
           "groups": [
-            { "name": "Taniec użytkowy — pary", "schedule_label": "Pt · 19:00", "capacity": 16, "start_offset_days": 4, "hour_utc": 18, "duration_min": 75, "sessions_count": 3 }
+            {
+              "name": "Taniec użytkowy — pary",
+              "schedule_label": "Pt · 19:00",
+              "capacity": 16,
+              "start_offset_days": 4,
+              "hour_utc": 18,
+              "duration_min": 75,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -1133,7 +1702,15 @@
           "cover_image_url": "/images/activity-dance.jpg",
           "featured": false,
           "groups": [
-            { "name": "Latino Solo Open", "schedule_label": "Czw · 19:30", "capacity": 18, "start_offset_days": 4, "hour_utc": 18, "duration_min": 60, "sessions_count": 3 }
+            {
+              "name": "Latino Solo Open",
+              "schedule_label": "Czw · 19:30",
+              "capacity": 18,
+              "start_offset_days": 4,
+              "hour_utc": 18,
+              "duration_min": 60,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -1152,7 +1729,15 @@
           "cover_image_url": "/images/activity-dance.jpg",
           "featured": false,
           "groups": [
-            { "name": "B-Boys & B-Girls 7–13", "schedule_label": "Pon, Śr · 16:30", "capacity": 14, "start_offset_days": 2, "hour_utc": 15, "duration_min": 60, "sessions_count": 3 }
+            {
+              "name": "B-Boys & B-Girls 7–13",
+              "schedule_label": "Pon, Śr · 16:30",
+              "capacity": 14,
+              "start_offset_days": 2,
+              "hour_utc": 15,
+              "duration_min": 60,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -1171,7 +1756,15 @@
           "cover_image_url": "/images/activity-ballet.jpg",
           "featured": false,
           "groups": [
-            { "name": "Tango Start — niedziele", "schedule_label": "Niedz · 18:00", "capacity": 16, "start_offset_days": 5, "hour_utc": 17, "duration_min": 75, "sessions_count": 3 }
+            {
+              "name": "Tango Start — niedziele",
+              "schedule_label": "Niedz · 18:00",
+              "capacity": 16,
+              "start_offset_days": 5,
+              "hour_utc": 17,
+              "duration_min": 75,
+              "sessions_count": 3
+            }
           ]
         }
       ]
@@ -1181,7 +1774,7 @@
       "display_name": "Pracownia Glina & Forma",
       "city": "Kraków",
       "website_url": "https://glinaiforma.example.pl",
-      "bio": "Autorska pracownia ceramiczna w Krakowie — warsztaty toczenia na kole, ręcznego lepienia, szkliwienia i zajęcia plastyczne dla dzieci.",
+      "bio": "Pracownia Glina & Forma powstała z pasji do rzemiosła i spokojnej pracy rękami. Dysponujemy sześcioma elektrycznymi kołami garncarskimi, własnym piecem ceramicznym oraz bogatą paletą szkliw spożywczych. Organizujemy kameralne warsztaty weekendowe, zajęcia dla dzieci oraz regularne kursy akwareli.",
       "activities": [
         {
           "slug": "warsztaty-toczenia-na-kole-garncarskim",
@@ -1199,8 +1792,28 @@
           "cover_image_url": "/images/activity-ceramics.jpg",
           "featured": true,
           "groups": [
-            { "name": "Sobotnie koło garncarskie", "schedule_label": "Sob · 11:00", "capacity": 6, "start_offset_days": 3, "hour_utc": 10, "duration_min": 120, "sessions_count": 3 },
-            { "name": "Czwartkowe toczenie wieczorne", "schedule_label": "Czw · 18:00", "capacity": 6, "start_offset_days": 5, "hour_utc": 17, "duration_min": 120, "sessions_count": 3 }
+            {
+              "name": "Sobotnie koło garncarskie",
+              "schedule_label": "Sob · 11:00",
+              "capacity": 6,
+              "start_offset_days": 3,
+              "hour_utc": 10,
+              "duration_min": 120,
+              "sessions_count": 3
+            },
+            {
+              "name": "Czwartkowe toczenie wieczorne",
+              "schedule_label": "Czw · 18:00",
+              "capacity": 6,
+              "start_offset_days": 5,
+              "hour_utc": 17,
+              "duration_min": 120,
+              "sessions_count": 3
+            }
+          ],
+          "gallery_images": [
+            "/images/activity-painting.jpg",
+            "/images/activity-watercolor.jpg"
           ]
         },
         {
@@ -1219,7 +1832,15 @@
           "cover_image_url": "/images/activity-ceramics.jpg",
           "featured": false,
           "groups": [
-            { "name": "Grupa popołudniowa 4–7 lat", "schedule_label": "Czw · 16:30", "capacity": 10, "start_offset_days": 4, "hour_utc": 15, "duration_min": 55, "sessions_count": 3 }
+            {
+              "name": "Grupa popołudniowa 4–7 lat",
+              "schedule_label": "Czw · 16:30",
+              "capacity": 10,
+              "start_offset_days": 4,
+              "hour_utc": 15,
+              "duration_min": 55,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -1238,7 +1859,15 @@
           "cover_image_url": "/images/activity-ceramics.jpg",
           "featured": false,
           "groups": [
-            { "name": "Ręczne lepienie — piątki", "schedule_label": "Pt · 17:30", "capacity": 8, "start_offset_days": 4, "hour_utc": 16, "duration_min": 150, "sessions_count": 3 }
+            {
+              "name": "Ręczne lepienie — piątki",
+              "schedule_label": "Pt · 17:30",
+              "capacity": 8,
+              "start_offset_days": 4,
+              "hour_utc": 16,
+              "duration_min": 150,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -1257,7 +1886,15 @@
           "cover_image_url": "/images/activity-watercolor.jpg",
           "featured": false,
           "groups": [
-            { "name": "Niedzielna akwarela", "schedule_label": "Niedz · 11:00", "capacity": 10, "start_offset_days": 5, "hour_utc": 10, "duration_min": 150, "sessions_count": 3 }
+            {
+              "name": "Niedzielna akwarela",
+              "schedule_label": "Niedz · 11:00",
+              "capacity": 10,
+              "start_offset_days": 5,
+              "hour_utc": 10,
+              "duration_min": 150,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -1276,7 +1913,15 @@
           "cover_image_url": "/images/activity-ceramics.jpg",
           "featured": false,
           "groups": [
-            { "name": "Mali Ceramicy 7–12", "schedule_label": "Wt · 16:30", "capacity": 10, "start_offset_days": 2, "hour_utc": 15, "duration_min": 60, "sessions_count": 3 }
+            {
+              "name": "Mali Ceramicy 7–12",
+              "schedule_label": "Wt · 16:30",
+              "capacity": 10,
+              "start_offset_days": 2,
+              "hour_utc": 15,
+              "duration_min": 60,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -1295,7 +1940,15 @@
           "cover_image_url": "/images/activity-ceramics.jpg",
           "featured": false,
           "groups": [
-            { "name": "Szkliwienie — środy", "schedule_label": "Śr · 18:00", "capacity": 8, "start_offset_days": 3, "hour_utc": 17, "duration_min": 120, "sessions_count": 3 }
+            {
+              "name": "Szkliwienie — środy",
+              "schedule_label": "Śr · 18:00",
+              "capacity": 8,
+              "start_offset_days": 3,
+              "hour_utc": 17,
+              "duration_min": 120,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -1314,9 +1967,47 @@
           "cover_image_url": "/images/activity-painting.jpg",
           "featured": false,
           "groups": [
-            { "name": "Malowanie przy sztalugach", "schedule_label": "Pt · 18:30", "capacity": 10, "start_offset_days": 4, "hour_utc": 17, "duration_min": 150, "sessions_count": 3 }
+            {
+              "name": "Malowanie przy sztalugach",
+              "schedule_label": "Pt · 18:30",
+              "capacity": 10,
+              "start_offset_days": 4,
+              "hour_utc": 17,
+              "duration_min": 150,
+              "sessions_count": 3
+            }
           ]
         }
+      ],
+      "tagline": "Autorska pracownia ceramiki i malarstwa na krakowskim Kazimierzu",
+      "banner_image_url": "/images/activity-ceramics.jpg",
+      "avatar_image": "/images/activity-ceramics.jpg",
+      "phone": "+48 12 430 19 88",
+      "contact_email": "pracownia@glinaiforma.example.pl",
+      "instagram_url": "https://instagram.com/glinaiformakrakow",
+      "facebook_url": "https://facebook.com/glinaiformakrakow",
+      "children": [],
+      "bookings": [
+        {
+          "slug": "joga-vinyasa-flow-krakow",
+          "participant_first": "Pracownia",
+          "message": "Cześć! Po kilku godzinach przy kole garncarskim plecy proszą o dobrą jogę — do zobaczenia na macie!"
+        },
+        {
+          "slug": "alternatywne-metody-parzenia-kawy-krakow",
+          "participant_first": "Pracownia",
+          "message": "Hej! Wypalam własne kubki do dripa, czas nauczyć się parzyć idealne V60!"
+        },
+        {
+          "slug": "ramen-domowy-bulion-i-makaron-krakow",
+          "participant_first": "Pracownia",
+          "message": "Uwielbiam kuchnię japońską — mam już własne ceramiczne miski, teraz czas na idealny bulion!"
+        }
+      ],
+      "favorites": [
+        "joga-vinyasa-flow-krakow",
+        "alternatywne-metody-parzenia-kawy-krakow",
+        "ramen-domowy-bulion-i-makaron-krakow"
       ]
     },
     {
@@ -1324,7 +2015,7 @@
       "display_name": "Atelier Koloru i Światła",
       "city": "Warszawa",
       "website_url": "https://atelierkoloru.example.pl",
-      "bio": "Pracownia rysunku, malarstwa, ilustracji cyfrowej i fotografii w Warszawie oraz online — przygotowanie na ASP i zajęcia hobbystyczne.",
+      "bio": "Atelier Koloru i Światła to otwarta pracownia artystyczna w Warszawie. Przygotowujemy kandydatów na architekturę i ASP, uczymy świadomej fotografii studyjnej oraz prowadzimy kursy ilustracji cyfrowej. Zapewniamy profesjonalne sztalugi, oświetlenie błyskowe i pełne zaplecze materiałów.",
       "activities": [
         {
           "slug": "kurs-rysunku-architektura-asp-warszawa",
@@ -1342,7 +2033,15 @@
           "cover_image_url": "/images/activity-painting.jpg",
           "featured": false,
           "groups": [
-            { "name": "Pracownia Architektura / ASP", "schedule_label": "Sob · 09:30", "capacity": 12, "start_offset_days": 4, "hour_utc": 8, "duration_min": 180, "sessions_count": 3 }
+            {
+              "name": "Pracownia Architektura / ASP",
+              "schedule_label": "Sob · 09:30",
+              "capacity": 12,
+              "start_offset_days": 4,
+              "hour_utc": 8,
+              "duration_min": 180,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -1361,7 +2060,19 @@
           "cover_image_url": "/images/activity-photography.jpg",
           "featured": true,
           "groups": [
-            { "name": "Fotografia — weekendowy start", "schedule_label": "Sob · 14:00", "capacity": 8, "start_offset_days": 4, "hour_utc": 13, "duration_min": 150, "sessions_count": 3 }
+            {
+              "name": "Fotografia — weekendowy start",
+              "schedule_label": "Sob · 14:00",
+              "capacity": 8,
+              "start_offset_days": 4,
+              "hour_utc": 13,
+              "duration_min": 150,
+              "sessions_count": 3
+            }
+          ],
+          "gallery_images": [
+            "/images/activity-painting.jpg",
+            "/images/activity-watercolor.jpg"
           ]
         },
         {
@@ -1380,7 +2091,15 @@
           "cover_image_url": "/images/activity-photography.jpg",
           "featured": false,
           "groups": [
-            { "name": "Portret w studiu", "schedule_label": "Niedz · 12:00", "capacity": 6, "start_offset_days": 5, "hour_utc": 11, "duration_min": 180, "sessions_count": 3 }
+            {
+              "name": "Portret w studiu",
+              "schedule_label": "Niedz · 12:00",
+              "capacity": 6,
+              "start_offset_days": 5,
+              "hour_utc": 11,
+              "duration_min": 180,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -1399,7 +2118,15 @@
           "cover_image_url": "/images/activity-watercolor.jpg",
           "featured": false,
           "groups": [
-            { "name": "Digital Art online", "schedule_label": "Śr · 18:00", "capacity": 10, "start_offset_days": 3, "hour_utc": 17, "duration_min": 90, "sessions_count": 3 }
+            {
+              "name": "Digital Art online",
+              "schedule_label": "Śr · 18:00",
+              "capacity": 10,
+              "start_offset_days": 3,
+              "hour_utc": 17,
+              "duration_min": 90,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -1418,7 +2145,15 @@
           "cover_image_url": "/images/activity-painting.jpg",
           "featured": false,
           "groups": [
-            { "name": "Olej — czwartki wieczorem", "schedule_label": "Czw · 18:00", "capacity": 8, "start_offset_days": 4, "hour_utc": 17, "duration_min": 150, "sessions_count": 3 }
+            {
+              "name": "Olej — czwartki wieczorem",
+              "schedule_label": "Czw · 18:00",
+              "capacity": 8,
+              "start_offset_days": 4,
+              "hour_utc": 17,
+              "duration_min": 150,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -1437,7 +2172,15 @@
           "cover_image_url": "/images/activity-watercolor.jpg",
           "featured": false,
           "groups": [
-            { "name": "Komiks & Manga 10–16", "schedule_label": "Wt · 17:00", "capacity": 10, "start_offset_days": 2, "hour_utc": 16, "duration_min": 90, "sessions_count": 3 }
+            {
+              "name": "Komiks & Manga 10–16",
+              "schedule_label": "Wt · 17:00",
+              "capacity": 10,
+              "start_offset_days": 2,
+              "hour_utc": 16,
+              "duration_min": 90,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -1456,17 +2199,32 @@
           "cover_image_url": "/images/activity-photography.jpg",
           "featured": false,
           "groups": [
-            { "name": "Mobile Photo online", "schedule_label": "Niedz · 16:00", "capacity": 14, "start_offset_days": 5, "hour_utc": 15, "duration_min": 120, "sessions_count": 3 }
+            {
+              "name": "Mobile Photo online",
+              "schedule_label": "Niedz · 16:00",
+              "capacity": 14,
+              "start_offset_days": 5,
+              "hour_utc": 15,
+              "duration_min": 120,
+              "sessions_count": 3
+            }
           ]
         }
-      ]
+      ],
+      "tagline": "Rysunek, fotografia i ilustracja pod okiem absolwentów ASP",
+      "banner_image_url": "/images/activity-painting.jpg",
+      "avatar_image": "/images/activity-photography.jpg",
+      "phone": "+48 22 891 14 55",
+      "contact_email": "atelier@koloriswiatlo.example.pl",
+      "instagram_url": "https://instagram.com/atelierkoloruiswiatla",
+      "facebook_url": "https://facebook.com/atelierkoloruiswiatla"
     },
     {
       "email": "lab@kursingo.test",
       "display_name": "Lab Młodych Twórców",
       "city": "Warszawa",
       "website_url": "https://labtworcow.example.pl",
-      "bio": "Warsztaty programowania, robotyki, elektroniki Arduino i druku 3D dla dzieci, młodzieży oraz dorosłych — stacjonarnie i hybrydowo.",
+      "bio": "Lab Młodych Twórców to warszawskie laboratorium technologiczne prowadzone przez inżynierów i programistów. Dzieci i młodzież budują u nas własne roboty, gry oraz projekty IoT na Arduino, ucząc się logicznego myślenia przez zabawę i realne eksperymenty. Zapewniamy laptopy i zestawy konstrukcyjne.",
       "activities": [
         {
           "slug": "robotyka-i-podstawy-pythona",
@@ -1484,7 +2242,19 @@
           "cover_image_url": "/images/activity-coding.jpg",
           "featured": true,
           "groups": [
-            { "name": "Piątkowy klub konstruktorów", "schedule_label": "Pt · 16:30", "capacity": 10, "start_offset_days": 4, "hour_utc": 15, "duration_min": 90, "sessions_count": 3 }
+            {
+              "name": "Piątkowy klub konstruktorów",
+              "schedule_label": "Pt · 16:30",
+              "capacity": 10,
+              "start_offset_days": 4,
+              "hour_utc": 15,
+              "duration_min": 90,
+              "sessions_count": 3
+            }
+          ],
+          "gallery_images": [
+            "/images/activity-coding.jpg",
+            "/images/activity-study.jpg"
           ]
         },
         {
@@ -1503,7 +2273,15 @@
           "cover_image_url": "/images/activity-coding.jpg",
           "featured": false,
           "groups": [
-            { "name": "Mali Programiści 7–10", "schedule_label": "Wt · 16:30", "capacity": 8, "start_offset_days": 2, "hour_utc": 15, "duration_min": 60, "sessions_count": 3 }
+            {
+              "name": "Mali Programiści 7–10",
+              "schedule_label": "Wt · 16:30",
+              "capacity": 8,
+              "start_offset_days": 2,
+              "hour_utc": 15,
+              "duration_min": 60,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -1522,7 +2300,15 @@
           "cover_image_url": "/images/activity-robotics.jpg",
           "featured": false,
           "groups": [
-            { "name": "Arduino Lab 12–17", "schedule_label": "Śr · 17:30", "capacity": 10, "start_offset_days": 3, "hour_utc": 16, "duration_min": 90, "sessions_count": 3 }
+            {
+              "name": "Arduino Lab 12–17",
+              "schedule_label": "Śr · 17:30",
+              "capacity": 10,
+              "start_offset_days": 3,
+              "hour_utc": 16,
+              "duration_min": 90,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -1541,7 +2327,15 @@
           "cover_image_url": "/images/activity-coding.jpg",
           "featured": false,
           "groups": [
-            { "name": "Frontend Start online", "schedule_label": "Czw · 18:30", "capacity": 10, "start_offset_days": 4, "hour_utc": 17, "duration_min": 90, "sessions_count": 3 }
+            {
+              "name": "Frontend Start online",
+              "schedule_label": "Czw · 18:30",
+              "capacity": 10,
+              "start_offset_days": 4,
+              "hour_utc": 17,
+              "duration_min": 90,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -1560,7 +2354,15 @@
           "cover_image_url": "/images/activity-coding.jpg",
           "featured": false,
           "groups": [
-            { "name": "Python Automatyzacja", "schedule_label": "Wt · 19:00", "capacity": 12, "start_offset_days": 2, "hour_utc": 18, "duration_min": 90, "sessions_count": 3 }
+            {
+              "name": "Python Automatyzacja",
+              "schedule_label": "Wt · 19:00",
+              "capacity": 12,
+              "start_offset_days": 2,
+              "hour_utc": 18,
+              "duration_min": 90,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -1579,7 +2381,15 @@
           "cover_image_url": "/images/activity-robotics.jpg",
           "featured": false,
           "groups": [
-            { "name": "Mali Konstruktorzy 6–9", "schedule_label": "Sob · 10:00", "capacity": 10, "start_offset_days": 4, "hour_utc": 9, "duration_min": 60, "sessions_count": 3 }
+            {
+              "name": "Mali Konstruktorzy 6–9",
+              "schedule_label": "Sob · 10:00",
+              "capacity": 10,
+              "start_offset_days": 4,
+              "hour_utc": 9,
+              "duration_min": 60,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -1598,9 +2408,49 @@
           "cover_image_url": "/images/activity-robotics.jpg",
           "featured": false,
           "groups": [
-            { "name": "Junior Security Lab", "schedule_label": "Pt · 18:00", "capacity": 10, "start_offset_days": 4, "hour_utc": 17, "duration_min": 90, "sessions_count": 3 }
+            {
+              "name": "Junior Security Lab",
+              "schedule_label": "Pt · 18:00",
+              "capacity": 10,
+              "start_offset_days": 4,
+              "hour_utc": 17,
+              "duration_min": 90,
+              "sessions_count": 3
+            }
           ]
         }
+      ],
+      "tagline": "Praktyczna robotyka, elektronika i programowanie projektowe dla młodych twórców",
+      "banner_image_url": "/images/activity-robotics.jpg",
+      "avatar_image": "/images/activity-coding.jpg",
+      "phone": "+48 22 509 73 12",
+      "contact_email": "zespol@labmlodych.example.pl",
+      "instagram_url": "https://instagram.com/labmlodychtworcow",
+      "facebook_url": "https://facebook.com/labmlodychtworcow",
+      "children": [
+        {
+          "first_name": "Franek",
+          "last_name": "Kowalik",
+          "birth_year": 2015,
+          "notes": "Energiczny, uwielbia sporty rakietowe."
+        }
+      ],
+      "bookings": [
+        {
+          "slug": "tenis-ziemny-dla-poczatkujacych-warszawa",
+          "participant_first": "Lab",
+          "message": "Cześć! Po całym dniu przed monitorem w laboratorium czas na ruch na świeżym powietrzu!"
+        },
+        {
+          "slug": "szkola-tenisa-mlodziez-warszawa",
+          "participant_first": "Franek",
+          "message": "Dzień dobry, zapisałem syna Franka — to będą jego pierwsze zajęcia na korcie!"
+        }
+      ],
+      "favorites": [
+        "tenis-ziemny-dla-poczatkujacych-warszawa",
+        "szkola-tenisa-mlodziez-warszawa",
+        "boks-rekreacyjny-technika-warszawa"
       ]
     },
     {
@@ -1626,7 +2476,15 @@
           "cover_image_url": "/images/activity-chess.jpg",
           "featured": false,
           "groups": [
-            { "name": "Młodzi Szachiści 6–12", "schedule_label": "Wt · 16:30", "capacity": 12, "start_offset_days": 2, "hour_utc": 15, "duration_min": 60, "sessions_count": 3 }
+            {
+              "name": "Młodzi Szachiści 6–12",
+              "schedule_label": "Wt · 16:30",
+              "capacity": 12,
+              "start_offset_days": 2,
+              "hour_utc": 15,
+              "duration_min": 60,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -1645,7 +2503,15 @@
           "cover_image_url": "/images/activity-chess.jpg",
           "featured": false,
           "groups": [
-            { "name": "Wieczorne Szachy Kraków", "schedule_label": "Czw · 19:00", "capacity": 12, "start_offset_days": 4, "hour_utc": 18, "duration_min": 90, "sessions_count": 3 }
+            {
+              "name": "Wieczorne Szachy Kraków",
+              "schedule_label": "Czw · 19:00",
+              "capacity": 12,
+              "start_offset_days": 4,
+              "hour_utc": 18,
+              "duration_min": 90,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -1664,7 +2530,15 @@
           "cover_image_url": "/images/activity-study.jpg",
           "featured": false,
           "groups": [
-            { "name": "Matura Rozszerzona 2027", "schedule_label": "Pon, Śr · 18:00", "capacity": 8, "start_offset_days": 2, "hour_utc": 17, "duration_min": 75, "sessions_count": 3 }
+            {
+              "name": "Matura Rozszerzona 2027",
+              "schedule_label": "Pon, Śr · 18:00",
+              "capacity": 8,
+              "start_offset_days": 2,
+              "hour_utc": 17,
+              "duration_min": 75,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -1683,7 +2557,15 @@
           "cover_image_url": "/images/activity-robotics.jpg",
           "featured": false,
           "groups": [
-            { "name": "AI w praktyce — sobota", "schedule_label": "Sob · 10:00", "capacity": 16, "start_offset_days": 4, "hour_utc": 9, "duration_min": 180, "sessions_count": 3 }
+            {
+              "name": "AI w praktyce — sobota",
+              "schedule_label": "Sob · 10:00",
+              "capacity": 16,
+              "start_offset_days": 4,
+              "hour_utc": 9,
+              "duration_min": 180,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -1702,7 +2584,15 @@
           "cover_image_url": "/images/activity-study.jpg",
           "featured": false,
           "groups": [
-            { "name": "Klasa 8 — grupa czwartkowa", "schedule_label": "Czw · 17:00", "capacity": 6, "start_offset_days": 4, "hour_utc": 16, "duration_min": 75, "sessions_count": 3 }
+            {
+              "name": "Klasa 8 — grupa czwartkowa",
+              "schedule_label": "Czw · 17:00",
+              "capacity": 6,
+              "start_offset_days": 4,
+              "hour_utc": 16,
+              "duration_min": 75,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -1721,7 +2611,15 @@
           "cover_image_url": "/images/activity-coding.jpg",
           "featured": false,
           "groups": [
-            { "name": "OIJ / OI — grupa zaawansowana", "schedule_label": "Niedz · 11:00", "capacity": 8, "start_offset_days": 5, "hour_utc": 10, "duration_min": 90, "sessions_count": 3 }
+            {
+              "name": "OIJ / OI — grupa zaawansowana",
+              "schedule_label": "Niedz · 11:00",
+              "capacity": 8,
+              "start_offset_days": 5,
+              "hour_utc": 10,
+              "duration_min": 90,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -1740,7 +2638,15 @@
           "cover_image_url": "/images/activity-robotics.jpg",
           "featured": false,
           "groups": [
-            { "name": "Fizyka — wtorki", "schedule_label": "Wt · 17:30", "capacity": 8, "start_offset_days": 2, "hour_utc": 16, "duration_min": 90, "sessions_count": 3 }
+            {
+              "name": "Fizyka — wtorki",
+              "schedule_label": "Wt · 17:30",
+              "capacity": 8,
+              "start_offset_days": 2,
+              "hour_utc": 16,
+              "duration_min": 90,
+              "sessions_count": 3
+            }
           ]
         }
       ]
@@ -1750,7 +2656,7 @@
       "display_name": "Studio Smaku",
       "city": "Poznań",
       "website_url": "https://studiosmaku.example.pl",
-      "bio": "Autorskie warsztaty kulinarne, wypiek pieczywa na zakwasie, kuchnia włoska i cukiernictwo w kameralnym studiu w Poznaniu oraz Warszawie.",
+      "bio": "Studio Smaku w Poznaniu to ciepła, przestronna kuchnia warsztatowa z ośmioma w pełni wyposażonymi stanowiskami. Piekliśmy już tysiące bochenków chleba na dziesięcioletnim zakwasie, kręciliśmy ręcznie tagliatelle i piekliśmy pizzę neapolitańską. Z każdych warsztatów wychodzisz z wiedzą, przepisami i pysznym jedzeniem.",
       "activities": [
         {
           "slug": "wypiek-chleba-na-zakwasie-warsztaty",
@@ -1768,7 +2674,19 @@
           "cover_image_url": "/images/activity-baking.jpg",
           "featured": true,
           "groups": [
-            { "name": "Weekendowa pracownia piekarnicza", "schedule_label": "Niedz · 10:00", "capacity": 8, "start_offset_days": 5, "hour_utc": 9, "duration_min": 180, "sessions_count": 3 }
+            {
+              "name": "Weekendowa pracownia piekarnicza",
+              "schedule_label": "Niedz · 10:00",
+              "capacity": 8,
+              "start_offset_days": 5,
+              "hour_utc": 9,
+              "duration_min": 180,
+              "sessions_count": 3
+            }
+          ],
+          "gallery_images": [
+            "/images/activity-cooking.jpg",
+            "/images/activity-coffee.jpg"
           ]
         },
         {
@@ -1787,7 +2705,15 @@
           "cover_image_url": "/images/activity-cooking.jpg",
           "featured": false,
           "groups": [
-            { "name": "Włoska kolacja — piątek", "schedule_label": "Pt · 18:00", "capacity": 10, "start_offset_days": 4, "hour_utc": 17, "duration_min": 180, "sessions_count": 3 }
+            {
+              "name": "Włoska kolacja — piątek",
+              "schedule_label": "Pt · 18:00",
+              "capacity": 10,
+              "start_offset_days": 4,
+              "hour_utc": 17,
+              "duration_min": 180,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -1806,7 +2732,15 @@
           "cover_image_url": "/images/activity-baking.jpg",
           "featured": false,
           "groups": [
-            { "name": "Neapolitańska sobota", "schedule_label": "Sob · 16:00", "capacity": 10, "start_offset_days": 4, "hour_utc": 15, "duration_min": 180, "sessions_count": 3 }
+            {
+              "name": "Neapolitańska sobota",
+              "schedule_label": "Sob · 16:00",
+              "capacity": 10,
+              "start_offset_days": 4,
+              "hour_utc": 15,
+              "duration_min": 180,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -1825,7 +2759,15 @@
           "cover_image_url": "/images/activity-cooking.jpg",
           "featured": false,
           "groups": [
-            { "name": "Sobota małych szefów", "schedule_label": "Sob · 11:00", "capacity": 10, "start_offset_days": 4, "hour_utc": 10, "duration_min": 120, "sessions_count": 3 }
+            {
+              "name": "Sobota małych szefów",
+              "schedule_label": "Sob · 11:00",
+              "capacity": 10,
+              "start_offset_days": 4,
+              "hour_utc": 10,
+              "duration_min": 120,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -1844,7 +2786,15 @@
           "cover_image_url": "/images/activity-cooking.jpg",
           "featured": false,
           "groups": [
-            { "name": "Smaki Bangkoku", "schedule_label": "Czw · 18:30", "capacity": 10, "start_offset_days": 4, "hour_utc": 17, "duration_min": 180, "sessions_count": 3 }
+            {
+              "name": "Smaki Bangkoku",
+              "schedule_label": "Czw · 18:30",
+              "capacity": 10,
+              "start_offset_days": 4,
+              "hour_utc": 17,
+              "duration_min": 180,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -1863,7 +2813,15 @@
           "cover_image_url": "/images/activity-baking.jpg",
           "featured": false,
           "groups": [
-            { "name": "Paryski poranek", "schedule_label": "Sob · 09:30", "capacity": 8, "start_offset_days": 5, "hour_utc": 8, "duration_min": 210, "sessions_count": 3 }
+            {
+              "name": "Paryski poranek",
+              "schedule_label": "Sob · 09:30",
+              "capacity": 8,
+              "start_offset_days": 5,
+              "hour_utc": 8,
+              "duration_min": 210,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -1882,9 +2840,48 @@
           "cover_image_url": "/images/activity-cooking.jpg",
           "featured": false,
           "groups": [
-            { "name": "Roślinne gotowanie online", "schedule_label": "Śr · 18:30", "capacity": 18, "start_offset_days": 3, "hour_utc": 17, "duration_min": 120, "sessions_count": 3 }
+            {
+              "name": "Roślinne gotowanie online",
+              "schedule_label": "Śr · 18:30",
+              "capacity": 18,
+              "start_offset_days": 3,
+              "hour_utc": 17,
+              "duration_min": 120,
+              "sessions_count": 3
+            }
           ]
         }
+      ],
+      "tagline": "Rzemieślnicze pieczywo, włoski makaron i wspólne gotowanie w kameralnym studiu",
+      "banner_image_url": "/images/activity-baking.jpg",
+      "avatar_image": "/images/activity-baking.jpg",
+      "phone": "+48 61 842 19 04",
+      "contact_email": "kuchnia@studiosmaku.example.pl",
+      "instagram_url": "https://instagram.com/studiosmakupoznan",
+      "facebook_url": "https://facebook.com/studiosmakupoznan",
+      "children": [
+        {
+          "first_name": "Staś",
+          "last_name": "Bąk",
+          "birth_year": 2021,
+          "notes": "Lubi muzykę i instrumenty perkusyjne."
+        }
+      ],
+      "bookings": [
+        {
+          "slug": "gitara-fingerstyle-warsztaty-poznan",
+          "participant_first": "Studio",
+          "message": "Hej Poznań! Znam podstawowe akordy i chcę spróbować fingerstyle w sobotę."
+        },
+        {
+          "slug": "rytmika-i-umuzykalnianie-maluchy-poznan",
+          "participant_first": "Staś",
+          "message": "Dzień dobry! Staś uwielbia wyklaskiwać rytmy — cieszymy się na zajęcia z muzyką na żywo!"
+        }
+      ],
+      "favorites": [
+        "gitara-fingerstyle-warsztaty-poznan",
+        "rytmika-i-umuzykalnianie-maluchy-poznan"
       ]
     },
     {
@@ -1892,7 +2889,7 @@
       "display_name": "Pracownia Aromat i Piec",
       "city": "Gdańsk",
       "website_url": "https://aromatipiec.example.pl",
-      "bio": "Szkolenia baristyczne, alternatywne metody parzenia kawy, domowe wypieki oraz warsztaty kuchni świata w Gdańsku, Krakowie i Wrocławiu.",
+      "bio": "Pracownia Aromat i Piec zrzesza baristów, cukierników i szefów kuchni z Trójmiasta, Krakowa i Wrocławia. Stawiamy na rzemiosło, najlepsze ziarna specialty oraz techniki restauracyjne przełożone na warunki domowej kuchni. Maksymalnie 10 osób w grupie gwarantuje pełną uwagę prowadzącego.",
       "activities": [
         {
           "slug": "domowy-barista-espresso-latte-art-gdansk",
@@ -1910,7 +2907,19 @@
           "cover_image_url": "/images/activity-coffee.jpg",
           "featured": false,
           "groups": [
-            { "name": "Espresso & Latte Art", "schedule_label": "Sob · 10:00", "capacity": 6, "start_offset_days": 4, "hour_utc": 9, "duration_min": 180, "sessions_count": 3 }
+            {
+              "name": "Espresso & Latte Art",
+              "schedule_label": "Sob · 10:00",
+              "capacity": 6,
+              "start_offset_days": 4,
+              "hour_utc": 9,
+              "duration_min": 180,
+              "sessions_count": 3
+            }
+          ],
+          "gallery_images": [
+            "/images/activity-baking.jpg",
+            "/images/activity-cooking.jpg"
           ]
         },
         {
@@ -1929,7 +2938,15 @@
           "cover_image_url": "/images/activity-coffee.jpg",
           "featured": false,
           "groups": [
-            { "name": "Przelewy & Cupping", "schedule_label": "Niedz · 11:00", "capacity": 8, "start_offset_days": 5, "hour_utc": 10, "duration_min": 150, "sessions_count": 3 }
+            {
+              "name": "Przelewy & Cupping",
+              "schedule_label": "Niedz · 11:00",
+              "capacity": 8,
+              "start_offset_days": 5,
+              "hour_utc": 10,
+              "duration_min": 150,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -1948,7 +2965,15 @@
           "cover_image_url": "/images/activity-cooking.jpg",
           "featured": false,
           "groups": [
-            { "name": "Wieczór z sushi", "schedule_label": "Pt · 18:00", "capacity": 10, "start_offset_days": 4, "hour_utc": 17, "duration_min": 180, "sessions_count": 3 }
+            {
+              "name": "Wieczór z sushi",
+              "schedule_label": "Pt · 18:00",
+              "capacity": 10,
+              "start_offset_days": 4,
+              "hour_utc": 17,
+              "duration_min": 180,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -1967,7 +2992,15 @@
           "cover_image_url": "/images/activity-baking.jpg",
           "featured": false,
           "groups": [
-            { "name": "Gruzińska uczta", "schedule_label": "Sob · 17:00", "capacity": 10, "start_offset_days": 4, "hour_utc": 16, "duration_min": 180, "sessions_count": 3 }
+            {
+              "name": "Gruzińska uczta",
+              "schedule_label": "Sob · 17:00",
+              "capacity": 10,
+              "start_offset_days": 4,
+              "hour_utc": 16,
+              "duration_min": 180,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -1986,7 +3019,15 @@
           "cover_image_url": "/images/activity-baking.jpg",
           "featured": false,
           "groups": [
-            { "name": "Pracownia Monoporcji", "schedule_label": "Niedz · 11:00", "capacity": 8, "start_offset_days": 5, "hour_utc": 10, "duration_min": 210, "sessions_count": 3 }
+            {
+              "name": "Pracownia Monoporcji",
+              "schedule_label": "Niedz · 11:00",
+              "capacity": 8,
+              "start_offset_days": 5,
+              "hour_utc": 10,
+              "duration_min": 210,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -2005,7 +3046,15 @@
           "cover_image_url": "/images/activity-cooking.jpg",
           "featured": false,
           "groups": [
-            { "name": "Ramen Masterclass", "schedule_label": "Czw · 18:00", "capacity": 10, "start_offset_days": 4, "hour_utc": 17, "duration_min": 180, "sessions_count": 3 }
+            {
+              "name": "Ramen Masterclass",
+              "schedule_label": "Czw · 18:00",
+              "capacity": 10,
+              "start_offset_days": 4,
+              "hour_utc": 17,
+              "duration_min": 180,
+              "sessions_count": 3
+            }
           ]
         },
         {
@@ -2024,10 +3073,25 @@
           "cover_image_url": "/images/activity-coffee.jpg",
           "featured": false,
           "groups": [
-            { "name": "Fermentacja w praktyce", "schedule_label": "Sob · 12:00", "capacity": 10, "start_offset_days": 4, "hour_utc": 11, "duration_min": 150, "sessions_count": 3 }
+            {
+              "name": "Fermentacja w praktyce",
+              "schedule_label": "Sob · 12:00",
+              "capacity": 10,
+              "start_offset_days": 4,
+              "hour_utc": 11,
+              "duration_min": 150,
+              "sessions_count": 3
+            }
           ]
         }
-      ]
+      ],
+      "tagline": "Kawa specialty, kuchnia azjatycka i nowoczesne cukiernictwo pod okiem mistrzów",
+      "banner_image_url": "/images/activity-coffee.jpg",
+      "avatar_image": "/images/activity-coffee.jpg",
+      "phone": "+48 58 770 44 21",
+      "contact_email": "hello@aromatipiec.example.pl",
+      "instagram_url": "https://instagram.com/aromatipiec",
+      "facebook_url": "https://facebook.com/aromatipiec"
     }
   ],
   "customers": [
@@ -2035,77 +3099,337 @@
       "email": "anna.kowalska@kursingo.test",
       "display_name": "Anna Kowalska",
       "children": [
-        { "first_name": "Zosia", "last_name": "Kowalska", "birth_year": 2016, "notes": "Lubi zajęcia muzyczne i plastyczne." }
+        {
+          "first_name": "Zosia",
+          "last_name": "Kowalska",
+          "birth_year": 2016,
+          "notes": "Lubi zajęcia muzyczne i plastyczne."
+        }
       ],
       "bookings": [
-        { "slug": "kreatywna-pracownia-plastyczno-ruchowa", "participant_first": "Zosia", "message": "Dzień dobry! Czy na pierwsze zajęcia warto zabrać fartuszek na zmianę?" },
-        { "slug": "lekcje-gry-na-pianinie-indywidualne", "participant_first": "Zosia", "message": "Cześć, Zosia miała wcześniej rok rytmiki — bardzo się cieszy na pierwszą lekcję!" },
-        { "slug": "konwersacje-jezyk-angielski-b2-c1", "participant_first": "Anna", "message": "Hej wszystkim! Czy link do spotkania pojawi się tutaj na czacie przed zajęciami?" }
+        {
+          "slug": "kreatywna-pracownia-plastyczno-ruchowa",
+          "participant_first": "Zosia",
+          "message": "Dzień dobry! Czy na pierwsze zajęcia warto zabrać fartuszek na zmianę?"
+        },
+        {
+          "slug": "lekcje-gry-na-pianinie-indywidualne",
+          "participant_first": "Zosia",
+          "message": "Cześć, Zosia miała wcześniej rok rytmiki — bardzo się cieszy na pierwszą lekcję!"
+        },
+        {
+          "slug": "konwersacje-jezyk-angielski-b2-c1",
+          "participant_first": "Anna",
+          "message": "Hej wszystkim! Czy link do spotkania pojawi się tutaj na czacie przed zajęciami?"
+        }
       ],
-      "direct_chat": null
+      "direct_chat": null,
+      "avatar_image": "/images/activity-watercolor.jpg",
+      "favorites": [
+        "kreatywna-pracownia-plastyczno-ruchowa",
+        "lekcje-gry-na-pianinie-indywidualne",
+        "akwarela-botaniczna-od-podstaw-krakow"
+      ]
     },
     {
       "email": "marek.nowak@kursingo.test",
       "display_name": "Marek Nowak",
       "children": [
-        { "first_name": "Filip", "last_name": "Nowak", "birth_year": 2014, "notes": "Pasjonat robotyki i sportu." }
+        {
+          "first_name": "Filip",
+          "last_name": "Nowak",
+          "birth_year": 2014,
+          "notes": "Pasjonat robotyki i sportu."
+        }
       ],
       "bookings": [
-        { "slug": "robotyka-i-podstawy-pythona", "participant_first": "Filip", "message": "Cześć! Czy Filip powinien mieć własnego laptopa, czy wszystko jest na miejscu?" },
-        { "slug": "szkola-tenisa-mlodziez-warszawa", "participant_first": "Filip", "message": "Dzień dobry, Filip ma buty halowe — czy rakietę możemy wypożyczyć?" },
-        { "slug": "warsztaty-toczenia-na-kole-garncarskim", "participant_first": "Marek", "message": "Witam, po jakim czasie od warsztatów naczynia są gotowe do odbioru po wypale?" }
+        {
+          "slug": "robotyka-i-podstawy-pythona",
+          "participant_first": "Filip",
+          "message": "Cześć! Czy Filip powinien mieć własnego laptopa, czy wszystko jest na miejscu?"
+        },
+        {
+          "slug": "szkola-tenisa-mlodziez-warszawa",
+          "participant_first": "Filip",
+          "message": "Dzień dobry, Filip ma buty halowe — czy rakietę możemy wypożyczyć?"
+        },
+        {
+          "slug": "warsztaty-toczenia-na-kole-garncarskim",
+          "participant_first": "Marek",
+          "message": "Witam, po jakim czasie od warsztatów naczynia są gotowe do odbioru po wypale?"
+        }
       ],
       "direct_chat": {
         "slug": "warsztaty-toczenia-na-kole-garncarskim",
         "message": "Dzień dobry, czy istnieje możliwość przyjścia w dwie osoby na sobotni termin?",
         "reply": "Dzień dobry Panie Marku! Oczywiście, mamy jeszcze wolne miejsca — wystarczy dodać drugiego uczestnika w koncie i zarezerwować kolejne miejsce."
-      }
+      },
+      "avatar_image": "/images/activity-robotics.jpg",
+      "favorites": [
+        "robotyka-i-podstawy-pythona",
+        "warsztaty-toczenia-na-kole-garncarskim",
+        "szkola-tenisa-mlodziez-warszawa"
+      ]
     },
     {
       "email": "karolina.wisniewska@kursingo.test",
       "display_name": "Karolina Wiśniewska",
       "children": [],
       "bookings": [
-        { "slug": "tenis-ziemny-dla-poczatkujacych-warszawa", "participant_first": "Karolina", "message": "Hej! Jestem zupełnie początkująca, do zobaczenia we wtorek na korcie!" },
-        { "slug": "taniec-wspolczesny-grupa-otwarta", "participant_first": "Karolina", "message": "Cześć! Czy na sali tańczymy w skarpetkach czy boso?" },
-        { "slug": "wypiek-chleba-na-zakwasie-warsztaty", "participant_first": "Karolina", "message": "Nie mogę się doczekać warsztatów! Czy słoik na zakwas zabrać swój?" }
+        {
+          "slug": "tenis-ziemny-dla-poczatkujacych-warszawa",
+          "participant_first": "Karolina",
+          "message": "Hej! Jestem zupełnie początkująca, do zobaczenia we wtorek na korcie!"
+        },
+        {
+          "slug": "taniec-wspolczesny-grupa-otwarta",
+          "participant_first": "Karolina",
+          "message": "Cześć! Czy na sali tańczymy w skarpetkach czy boso?"
+        },
+        {
+          "slug": "wypiek-chleba-na-zakwasie-warsztaty",
+          "participant_first": "Karolina",
+          "message": "Nie mogę się doczekać warsztatów! Czy słoik na zakwas zabrać swój?"
+        }
       ],
-      "direct_chat": null
+      "direct_chat": null,
+      "avatar_image": "/images/activity-dance.jpg",
+      "favorites": [
+        "tenis-ziemny-dla-poczatkujacych-warszawa",
+        "wypiek-chleba-na-zakwasie-warsztaty",
+        "taniec-wspolczesny-grupa-otwarta"
+      ]
     },
     {
       "email": "tomasz.zielinski@kursingo.test",
       "display_name": "Tomasz Zieliński",
       "children": [
-        { "first_name": "Kuba", "last_name": "Zieliński", "birth_year": 2015, "notes": "Uwielbia szachy i piłkę nożną." }
+        {
+          "first_name": "Kuba",
+          "last_name": "Zieliński",
+          "birth_year": 2015,
+          "notes": "Uwielbia szachy i piłkę nożną."
+        }
       ],
       "bookings": [
-        { "slug": "szachy-od-podstaw-dla-dzieci-katowice", "participant_first": "Kuba", "message": "Dzień dobry, Kuba zna już ruchy bierek — czy ta grupa będzie dla niego odpowiednia?" },
-        { "slug": "fotografia-od-podstaw-tryb-manualny-warszawa", "participant_first": "Tomasz", "message": "Cześć! Czy na pierwsze zajęcia wystarczy bezlusterkowiec z obiektywem kitowym?" },
-        { "slug": "domowy-barista-espresso-latte-art-gdansk", "participant_first": "Tomasz", "message": "Hej, super inicjatywa — czy podczas warsztatów pracujemy też na mlekach roślinnych?" }
+        {
+          "slug": "szachy-od-podstaw-dla-dzieci-katowice",
+          "participant_first": "Kuba",
+          "message": "Dzień dobry, Kuba zna już ruchy bierek — czy ta grupa będzie dla niego odpowiednia?"
+        },
+        {
+          "slug": "fotografia-od-podstaw-tryb-manualny-warszawa",
+          "participant_first": "Tomasz",
+          "message": "Cześć! Czy na pierwsze zajęcia wystarczy bezlusterkowiec z obiektywem kitowym?"
+        },
+        {
+          "slug": "domowy-barista-espresso-latte-art-gdansk",
+          "participant_first": "Tomasz",
+          "message": "Hej, super inicjatywa — czy podczas warsztatów pracujemy też na mlekach roślinnych?"
+        }
       ],
-      "direct_chat": null
+      "direct_chat": null,
+      "avatar_image": "/images/activity-chess.jpg",
+      "favorites": [
+        "szachy-od-podstaw-dla-dzieci-katowice",
+        "fotografia-od-podstaw-tryb-manualny-warszawa",
+        "domowy-barista-espresso-latte-art-gdansk"
+      ]
     },
     {
       "email": "magdalena.kaczmarek@kursingo.test",
       "display_name": "Magdalena Kaczmarek",
       "children": [
-        { "first_name": "Maja", "last_name": "Kaczmarek", "birth_year": 2018, "notes": "Lubi balet i malowanie." }
+        {
+          "first_name": "Maja",
+          "last_name": "Kaczmarek",
+          "birth_year": 2018,
+          "notes": "Lubi balet i malowanie."
+        }
       ],
       "bookings": [
-        { "slug": "balet-dla-dzieci-gdynia", "participant_first": "Maja", "message": "Dzień dobry! Jakie baletki polecacie kupić na start dla 8-latki?" },
-        { "slug": "akwarela-botaniczna-od-podstaw-krakow", "participant_first": "Magdalena", "message": "Cześć! Czy wszystkie pędzle i papier są w cenie warsztatów?" },
-        { "slug": "kuchnia-wloska-swiezy-makaron-poznan", "participant_first": "Magdalena", "message": "Hej! Czy będzie dostępna opcja wegetariańska sosu do makaronu?" }
+        {
+          "slug": "balet-dla-dzieci-gdynia",
+          "participant_first": "Maja",
+          "message": "Dzień dobry! Jakie baletki polecacie kupić na start dla 8-latki?"
+        },
+        {
+          "slug": "akwarela-botaniczna-od-podstaw-krakow",
+          "participant_first": "Magdalena",
+          "message": "Cześć! Czy wszystkie pędzle i papier są w cenie warsztatów?"
+        },
+        {
+          "slug": "kuchnia-wloska-swiezy-makaron-poznan",
+          "participant_first": "Magdalena",
+          "message": "Hej! Czy będzie dostępna opcja wegetariańska sosu do makaronu?"
+        }
       ],
-      "direct_chat": null
+      "direct_chat": null,
+      "avatar_image": "/images/activity-ballet.jpg",
+      "favorites": [
+        "balet-dla-dzieci-gdynia",
+        "akwarela-botaniczna-od-podstaw-krakow",
+        "kuchnia-wloska-swiezy-makaron-poznan"
+      ]
     },
     {
       "email": "piotr.kaminski@kursingo.test",
       "display_name": "Piotr Kamiński",
       "children": [],
       "bookings": [
-        { "slug": "gitara-akustyczna-od-podstaw-wroclaw", "participant_first": "Piotr", "message": "Cześć, nie mam jeszcze własnej gitary — czy na pierwszą lekcję mogę skorzystać ze studyjnej?" },
-        { "slug": "boks-rekreacyjny-technika-warszawa", "participant_first": "Piotr", "message": "Hej! Czy owijki bokserskie trzeba mieć swoje na pierwsze zajęcia?" },
-        { "slug": "hiszpanski-konwersacje-od-podstaw-wroclaw", "participant_first": "Piotr", "message": "Hola! Czy grupa startuje od całkowitego zera?" }
+        {
+          "slug": "gitara-akustyczna-od-podstaw-wroclaw",
+          "participant_first": "Piotr",
+          "message": "Cześć, nie mam jeszcze własnej gitary — czy na pierwszą lekcję mogę skorzystać ze studyjnej?"
+        },
+        {
+          "slug": "boks-rekreacyjny-technika-warszawa",
+          "participant_first": "Piotr",
+          "message": "Hej! Czy owijki bokserskie trzeba mieć swoje na pierwsze zajęcia?"
+        },
+        {
+          "slug": "hiszpanski-konwersacje-od-podstaw-wroclaw",
+          "participant_first": "Piotr",
+          "message": "Hola! Czy grupa startuje od całkowitego zera?"
+        }
+      ],
+      "direct_chat": null,
+      "avatar_image": "/images/activity-guitar.jpg",
+      "favorites": [
+        "gitara-akustyczna-od-podstaw-wroclaw",
+        "boks-rekreacyjny-technika-warszawa"
+      ]
+    },
+    {
+      "email": "katarzyna.lewandowska@kursingo.test",
+      "display_name": "Katarzyna Lewandowska",
+      "avatar_image": "/images/activity-yoga.jpg",
+      "children": [
+        {
+          "first_name": "Lena",
+          "last_name": "Lewandowska",
+          "birth_year": 2017,
+          "notes": "Uwielbia wodę i zajęcia kreatywne."
+        }
+      ],
+      "bookings": [
+        {
+          "slug": "joga-vinyasa-flow-krakow",
+          "participant_first": "Katarzyna",
+          "message": "Cześć! Czy maty można wypożyczyć na miejscu na pierwsze zajęcia?"
+        },
+        {
+          "slug": "oswajanie-z-woda-plywanie-dzieci-krakow",
+          "participant_first": "Lena",
+          "message": "Dzień dobry! Lena nie boi się wody, ale jeszcze nie pływa samodzielnie — czy ta grupa będzie idealna?"
+        },
+        {
+          "slug": "ceramika-reczne-lepienie-kubkow-krakow",
+          "participant_first": "Katarzyna",
+          "message": "Nie mogę się doczekać lepienia własnego kubka na kawę!"
+        }
+      ],
+      "favorites": [
+        "joga-vinyasa-flow-krakow",
+        "ceramika-reczne-lepienie-kubkow-krakow",
+        "alternatywne-metody-parzenia-kawy-krakow"
+      ],
+      "direct_chat": {
+        "slug": "joga-vinyasa-flow-krakow",
+        "message": "Dzień dobry, czy po zajęciach można skorzystać z prysznica w klubie?",
+        "reply": "Dzień dobry Pani Katarzyno! Tak, mamy komfortowe szatnie z prysznicami oraz darmowe maty i klocki na sali."
+      }
+    },
+    {
+      "email": "michal.wojcik@kursingo.test",
+      "display_name": "Michał Wójcik",
+      "avatar_image": "/images/activity-coding.jpg",
+      "children": [],
+      "bookings": [
+        {
+          "slug": "arduino-elektronika-i-iot-warszawa",
+          "participant_first": "Michał",
+          "message": "Hej! Chcę zbudować domową stację pogodową na czujnikach — super, że są takie warsztaty!"
+        },
+        {
+          "slug": "pizza-neapolitanska-domowy-piekarnik-warszawa",
+          "participant_first": "Michał",
+          "message": "Cześć! Czy omawiamy też pieczenie na kamieniu vs stali w zwykłym piekarniku?"
+        },
+        {
+          "slug": "kurs-rysunku-architektura-asp-warszawa",
+          "participant_first": "Michał",
+          "message": "Dzień dobry, czy ołówki i brystol zabieramy własne na pierwsze zajęcia?"
+        }
+      ],
+      "favorites": [
+        "arduino-elektronika-i-iot-warszawa",
+        "pizza-neapolitanska-domowy-piekarnik-warszawa",
+        "tenis-ziemny-dla-poczatkujacych-warszawa"
+      ],
+      "direct_chat": null
+    },
+    {
+      "email": "agnieszka.dabrowska@kursingo.test",
+      "display_name": "Agnieszka Dąbrowska",
+      "avatar_image": "/images/activity-baking.jpg",
+      "children": [
+        {
+          "first_name": "Antek",
+          "last_name": "Dąbrowski",
+          "birth_year": 2016,
+          "notes": "Lubi piłkę nożną i programowanie gier."
+        }
+      ],
+      "bookings": [
+        {
+          "slug": "domowe-sushi-od-podstaw-gdansk",
+          "participant_first": "Agnieszka",
+          "message": "Cześć! Czy można wybrać wariant w 100% wegetariański podczas warsztatów?"
+        },
+        {
+          "slug": "balet-klasyczny-dla-doroslych-gdansk",
+          "participant_first": "Agnieszka",
+          "message": "Hej! Zawsze chciałam spróbować baletu dla dorosłych — do zobaczenia na sali!"
+        },
+        {
+          "slug": "cukiernictwo-nowoczesne-monoporcje-gdansk",
+          "participant_first": "Agnieszka",
+          "message": "Czy gotowe monoporcje zabieramy ze sobą do domu w pudełkach?"
+        }
+      ],
+      "favorites": [
+        "domowe-sushi-od-podstaw-gdansk",
+        "balet-klasyczny-dla-doroslych-gdansk",
+        "cukiernictwo-nowoczesne-monoporcje-gdansk"
+      ],
+      "direct_chat": null
+    },
+    {
+      "email": "lukasz.szymanski@kursingo.test",
+      "display_name": "Łukasz Szymański",
+      "avatar_image": null,
+      "children": [],
+      "bookings": [
+        {
+          "slug": "salsa-kubanska-od-zera-lodz",
+          "participant_first": "Łukasz",
+          "message": "Cześć! Czy można zapisać się solo bez partnerki?"
+        },
+        {
+          "slug": "klub-szachowy-dla-doroslych-krakow",
+          "participant_first": "Łukasz",
+          "message": "Hej, gram ok. 1400 na Lichess — chętnie pogram przy prawdziwej szachownicy!"
+        },
+        {
+          "slug": "niemiecki-w-pracy-i-biznesie-online",
+          "participant_first": "Łukasz",
+          "message": "Hallo! Czy materiały PDF dostajemy po każdej lekcji?"
+        }
+      ],
+      "favorites": [
+        "salsa-kubanska-od-zera-lodz",
+        "klub-szachowy-dla-doroslych-krakow"
       ],
       "direct_chat": null
     }
@@ -2118,6 +3442,505 @@
     "tenis-ziemny-dla-poczatkujacych-warszawa": "Cześć Karolino! Super, grupa jest idealna dla osób startujących od zera — rakiety testowe będą czekać na miejscu.",
     "fotografia-od-podstaw-tryb-manualny-warszawa": "Cześć Tomaszu! Jak najbardziej, obiektyw kitowy w zupełności wystarczy do opanowania trybu manualnego i kompozycji.",
     "domowy-barista-espresso-latte-art-gdansk": "Hej Tomaszu! Tak, oprócz mleka krowiego zawsze mamy pod ręką owsiane barista — poćwiczymy na obu.",
-    "gitara-akustyczna-od-podstaw-wroclaw": "Cześć Piotrze! Jasne, mamy w studiu kilka wygodnych gitar akustycznych dla początkujących, na spokojnie przetestujesz przed zakupem."
-  }
+    "gitara-akustyczna-od-podstaw-wroclaw": "Cześć Piotrze! Jasne, mamy w studiu kilka wygodnych gitar akustycznych dla początkujących, na spokojnie przetestujesz przed zakupem.",
+    "joga-vinyasa-flow-krakow": "Cześć! Wszystkie maty, paski i klocki są na sali w cenie — wystarczy wygodny strój.",
+    "pizza-neapolitanska-domowy-piekarnik-warszawa": "Hej! Tak, porównujemy dokładnie pieczenie na kamieniu i stali oraz temperaturę maksymalną domowego piekarnika!",
+    "domowe-sushi-od-podstaw-gdansk": "Cześć Agnieszko! Oczywiście, mamy świetne składniki na wersję wege z awokado, marynowaną rzodkwią i tempurą.",
+    "salsa-kubanska-od-zera-lodz": "Cześć Łukaszu! Jak najbardziej, większość osób zapisuje się solo i regularnie zmieniamy się w parach.",
+    "arduino-elektronika-i-iot-warszawa": "Hej Michale! Domowa stacja pogodowa to jeden z naszych ulubionych projektów — czujniki DHT22 i OLED czekają na Ciebie!"
+  },
+  "activity_reviews": [
+    {
+      "activity_slug": "tenis-ziemny-dla-poczatkujacych-warszawa",
+      "reviewer_email": "karolina.wisniewska@kursingo.test",
+      "rating": 5,
+      "comment": "Świetny trener i rewelacyjna atmosfera! Po czterech zajęciach w końcu potrafię utrzymać wymianę z głębi kortu. Mała 4-osobowa grupa robi ogromną różnicę.",
+      "reply": "Dziękujemy Karolino! Świetnie było widzieć Twój postęp z tygodnia na tydzień — do zobaczenia na kolejnym treningu!"
+    },
+    {
+      "activity_slug": "tenis-ziemny-dla-poczatkujacych-warszawa",
+      "reviewer_email": "lab@kursingo.test",
+      "rating": 5,
+      "comment": "Jako prowadzący inne zajęcia bardzo doceniam organizację — punktualnie, dobrze zaplanowana rozgrzewka i rakiety testowe na miejscu. Idealny reset po pracy przy komputerze.",
+      "reply": "Ogromnie miło usłyszeć takie słowa od innego organizatora! Zapraszamy na kort częściej!"
+    },
+    {
+      "activity_slug": "szkola-tenisa-mlodziez-warszawa",
+      "reviewer_email": "marek.nowak@kursingo.test",
+      "rating": 5,
+      "comment": "Filip wraca z każdego treningu zmęczony i uśmiechnięty od ucha do ucha. Trenerzy mają super podejście do dzieci i pilnują techniki bez zbędnej presji.",
+      "reply": null
+    },
+    {
+      "activity_slug": "boks-rekreacyjny-technika-warszawa",
+      "reviewer_email": "piotr.kaminski@kursingo.test",
+      "rating": 4,
+      "comment": "Bardzo konkretny trening wydolnościowy i dużo techniki na tarczach. Jedyny drobny minus to ciasna szatnia przy pełnej grupie, ale same zajęcia top!",
+      "reply": "Dzięki Piotrze za cenną uwagę! Właśnie rozszerzamy strefę szatni przed nowym sezonem."
+    },
+    {
+      "activity_slug": "joga-vinyasa-flow-krakow",
+      "reviewer_email": "katarzyna.lewandowska@kursingo.test",
+      "rating": 5,
+      "comment": "Przepiękna, jasna sala i niesamowicie uważna prowadząca. Zawsze proponuje łatwiejsze i trudniejsze warianty pozycji, więc każdy czuje się zaopiekowany.",
+      "reply": "Dziękujemy Katarzyno! Bardzo się cieszymy, że dobrze czujesz się w naszej przestrzeni."
+    },
+    {
+      "activity_slug": "joga-vinyasa-flow-krakow",
+      "reviewer_email": "glina@kursingo.test",
+      "rating": 5,
+      "comment": "Uratowało mi to plecy po całym tygodniu pracy przy kole garncarskim! Świetne tempo i bardzo kojący relaks na zakończenie.",
+      "reply": null
+    },
+    {
+      "activity_slug": "oswajanie-z-woda-plywanie-dzieci-krakow",
+      "reviewer_email": "katarzyna.lewandowska@kursingo.test",
+      "rating": 5,
+      "comment": "Lena po trzech spotkaniach sama zanurza buzię i skacze do wody z brzegu. Ciepła woda i niesamowita cierpliwość instruktorki.",
+      "reply": null
+    },
+    {
+      "activity_slug": "konwersacje-jezyk-angielski-b2-c1",
+      "reviewer_email": "anna.kowalska@kursingo.test",
+      "rating": 5,
+      "comment": "Zero stresu i mnóstwo mówienia! Tematy są aktualne i ciekawe, a lektorka po zajęciach wysyła krótkie podsumowanie nowych zwrotów.",
+      "reply": "Dziękujemy Aniu! Uwielbiamy Twoje zaangażowanie w dyskusjach."
+    },
+    {
+      "activity_slug": "konwersacje-jezyk-angielski-b2-c1",
+      "reviewer_email": "kort@kursingo.test",
+      "rating": 4,
+      "comment": "Bardzo konkretne konwersacje w małym gronie. Chętnie widziałbym czasem jeszcze więcej słownictwa biznesowego, ale ogólnie świetny poziom.",
+      "reply": null
+    },
+    {
+      "activity_slug": "hiszpanski-konwersacje-od-podstaw-wroclaw",
+      "reviewer_email": "piotr.kaminski@kursingo.test",
+      "rating": 5,
+      "comment": "Startowałem od zera, a po miesiącu już potrafię zamówić jedzenie i porozmawiać o podróży. Lekcje mijają błyskawicznie!",
+      "reply": null
+    },
+    {
+      "activity_slug": "lekcje-gry-na-pianinie-indywidualne",
+      "reviewer_email": "anna.kowalska@kursingo.test",
+      "rating": 5,
+      "comment": "Zosia nie może się doczekać każdej lekcji! Pani instruktorka świetnie łączy klasykę z piosenkami z bajek, dzięki czemu córka sama siada w domu do ćwiczeń.",
+      "reply": "Zosia ma ogromny talent i świetny słuch — praca z nią to czysta przyjemność!"
+    },
+    {
+      "activity_slug": "gitara-akustyczna-od-podstaw-wroclaw",
+      "reviewer_email": "piotr.kaminski@kursingo.test",
+      "rating": 5,
+      "comment": "Super, że można najpierw pożyczyć gitarę w studiu zanim kupi się własną. Już na drugiej lekcji zagrałem pierwszą piosenkę na akordach.",
+      "reply": null
+    },
+    {
+      "activity_slug": "taniec-wspolczesny-grupa-otwarta",
+      "reviewer_email": "karolina.wisniewska@kursingo.test",
+      "rating": 5,
+      "comment": "Mnóstwo dobrej energii i bardzo mądra rozgrzewka. Choreografie są wymagające, ale prowadząca tłumaczy wszystko krok po kroku.",
+      "reply": "Dziękujemy Karolino! Pięknie pracujesz na sali!"
+    },
+    {
+      "activity_slug": "balet-dla-dzieci-gdynia",
+      "reviewer_email": "magdalena.kaczmarek@kursingo.test",
+      "rating": 5,
+      "comment": "Maja jest zachwycona! Zajęcia rozwijają piękną postawę i poczucie rytmu, a atmosfera jest ciepła i wspierająca.",
+      "reply": null
+    },
+    {
+      "activity_slug": "warsztaty-toczenia-na-kole-garncarskim",
+      "reviewer_email": "marek.nowak@kursingo.test",
+      "rating": 5,
+      "comment": "Magiczne dwie godziny! Nigdy wcześniej nie dotykałem gliny, a wyszedłem z dwoma całkiem zgrabnymi kubkami, które po wypale wyglądają jak z galerii.",
+      "reply": "Panie Marku, wyszły naprawdę pięknie — zwłaszcza ten z kobaltowym szkliwem! Zapraszamy ponownie!"
+    },
+    {
+      "activity_slug": "kreatywna-pracownia-plastyczno-ruchowa",
+      "reviewer_email": "anna.kowalska@kursingo.test",
+      "rating": 5,
+      "comment": "Cudowne zajęcia bez szablonów i narzucania dzieciom jak coś 'powinno' wyglądać. Zosia wraca z pełną głową pomysłów.",
+      "reply": null
+    },
+    {
+      "activity_slug": "akwarela-botaniczna-od-podstaw-krakow",
+      "reviewer_email": "magdalena.kaczmarek@kursingo.test",
+      "rating": 4,
+      "comment": "Bardzo relaksujące warsztaty i świetnej jakości bawełniany papier. Przydałoby się dodatkowe 30 minut na dopracowanie detali, bo czas zleciał za szybko!",
+      "reply": "Dziękujemy Magdaleno! Od przyszłego miesiąca wydłużamy warsztaty botaniczne o pół godziny."
+    },
+    {
+      "activity_slug": "fotografia-od-podstaw-tryb-manualny-warszawa",
+      "reviewer_email": "tomasz.zielinski@kursingo.test",
+      "rating": 5,
+      "comment": "W końcu zrozumiałem trójkąt ekspozycji w praktyce, a nie tylko z tabelek na YouTube. Dużo ćwiczeń z aparatem w ręku i konkretny feedback do każdego kadru.",
+      "reply": "Cieszymy się Tomaszu! Twoje ostatnie zdjęcia z pleneru wyszły rewelacyjnie."
+    },
+    {
+      "activity_slug": "fotografia-od-podstaw-tryb-manualny-warszawa",
+      "reviewer_email": "kort@kursingo.test",
+      "rating": 5,
+      "comment": "Świetnie poprowadzone zajęcia — od razu wykorzystałem nowe ustawienia migawki do fotografowania zawodników w ruchu na korcie!",
+      "reply": null
+    },
+    {
+      "activity_slug": "robotyka-i-podstawy-pythona",
+      "reviewer_email": "marek.nowak@kursingo.test",
+      "rating": 5,
+      "comment": "Najlepsze zajęcia dodatkowe, na jakich był Filip! Świetny sprzęt, małe grupy i prawdziwe programowanie zamiast samego klikania.",
+      "reply": "Filip błyskawicznie ogarnął czujnik ultradźwiękowy — super się z nim pracuje!"
+    },
+    {
+      "activity_slug": "arduino-elektronika-i-iot-warszawa",
+      "reviewer_email": "michal.wojcik@kursingo.test",
+      "rating": 5,
+      "comment": "Konkretna wiedza od praktyków — w 90 minut podłączyliśmy czujniki i wysłaliśmy odczyty na ekran OLED. Zero lania wody.",
+      "reply": null
+    },
+    {
+      "activity_slug": "szachy-od-podstaw-dla-dzieci-katowice",
+      "reviewer_email": "tomasz.zielinski@kursingo.test",
+      "rating": 4,
+      "comment": "Kuba bardzo polubił zajęcia i dużo ćwiczy zagadki taktyczne w domu. Bardzo dobry instruktor, choć czasem przy pełnej grupie jest głośno.",
+      "reply": null
+    },
+    {
+      "activity_slug": "wypiek-chleba-na-zakwasie-warsztaty",
+      "reviewer_email": "karolina.wisniewska@kursingo.test",
+      "rating": 5,
+      "comment": "Chleb wyszedł chrupiący jak z najlepszej piekarni rzemieślniczej, a do domu dostałam porcję 10-letniego zakwasu i dokładną instrukcję!",
+      "reply": "Niech zakwas pięknie pracuje w domowej kuchni, Karolino!"
+    },
+    {
+      "activity_slug": "pizza-neapolitanska-domowy-piekarnik-warszawa",
+      "reviewer_email": "michal.wojcik@kursingo.test",
+      "rating": 5,
+      "comment": "Nie wierzyłem, że w zwykłym piekarniku można uzyskać takie puszyste brzegi! Rewelacyjna receptura na ciasto długo dojrzewające.",
+      "reply": null
+    },
+    {
+      "activity_slug": "domowy-barista-espresso-latte-art-gdansk",
+      "reviewer_email": "tomasz.zielinski@kursingo.test",
+      "rating": 5,
+      "comment": "Wreszcie wiem jak ustawić młynek i jak spienić mleko owsiane pod rozetę. Świetna kawa specialty i prowadzący z ogromną pasją.",
+      "reply": "Dzięki Tomaszu! Powodzenia w porannym trenowaniu latte art!"
+    },
+    {
+      "activity_slug": "domowe-sushi-od-podstaw-gdansk",
+      "reviewer_email": "agnieszka.dabrowska@kursingo.test",
+      "rating": 5,
+      "comment": "Wersja wegetariańska była obłędna, a sekrety idealnego zaprawiania ryżu całkowicie odmieniły moje domowe sushi. Polecam każdemu!",
+      "reply": null
+    },
+    {
+      "activity_slug": "domowe-sushi-od-podstaw-gdansk",
+      "reviewer_email": "ruch@kursingo.test",
+      "rating": 4,
+      "comment": "Bardzo fajne warsztaty i świeże składniki. Sala była lekko zatłoczona przy 10 osobach, ale atmosfera i smak wszystko wynagrodziły!",
+      "reply": "Dziękujemy za wizytę! Od przyszłego tygodnia zmniejszamy limit grupy na sushi do 8 osób."
+    },
+    {
+      "activity_slug": "salsa-kubanska-od-zera-lodz",
+      "reviewer_email": "lukasz.szymanski@kursingo.test",
+      "rating": 3,
+      "comment": "Fajna muzyka i sympatyczni instruktorzy, ale dla osób zupełnie początkujących tempo pod koniec zajęć było trochę za szybkie.",
+      "reply": "Dzięki Łukaszu za szczery feedback — wprowadzimy dłuższą powtórkę kroków podstawowych w drugiej połowie lekcji!"
+    }
+  ],
+  "organizer_reviews": [
+    {
+      "organizer_email": "kort@kursingo.test",
+      "reviewer_email": "karolina.wisniewska@kursingo.test",
+      "rating": 5,
+      "comment": "Najlepsza akademia sportowa w Warszawie — rewelacyjny kontakt na czacie, świetni trenerzy i zawsze zadbane korty.",
+      "reply": "Dziękujemy serdecznie Karolino! Do zobaczenia na korcie!"
+    },
+    {
+      "organizer_email": "kort@kursingo.test",
+      "reviewer_email": "marek.nowak@kursingo.test",
+      "rating": 5,
+      "comment": "Zapisaliśmy tu syna na tenis i wszystko działa jak w zegarku. Bardzo dobra komunikacja z rodzicami.",
+      "reply": null
+    },
+    {
+      "organizer_email": "fala@kursingo.test",
+      "reviewer_email": "katarzyna.lewandowska@kursingo.test",
+      "rating": 5,
+      "comment": "Korzystamy rodzinnie zarówno z jogi, jak i basenu dla córki. Profesjonalna kadra i bardzo przyjazna atmosfera.",
+      "reply": "Ogromnie się cieszymy, że cała rodzina dobrze czuje się w Fali & Balans!"
+    },
+    {
+      "organizer_email": "fala@kursingo.test",
+      "reviewer_email": "glina@kursingo.test",
+      "rating": 5,
+      "comment": "Świetnie zorganizowany klub — czysto, punktualnie i instruktorzy naprawdę znają się na rzeczy.",
+      "reply": null
+    },
+    {
+      "organizer_email": "most@kursingo.test",
+      "reviewer_email": "anna.kowalska@kursingo.test",
+      "rating": 5,
+      "comment": "Bardzo elastyczna i nowoczesna szkoła językowa. Lektorzy zawsze przygotowani i otwarci na pytania.",
+      "reply": null
+    },
+    {
+      "organizer_email": "brzmienie@kursingo.test",
+      "reviewer_email": "anna.kowalska@kursingo.test",
+      "rating": 5,
+      "comment": "Cudowne miejsce dla dzieci i dorosłych. Świetne instrumenty i pedagodzy z powołaniem!",
+      "reply": "Dziękujemy Pani Anno — pozdrawiamy serdecznie Zosię!"
+    },
+    {
+      "organizer_email": "brzmienie@kursingo.test",
+      "reviewer_email": "piotr.kaminski@kursingo.test",
+      "rating": 5,
+      "comment": "Bezstresowa nauka od podstaw i świetny kontakt z prowadzącym. Gorąco polecam Studio Brzmienie!",
+      "reply": null
+    },
+    {
+      "organizer_email": "ruch@kursingo.test",
+      "reviewer_email": "karolina.wisniewska@kursingo.test",
+      "rating": 5,
+      "comment": "Piękne sale, świetna podłoga i fantastyczna kadra. Każda wizyta daje ogromny zastrzyk energii.",
+      "reply": "Dziękujemy za tak ciepłe słowa!"
+    },
+    {
+      "organizer_email": "glina@kursingo.test",
+      "reviewer_email": "marek.nowak@kursingo.test",
+      "rating": 5,
+      "comment": "Wyjątkowa pracownia z klimatem na Kazimierzu. Świetne materiały, szybki kontakt i pięknie wypalone prace.",
+      "reply": "Dziękujemy Panie Marku! Nasze drzwi są zawsze otwarte!"
+    },
+    {
+      "organizer_email": "glina@kursingo.test",
+      "reviewer_email": "katarzyna.lewandowska@kursingo.test",
+      "rating": 5,
+      "comment": "Byłam już na dwóch warsztatach i na pewno wrócę po więcej — świetne prowadzenie i przemiła atmosfera.",
+      "reply": null
+    },
+    {
+      "organizer_email": "atelier@kursingo.test",
+      "reviewer_email": "tomasz.zielinski@kursingo.test",
+      "rating": 5,
+      "comment": "Wysoki poziom merytoryczny, zero zadęcia. Prowadzący potrafią przełożyć trudne zagadnienia na prostą praktykę.",
+      "reply": null
+    },
+    {
+      "organizer_email": "atelier@kursingo.test",
+      "reviewer_email": "kort@kursingo.test",
+      "rating": 5,
+      "comment": "Świetna organizacja warsztatów fotograficznych — profesjonalny sprzęt studyjny i indywidualne uwagi.",
+      "reply": "Dzięki za świetną energię na warsztatach! Udanych sportowych kadrów!"
+    },
+    {
+      "organizer_email": "lab@kursingo.test",
+      "reviewer_email": "marek.nowak@kursingo.test",
+      "rating": 5,
+      "comment": "Nowoczesna pracownia, bezpieczne warunki i nauczyciele, którzy potrafią zarazić pasją do technologii.",
+      "reply": null
+    },
+    {
+      "organizer_email": "smak@kursingo.test",
+      "reviewer_email": "karolina.wisniewska@kursingo.test",
+      "rating": 5,
+      "comment": "Pysznie, pachnąco i bardzo konkretnie. Najlepsze warsztaty piekarnicze, na jakich byłam!",
+      "reply": "Dziękujemy Karolino! Do zobaczenia przy kolejnym wypieku!"
+    },
+    {
+      "organizer_email": "aromat@kursingo.test",
+      "reviewer_email": "tomasz.zielinski@kursingo.test",
+      "rating": 5,
+      "comment": "Świetni pasjonaci kawy i kuchni. Kameralne grupy i najwyższa jakość składników.",
+      "reply": null
+    },
+    {
+      "organizer_email": "aromat@kursingo.test",
+      "reviewer_email": "agnieszka.dabrowska@kursingo.test",
+      "rating": 4,
+      "comment": "Bardzo udane warsztaty i świetne podejście do diet roślinnych. Zdecydowanie warto!",
+      "reply": null
+    },
+    {
+      "organizer_email": "kort@kursingo.test",
+      "reviewer_email": "lab@kursingo.test",
+      "rating": 5,
+      "comment": "Świetna organizacja zajęć zarówno dla dorosłych, jak i dla młodzieży. Punktualnie, konkretnie i w super atmosferze.",
+      "reply": "Dziękujemy! Cieszymy się, że cała rodzina dobrze czuje się na naszych kortach."
+    },
+    {
+      "organizer_email": "fala@kursingo.test",
+      "reviewer_email": "magdalena.kaczmarek@kursingo.test",
+      "rating": 4,
+      "comment": "Bardzo sympatyczni instruktorzy i świetnie przygotowane sale. W godzinach szczytu bywa tłoczno przy recepcji, ale same zajęcia na wysokim poziomie.",
+      "reply": null
+    },
+    {
+      "organizer_email": "most@kursingo.test",
+      "reviewer_email": "kort@kursingo.test",
+      "rating": 5,
+      "comment": "Profesjonalni lektorzy i realny nacisk na mówienie zamiast wypełniania tabelek. Świetny kontakt przez czat Kursingo.",
+      "reply": "Dziękujemy za polecenie! Zapraszamy na kolejne konwersacje!"
+    },
+    {
+      "organizer_email": "most@kursingo.test",
+      "reviewer_email": "lukasz.szymanski@kursingo.test",
+      "rating": 4,
+      "comment": "Bardzo dobrze zorganizowane zajęcia online i świetne materiały po lekcji. Polecam każdemu, kto chce przełamać barierę językową.",
+      "reply": null
+    },
+    {
+      "organizer_email": "poliglota@kursingo.test",
+      "reviewer_email": "piotr.kaminski@kursingo.test",
+      "rating": 5,
+      "comment": "Akademia Poliglota ma fantastycznych lektorów z ogromną energią. Zero stresu przy mówieniu od pierwszych zajęć!",
+      "reply": "¡Muchas gracias Piotrze! Bardzo się cieszymy z Twoich postępów!"
+    },
+    {
+      "organizer_email": "poliglota@kursingo.test",
+      "reviewer_email": "lukasz.szymanski@kursingo.test",
+      "rating": 5,
+      "comment": "Kurs niemieckiego biznesowego bardzo konkretny — dużo praktycznych case'ów ze spotkań i świetny feedback lektora.",
+      "reply": null
+    },
+    {
+      "organizer_email": "poliglota@kursingo.test",
+      "reviewer_email": "brzmienie@kursingo.test",
+      "rating": 4,
+      "comment": "Bardzo przyjazna szkoła językowa i elastyczne terminy. Materiały w PDF po zajęciach mocno ułatwiają powtórki w domu.",
+      "reply": "Dziękujemy za opinię i do zobaczenia na kolejnej lekcji!"
+    },
+    {
+      "organizer_email": "brzmienie@kursingo.test",
+      "reviewer_email": "karolina.wisniewska@kursingo.test",
+      "rating": 5,
+      "comment": "Świetnie wyciszone sale, super instrumenty i prowadzący, którzy potrafią słuchać ucznia. Miejsce z prawdziwą pasją do muzyki.",
+      "reply": null
+    },
+    {
+      "organizer_email": "akord@kursingo.test",
+      "reviewer_email": "smak@kursingo.test",
+      "rating": 5,
+      "comment": "Cudowne podejście do maluchów na rytmice i świetni gitarzyści na warsztatach dla dorosłych. Bardzo ciepłe, muzyczne miejsce w Poznaniu!",
+      "reply": "Dziękujemy serdecznie! Pozdrawiamy małego Stasia!"
+    },
+    {
+      "organizer_email": "akord@kursingo.test",
+      "reviewer_email": "anna.kowalska@kursingo.test",
+      "rating": 5,
+      "comment": "Bardzo wysoki poziom nauczania przy zachowaniu luźnej, bezstresowej atmosfery. Łatwa komunikacja z prowadzącym.",
+      "reply": null
+    },
+    {
+      "organizer_email": "akord@kursingo.test",
+      "reviewer_email": "piotr.kaminski@kursingo.test",
+      "rating": 4,
+      "comment": "Dużo praktyki i świetnie opracowane ćwiczenia słuchowe. Czasem trzeba rezerwować z wyprzedzeniem, bo miejsca szybko znikają.",
+      "reply": "Dzięki Piotrze! Uruchamiamy dodatkowe terminy wieczorne od przyszłego miesiąca."
+    },
+    {
+      "organizer_email": "ruch@kursingo.test",
+      "reviewer_email": "magdalena.kaczmarek@kursingo.test",
+      "rating": 5,
+      "comment": "Maja uwielbia każdą lekcję baletu w Przestrzeni Ruchu! Profesjonalna kadra i bardzo zadbane studio.",
+      "reply": "Bardzo dziękujemy Pani Magdaleno — Maja pięknie pracuje na sali!"
+    },
+    {
+      "organizer_email": "ruch@kursingo.test",
+      "reviewer_email": "agnieszka.dabrowska@kursingo.test",
+      "rating": 5,
+      "comment": "Idealne miejsce dla dorosłych wracających do tańca. Świetna rozgrzewka, bezpieczna technika i zero oceniania.",
+      "reply": null
+    },
+    {
+      "organizer_email": "rytm@kursingo.test",
+      "reviewer_email": "lukasz.szymanski@kursingo.test",
+      "rating": 4,
+      "comment": "Świetna energia na sali i bardzo pomocni instruktorzy. Na pewno zostanę na dłużej na kursie salsy!",
+      "reply": "Cieszymy się Łukaszu — widzimy się na parkiecie!"
+    },
+    {
+      "organizer_email": "rytm@kursingo.test",
+      "reviewer_email": "karolina.wisniewska@kursingo.test",
+      "rating": 5,
+      "comment": "Niesamowity klimat, świetna muzyka i bardzo jasne tłumaczenie prowadzenia w parach. Polecam z całego serca!",
+      "reply": null
+    },
+    {
+      "organizer_email": "rytm@kursingo.test",
+      "reviewer_email": "michal.wojcik@kursingo.test",
+      "rating": 5,
+      "comment": "Bardzo dobra organizacja zajęć, przestronne lustrzane sale i dużo praktycznego tańczenia od pierwszych minut.",
+      "reply": null
+    },
+    {
+      "organizer_email": "glina@kursingo.test",
+      "reviewer_email": "anna.kowalska@kursingo.test",
+      "rating": 5,
+      "comment": "Zajęcia dla dzieci są pełne twórczej swobody, a prowadzący mają anielską cierpliwość. Nasza ulubiona pracownia!",
+      "reply": "Dziękujemy Pani Anno! Prace Zosi zawsze zachwycają kolorami."
+    },
+    {
+      "organizer_email": "atelier@kursingo.test",
+      "reviewer_email": "michal.wojcik@kursingo.test",
+      "rating": 5,
+      "comment": "Konkretne korekty, świetne światło w pracowni i bardzo merytoryczni prowadzący po ASP. Widać szybki progres.",
+      "reply": null
+    },
+    {
+      "organizer_email": "lab@kursingo.test",
+      "reviewer_email": "michal.wojcik@kursingo.test",
+      "rating": 5,
+      "comment": "Świetnie wyposażone laboratorium i prowadzący z prawdziwym doświadczeniem inżynierskim. Mnóstwo praktyki zamiast slajdów.",
+      "reply": "Dzięki Michale! Super projekt stacji pogodowej!"
+    },
+    {
+      "organizer_email": "lab@kursingo.test",
+      "reviewer_email": "tomasz.zielinski@kursingo.test",
+      "rating": 5,
+      "comment": "Kameralne grupy, nowoczesny sprzęt i programy zajęć, które naprawdę angażują dzieci i młodzież.",
+      "reply": null
+    },
+    {
+      "organizer_email": "algorytm@kursingo.test",
+      "reviewer_email": "tomasz.zielinski@kursingo.test",
+      "rating": 5,
+      "comment": "Świetne podejście dydaktyczne — syn błyskawicznie połknął bakcyla szachów i rozwiązuje zadania każdego dnia.",
+      "reply": "Dziękujemy Panie Tomaszu! Kuba robi świetne postępy w końcówkach!"
+    },
+    {
+      "organizer_email": "algorytm@kursingo.test",
+      "reviewer_email": "lukasz.szymanski@kursingo.test",
+      "rating": 5,
+      "comment": "Bardzo sympatyczny klub szachowy z analizą partii po rozgrywkach. Zero zadęcia, świetny poziom sportowy.",
+      "reply": null
+    },
+    {
+      "organizer_email": "algorytm@kursingo.test",
+      "reviewer_email": "marek.nowak@kursingo.test",
+      "rating": 4,
+      "comment": "Rzetelne materiały, konkretny plan zajęć i bardzo dobry kontakt z prowadzącym. Polecam rodzicom uczniów szkół podstawowych i liceów.",
+      "reply": null
+    },
+    {
+      "organizer_email": "smak@kursingo.test",
+      "reviewer_email": "magdalena.kaczmarek@kursingo.test",
+      "rating": 5,
+      "comment": "Studio Smaku to gwarancja świetnej zabawy i pysznej kolacji. Wszystko perfekcyjnie przygotowane na stanowiskach!",
+      "reply": "Dziękujemy Magdaleno! Zapraszamy na kolejne włoskie gotowanie!"
+    },
+    {
+      "organizer_email": "smak@kursingo.test",
+      "reviewer_email": "michal.wojcik@kursingo.test",
+      "rating": 5,
+      "comment": "Najlepsze warsztaty pizzy neapolitańskiej — konkretna wiedza o mące, hydracji i fermentacji, którą łatwo powtórzyć w domu.",
+      "reply": null
+    },
+    {
+      "organizer_email": "aromat@kursingo.test",
+      "reviewer_email": "ruch@kursingo.test",
+      "rating": 5,
+      "comment": "Fantastyczni bariści i kucharze! Jako sąsiedzi z Gdańska wracamy regularnie i zawsze wychodzimy zainspirowani.",
+      "reply": "Dziękujemy sąsiadom z Przestrzeni Ruchu! Do zobaczenia przy kolejnym espresso!"
+    }
+  ]
 }

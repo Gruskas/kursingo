@@ -9,9 +9,9 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::RwLock;
 
 use chrono::{DateTime, Duration, Utc};
-use kurs_shared::auth::{AccountRole, AuthUserResponse};
-use kurs_shared::cities::{find_city_coords, haversine_km, normalize_pl, search_polish_cities};
-use kurs_shared::marketplace::{
+use kursingo_shared::auth::{AccountRole, AuthUserResponse};
+use kursingo_shared::cities::{find_city_coords, haversine_km, normalize_pl, search_polish_cities};
+use kursingo_shared::marketplace::{
     ActivityDetail, ActivityGroupDto, ActivityListResponse, ActivitySessionDto, ActivitySort,
     ActivitySummary, CategorySummary, CitySuggestion, DeliveryModeDto, NormalizedActivityQuery,
     OrganizerSummary, PriceUnitDto,
@@ -526,6 +526,8 @@ impl DevStore {
                     organizer_slug: d.organizer.slug.clone(),
                     organizer_name: d.organizer.display_name.clone(),
                     organizer_verified: d.organizer.verified,
+                    organizer_average_rating: d.organizer.average_rating,
+                    organizer_reviews_count: d.organizer.reviews_count,
                     delivery_mode: d.delivery_mode,
                     currency: d.currency.clone(),
                     price_minor: d.price_minor,
@@ -632,9 +634,12 @@ fn build_seed_catalog(now: DateTime<Utc>) -> Vec<DevCatalogRecord> {
                         website_url: None,
                         city: Some(org.city.to_string()),
                         verified: org.verified,
+                        average_rating: None,
+                        reviews_count: 0,
                     },
                     delivery_mode,
                     locale: "pl".to_string(),
+                    available_locales: vec!["pl".to_string()],
                     currency: "PLN".to_string(),
                     price_minor: act.price_minor,
                     price_unit,
@@ -662,7 +667,7 @@ fn build_seed_catalog(now: DateTime<Utc>) -> Vec<DevCatalogRecord> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kurs_shared::marketplace::ActivityListQuery;
+    use kursingo_shared::marketplace::ActivityListQuery;
 
     #[test]
     fn auth_lifecycle_works_in_memory() {

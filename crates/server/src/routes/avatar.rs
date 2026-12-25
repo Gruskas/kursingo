@@ -4,7 +4,7 @@
 //! 5 MB limit, and server-generated filenames under `uploads_dir()`.
 
 use axum::{Json, body::Bytes, extract::State};
-use kurs_shared::auth::AuthUserResponse;
+use kursingo_shared::auth::AuthUserResponse;
 use sqlx::PgPool;
 use uuid::Uuid;
 

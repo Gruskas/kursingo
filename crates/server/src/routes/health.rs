@@ -1,7 +1,7 @@
 //! Liveness (`GET /health`) and readiness (`GET /health/ready`) endpoints.
 
 use axum::{Json, extract::State, http::StatusCode};
-use kurs_shared::{HealthResponse, ReadinessResponse};
+use kursingo_shared::{HealthResponse, ReadinessResponse};
 
 use crate::{db, state::AppState};
 

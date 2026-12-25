@@ -20,7 +20,7 @@ interface ThemeBridge {
 
 declare global {
   interface Window {
-    __kursTheme?: ThemeBridge;
+    __kursingoTheme?: ThemeBridge;
   }
 }
 
@@ -36,14 +36,14 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const dark =
-      window.__kursTheme?.isDark() ??
+      window.__kursingoTheme?.isDark() ??
       document.documentElement.classList.contains('dark');
     setIsDark(dark);
   }, []);
 
   const toggleFrom = useCallback(
     (el: HTMLElement | null, x: number, y: number) => {
-      const next = window.__kursTheme?.toggle(el, x, y);
+      const next = window.__kursingoTheme?.toggle(el, x, y);
       setIsDark(
         typeof next === 'boolean'
           ? next

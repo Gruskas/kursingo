@@ -61,6 +61,8 @@ export interface OrganizerSummary {
   website_url: string | null;
   city: string | null;
   verified: boolean;
+  average_rating?: number | null;
+  reviews_count?: number;
 }
 
 export interface ActivitySummary {
@@ -73,6 +75,8 @@ export interface ActivitySummary {
   organizer_slug: string;
   organizer_name: string;
   organizer_verified: boolean;
+  organizer_average_rating?: number | null;
+  organizer_reviews_count?: number;
   delivery_mode: DeliveryModeDto;
   currency: string;
   price_minor: number;
@@ -121,6 +125,7 @@ export interface ActivityDetail {
   organizer: OrganizerSummary;
   delivery_mode: DeliveryModeDto;
   locale: string;
+  available_locales?: string[];
   currency: string;
   price_minor: number;
   price_unit: PriceUnitDto;
@@ -522,11 +527,20 @@ export interface GroupUpsertRequest {
   is_active: boolean;
 }
 
-export interface ActivityUpsertRequest {
-  slug?: string | null;
+export interface ActivityTranslationDto {
+  locale: string;
   title: string;
   summary: string;
   description: string;
+}
+
+export interface ActivityUpsertRequest {
+  slug?: string | null;
+  locale?: string;
+  title: string;
+  summary: string;
+  description: string;
+  translations?: ActivityTranslationDto[];
   category_slug: string;
   delivery_mode: DeliveryModeDto;
   price_minor: number;
@@ -544,9 +558,11 @@ export interface ActivityUpsertRequest {
 export interface OrganizerActivitySummary {
   id: string;
   slug: string;
+  locale?: string;
   title: string;
   summary: string;
   description: string;
+  translations?: ActivityTranslationDto[];
   status: ActivityStatusDto;
   category_slug: string;
   category_name: string;
@@ -625,6 +641,43 @@ export interface CreateModerationReportRequest {
   reason: string;
 }
 
+export interface AdminPageResponse<T> {
+  items: T[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export type OrganizerVerificationStatus =
+  | 'pending'
+  | 'needs_info'
+  | 'verified'
+  | 'rejected'
+  | 'suspended';
+
+export type ModerationResolutionAction =
+  | 'none'
+  | 'soft_delete_message'
+  | 'archive_activity'
+  | 'draft_activity'
+  | 'suspend_user';
+
+export type AdminReviewKind = 'activity' | 'organizer';
+
+export interface AdminAuditLogRow {
+  id: string;
+  actor_user_id: string | null;
+  actor_email: string;
+  action: string;
+  target_type: string;
+  target_id: string | null;
+  reason: string | null;
+  before_state: unknown;
+  after_state: unknown;
+  ip_address: string | null;
+  created_at: string;
+}
+
 export interface ModerationReportDto {
   id: string;
   reporter_name: string;
@@ -635,20 +688,54 @@ export interface ModerationReportDto {
   reason: string;
   status: string;
   resolution_note: string | null;
+  resolution_action: string | null;
+  assigned_to_id: string | null;
+  assigned_to_email: string | null;
+  resolved_by_email: string | null;
   created_at: string;
   resolved_at: string | null;
 }
 
+export interface ModerationReportTargetContext {
+  target_exists: boolean;
+  title: string;
+  subtitle: string | null;
+  body_excerpt: string | null;
+  status: string | null;
+  owner_user_id: string | null;
+  owner_email: string | null;
+  owner_is_active: boolean | null;
+  public_href: string | null;
+}
+
+export interface ModerationReportDetailResponse {
+  report: ModerationReportDto;
+  target_context: ModerationReportTargetContext;
+  prior_reports_on_target_count: number;
+  recent_audit: AdminAuditLogRow[];
+}
+
 export interface AdminOverviewResponse {
+  range_days: number;
   users_count: number;
   active_users_count: number;
+  new_users_in_range: number;
   organizers_count: number;
   verified_organizers_count: number;
+  pending_organizers_count: number;
+  stale_pending_organizers_count: number;
   published_activities_count: number;
   draft_activities_count: number;
+  draft_without_sessions_count: number;
   bookings_count: number;
+  new_bookings_in_range: number;
+  orders_count: number;
+  new_orders_in_range: number;
+  gross_revenue_minor_in_range: number;
+  failed_or_stale_orders_count: number;
   reviews_count: number;
   open_reports_count: number;
+  recent_audit: AdminAuditLogRow[];
 }
 
 export interface AdminUserRow {
@@ -657,7 +744,28 @@ export interface AdminUserRow {
   display_name: string;
   is_active: boolean;
   roles: AccountRole[];
+  active_sessions_count: number;
+  reports_against_count: number;
   created_at: string;
+}
+
+export interface AdminUserSessionDto {
+  id: string;
+  user_agent: string | null;
+  created_at: string;
+  expires_at: string;
+}
+
+export interface AdminUserDetailResponse {
+  user: AdminUserRow;
+  preferred_locale: string;
+  organizer_id: string | null;
+  organizer_slug: string | null;
+  active_sessions: AdminUserSessionDto[];
+  bookings_count: number;
+  orders_count: number;
+  reports_filed_count: number;
+  recent_audit: AdminAuditLogRow[];
 }
 
 export interface AdminOrganizerRow {
@@ -668,20 +776,115 @@ export interface AdminOrganizerRow {
   email: string;
   city: string | null;
   verified: boolean;
+  verification_status: OrganizerVerificationStatus;
+  verification_note: string | null;
   activities_count: number;
+  published_activities_count: number;
   created_at: string;
+}
+
+export interface AdminOrganizerActivitySummary {
+  id: string;
+  slug: string;
+  title: string;
+  status: ActivityStatusDto;
+  is_featured: boolean;
+  bookings_count: number;
+  created_at: string;
+}
+
+export interface AdminOrganizerDetailResponse {
+  organizer: AdminOrganizerRow;
+  bio: string | null;
+  website_url: string | null;
+  contact_email: string | null;
+  contact_phone: string | null;
+  avatar_url: string | null;
+  commission_bps: number;
+  reviews_count: number;
+  average_rating: number | null;
+  activities: AdminOrganizerActivitySummary[];
+  recent_audit: AdminAuditLogRow[];
 }
 
 export interface AdminActivityRow {
   id: string;
   slug: string;
   title: string;
+  organizer_id: string;
   organizer_name: string;
   category_name: string;
   status: ActivityStatusDto;
   is_featured: boolean;
+  city: string | null;
+  delivery_mode: string;
+  price_minor: number;
+  currency: string;
   bookings_count: number;
   reviews_count: number;
+  open_reports_count: number;
+  created_at: string;
+}
+
+export interface AdminActivityDetailResponse {
+  activity: AdminActivityRow;
+  organizer_slug: string;
+  summary: string;
+  cover_image_url: string | null;
+  groups_count: number;
+  upcoming_sessions_count: number;
+  active_bookings_count: number;
+  warnings: string[];
+  recent_audit: AdminAuditLogRow[];
+}
+
+export interface AdminOrderRow {
+  id: string;
+  order_number: string;
+  user_id: string;
+  user_email: string;
+  user_name: string;
+  total_minor: number;
+  currency: string;
+  payment_method: string;
+  payment_provider: string;
+  payment_status: string;
+  external_payment_id: string | null;
+  bookings_count: number;
+  paid_at: string | null;
+  created_at: string;
+}
+
+export interface AdminOrderBookingItem {
+  booking_id: string;
+  activity_title: string;
+  activity_slug: string;
+  group_name: string;
+  session_starts_at: string;
+  status: string;
+  payment_status: string;
+  price_minor: number;
+  currency: string;
+}
+
+export interface AdminOrderDetailResponse {
+  order: AdminOrderRow;
+  is_sandbox: boolean;
+  items: AdminOrderBookingItem[];
+}
+
+export interface AdminReviewRow {
+  id: string;
+  kind: AdminReviewKind;
+  author_user_id: string;
+  author_name: string;
+  author_email: string;
+  target_id: string;
+  target_slug: string;
+  target_title: string;
+  rating: number;
+  comment: string | null;
+  organizer_reply: string | null;
   created_at: string;
 }
 
@@ -693,6 +896,8 @@ export interface AdminCategoryRow {
   is_active: boolean;
   name: string;
   description: string | null;
+  name_en: string | null;
+  description_en: string | null;
   activity_count: number;
 }
 
@@ -703,6 +908,8 @@ export interface AdminCategoryUpsertRequest {
   is_active: boolean;
   name: string;
   description?: string | null;
+  name_en?: string | null;
+  description_en?: string | null;
 }
 
 export interface OrganizerRosterEntry {

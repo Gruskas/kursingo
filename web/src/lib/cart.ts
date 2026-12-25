@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useState } from 'react';
 
-export const CART_STORAGE_KEY = 'kurs_cart_v1';
-const CART_OWNER_KEY = 'kurs_cart_owner_v1';
+export const CART_STORAGE_KEY = 'kursingo_cart_v1';
+const CART_OWNER_KEY = 'kursingo_cart_owner_v1';
 const MAX_CART_ITEMS = 20;
 
 export interface CartItem {

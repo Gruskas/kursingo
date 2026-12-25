@@ -13,7 +13,7 @@ publish = false
 
 [workspace.dependencies]
 # Internal crates
-kurs-shared = { path = "crates/shared" }
+kursingo-shared = { path = "crates/shared" }
 
 axum = { version = "0.8" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "net", "fs"] }

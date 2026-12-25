@@ -1,8 +1,13 @@
 //! Server-side Axum extractors and role authorization helpers.
 
-use axum::extract::FromRequestParts;
+use axum::{
+    body::Body,
+    extract::{FromRequestParts, Request, State},
+    middleware::Next,
+    response::{IntoResponse, Response},
+};
 use http::request::Parts;
-use kurs_shared::auth::{AccountRole, AuthUserResponse};
+use kursingo_shared::auth::{AccountRole, AuthUserResponse};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -15,6 +20,42 @@ use crate::{
 /// Authenticated account extracted strictly from the server-verified session cookie.
 #[derive(Debug, Clone)]
 pub struct AuthenticatedUser(pub AuthUserResponse);
+
+/// Privileged administrator account verified server-side from session cookie + `admin` role.
+#[derive(Debug, Clone)]
+pub struct AdminUser(pub AuthUserResponse);
+
+impl FromRequestParts<AppState> for AdminUser {
+    type Rejection = AppError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        let AuthenticatedUser(user) = AuthenticatedUser::from_request_parts(parts, state).await?;
+        require_role(&user, AccountRole::Admin)?;
+        Ok(Self(user))
+    }
+}
+
+/// Route-group middleware enforcing valid authenticated session + `AccountRole::Admin`.
+/// Mounted on the entire `/api/v1/admin/*` router so no admin route can accidentally omit auth.
+pub async fn require_admin_middleware(
+    State(state): State<AppState>,
+    request: Request<Body>,
+    next: Next,
+) -> Response {
+    match resolve_optional_user(request.headers(), &state).await {
+        Ok(Some(user)) => {
+            if let Err(err) = require_role(&user, AccountRole::Admin) {
+                return err.into_response();
+            }
+            next.run(request).await
+        }
+        Ok(None) => AppError::Unauthorized("Wymagane logowanie.".to_string()).into_response(),
+        Err(err) => err.into_response(),
+    }
+}
 
 /// Resolves the authenticated user from request headers if a valid session cookie is present.
 pub async fn resolve_optional_user(

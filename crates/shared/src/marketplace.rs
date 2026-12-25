@@ -107,7 +107,7 @@ pub struct CategorySummary {
 }
 
 /// Public organizer summary shown on activity detail pages.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct OrganizerSummary {
     #[serde(default)]
     pub user_id: Option<String>,
@@ -117,6 +117,10 @@ pub struct OrganizerSummary {
     pub website_url: Option<String>,
     pub city: Option<String>,
     pub verified: bool,
+    #[serde(default)]
+    pub average_rating: Option<f64>,
+    #[serde(default)]
+    pub reviews_count: i64,
 }
 
 /// Compact activity card representation returned by `GET /api/v1/activities`.
@@ -131,6 +135,10 @@ pub struct ActivitySummary {
     pub organizer_slug: String,
     pub organizer_name: String,
     pub organizer_verified: bool,
+    #[serde(default)]
+    pub organizer_average_rating: Option<f64>,
+    #[serde(default)]
+    pub organizer_reviews_count: i64,
     pub delivery_mode: DeliveryModeDto,
     pub currency: String,
     pub price_minor: i64,
@@ -190,6 +198,8 @@ pub struct ActivityDetail {
     pub organizer: OrganizerSummary,
     pub delivery_mode: DeliveryModeDto,
     pub locale: String,
+    #[serde(default)]
+    pub available_locales: Vec<String>,
     pub currency: String,
     pub price_minor: i64,
     pub price_unit: PriceUnitDto,
