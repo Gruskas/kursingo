@@ -1,4 +1,8 @@
-import { proxyRequest } from '@/lib/proxy';
+import {
+  buildSafeUpstreamPath,
+  invalidProxyPathResponse,
+  proxyRequest,
+} from '@/lib/proxy';
 
 export const dynamic = 'force-dynamic';
 
@@ -8,8 +12,9 @@ type RouteContext = {
 
 async function handle(request: Request, context: RouteContext) {
   const { path } = await context.params;
-  const encoded = path.map((segment) => encodeURIComponent(segment)).join('/');
-  return proxyRequest(request, `/uploads/${encoded}`);
+  const safePath = buildSafeUpstreamPath('/uploads', path);
+  if (!safePath) return invalidProxyPathResponse();
+  return proxyRequest(request, safePath);
 }
 
 export const GET = handle;

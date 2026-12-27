@@ -9,7 +9,7 @@ use std::time::Duration as StdDuration;
 use axum::{
     Json,
     extract::{Path, Query, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     response::sse::{Event, KeepAlive, Sse},
 };
 use chrono::{DateTime, Utc};
@@ -21,13 +21,18 @@ use kursingo_shared::{
         ChatUnreadResponse, EditChatMessageRequest, SendChatMessageRequest, StartDirectChatRequest,
         normalize_chat_message,
     },
+    marketplace::is_valid_slug,
 };
+use serde_json::json;
 use sqlx::{AssertSqlSafe, PgPool, Postgres};
 use tokio_stream::wrappers::ReceiverStream;
 use uuid::Uuid;
 
 use crate::{
-    auth::extractors::AuthenticatedUser,
+    auth::{
+        extractors::AuthenticatedUser,
+        session::{extract_session_token, hash_session_token},
+    },
     error::AppError,
     routes::{
         avatar::remove_uploaded_file,
@@ -357,7 +362,8 @@ async fn load_thread_summaries(
 ) -> Result<Vec<ChatThreadSummary>, AppError> {
     let sql = format!(
         "{THREAD_SUMMARY_SELECT} WHERE my.user_id = $1 \
-         ORDER BY COALESCE(lm.created_at, t.created_at) DESC, t.created_at DESC"
+         ORDER BY COALESCE(lm.created_at, t.created_at) DESC, t.created_at DESC \
+         LIMIT 100"
     );
     let rows = sqlx::query_as::<_, ThreadSummaryRow>(AssertSqlSafe(sql))
         .bind(user_id)
@@ -1131,6 +1137,13 @@ pub async fn delete_message(
         ));
     }
 
+    let admin_override = is_admin && !meta.is_thread_organizer && meta.author_user_id != Some(user_id);
+
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
     let row = sqlx::query_as::<_, MessageRow>(
         "UPDATE chat_messages cm
          SET body = '', attachment_url = NULL, attachment_name = NULL, deleted_at = NOW()
@@ -1142,9 +1155,29 @@ pub async fn delete_message(
             (SELECT u.avatar_url FROM users u WHERE u.id = cm.author_user_id) AS author_avatar_url",
     )
     .bind(message_id)
-    .fetch_one(pool)
+    .fetch_one(&mut *tx)
     .await
     .map_err(|err| AppError::Internal(err.into()))?;
+
+    if admin_override {
+        sqlx::query(
+            "INSERT INTO admin_audit_log (
+                actor_user_id, actor_email, action, target_type, target_id, reason, before_state, after_state
+             ) VALUES ($1, $2, 'admin.chat_message.delete', 'chat_message', $3, 'Usunięcie wiadomości przez administratora w czacie', $4, $5)",
+        )
+        .bind(user_id)
+        .bind(&user.email)
+        .bind(message_id)
+        .bind(json!({ "thread_id": meta.thread_id, "author_user_id": meta.author_user_id }))
+        .bind(json!({ "deleted": true }))
+        .execute(&mut *tx)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+    }
+
+    tx.commit()
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
 
     if let Some(old_url) = meta.attachment_url.as_deref()
         && let Some(filename) = extract_chat_upload_filename(old_url)
@@ -1170,9 +1203,11 @@ pub async fn delete_message(
 pub async fn chat_events_stream(
     AuthenticatedUser(user): AuthenticatedUser,
     State(state): State<AppState>,
+    headers: HeaderMap,
 ) -> Result<Sse<impl tokio_stream::Stream<Item = Result<Event, Infallible>>>, AppError> {
     let pool = require_pg(&state)?.clone();
     let user_id = Uuid::parse_str(&user.id).map_err(|err| AppError::Internal(err.into()))?;
+    let session_token_hash = extract_session_token(&headers).map(|raw| hash_session_token(&raw));
 
     {
         let mut map = state
@@ -1213,21 +1248,41 @@ pub async fn chat_events_stream(
                     }
                 }
                 _ = revalidate.tick() => {
-                    let still_valid = sqlx::query_scalar::<_, bool>(
-                        "SELECT EXISTS(
-                            SELECT 1
-                            FROM user_sessions s
-                            INNER JOIN users u ON u.id = s.user_id
-                            WHERE s.user_id = $1
-                              AND s.revoked_at IS NULL
-                              AND s.expires_at > NOW()
-                              AND u.is_active = TRUE
-                        )",
-                    )
-                    .bind(user_id)
-                    .fetch_one(&pool)
-                    .await
-                    .unwrap_or(false);
+                    let still_valid = if let Some(ref hash) = session_token_hash {
+                        sqlx::query_scalar::<_, bool>(
+                            "SELECT EXISTS(
+                                SELECT 1
+                                FROM user_sessions s
+                                INNER JOIN users u ON u.id = s.user_id
+                                WHERE s.token_hash = $1
+                                  AND s.user_id = $2
+                                  AND s.revoked_at IS NULL
+                                  AND s.expires_at > NOW()
+                                  AND u.is_active = TRUE
+                            )",
+                        )
+                        .bind(hash.as_slice())
+                        .bind(user_id)
+                        .fetch_one(&pool)
+                        .await
+                        .unwrap_or(false)
+                    } else {
+                        sqlx::query_scalar::<_, bool>(
+                            "SELECT EXISTS(
+                                SELECT 1
+                                FROM user_sessions s
+                                INNER JOIN users u ON u.id = s.user_id
+                                WHERE s.user_id = $1
+                                  AND s.revoked_at IS NULL
+                                  AND s.expires_at > NOW()
+                                  AND u.is_active = TRUE
+                            )",
+                        )
+                        .bind(user_id)
+                        .fetch_one(&pool)
+                        .await
+                        .unwrap_or(false)
+                    };
                     if !still_valid {
                         break;
                     }
@@ -1318,15 +1373,21 @@ pub async fn start_direct_thread(
 ) -> Result<Json<ChatThreadSummary>, AppError> {
     let pool = require_pg(&state)?;
     let user_id = Uuid::parse_str(&user.id).map_err(|err| AppError::Internal(err.into()))?;
+    let trimmed_slug = slug.trim();
+    if !is_valid_slug(trimmed_slug) {
+        return Err(AppError::NotFound);
+    }
 
     let activity = sqlx::query_as::<_, ActivityThreadRow>(
         "SELECT a.id AS activity_id, op.user_id AS organizer_user_id
          FROM activities a
          INNER JOIN organizer_profiles op ON op.id = a.organizer_id
          INNER JOIN users u ON u.id = op.user_id AND u.is_active = TRUE
-         WHERE a.slug = $1 AND a.status = 'published'",
+         WHERE a.slug = $1
+           AND a.status = 'published'
+           AND op.verification_status NOT IN ('suspended', 'rejected')",
     )
-    .bind(slug.trim())
+    .bind(trimmed_slug)
     .fetch_optional(pool)
     .await
     .map_err(|err| AppError::Internal(err.into()))?

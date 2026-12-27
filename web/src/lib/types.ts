@@ -13,7 +13,17 @@ export interface SwitchModeRequest {
 export interface RegisterRequest {
   email: string;
   password: string;
-  display_name: string;
+  display_name?: string;
+  first_name?: string | null;
+  last_name?: string | null;
+  date_of_birth?: string | null;
+  phone?: string | null;
+  city?: string | null;
+  preferred_locale?: string | null;
+  account_mode?: AccountMode | null;
+  organization_name?: string | null;
+  accepted_terms?: boolean;
+  marketing_consent?: boolean;
 }
 
 export interface LoginRequest {
@@ -25,6 +35,12 @@ export interface AuthUserResponse {
   id: string;
   email: string;
   display_name: string;
+  first_name?: string | null;
+  last_name?: string | null;
+  date_of_birth?: string | null;
+  phone?: string | null;
+  city?: string | null;
+  marketing_consent?: boolean;
   preferred_locale: string;
   roles: AccountRole[];
   avatar_url: string | null;
@@ -242,6 +258,12 @@ export interface ReplyReviewRequest {
 
 export interface UpdateAccountProfileRequest {
   display_name: string;
+  first_name?: string | null;
+  last_name?: string | null;
+  date_of_birth?: string | null;
+  phone?: string | null;
+  city?: string | null;
+  marketing_consent?: boolean | null;
   preferred_locale?: string | null;
 }
 

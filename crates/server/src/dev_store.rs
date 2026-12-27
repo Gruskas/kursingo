@@ -80,9 +80,34 @@ struct DevUser {
     email: String,
     password_hash: String,
     display_name: String,
+    first_name: Option<String>,
+    last_name: Option<String>,
+    date_of_birth: Option<String>,
+    phone: Option<String>,
+    city: Option<String>,
+    marketing_consent: bool,
     preferred_locale: String,
     roles: Vec<AccountRole>,
     is_active: bool,
+}
+
+impl DevUser {
+    fn to_response(&self) -> AuthUserResponse {
+        AuthUserResponse {
+            id: self.id.to_string(),
+            email: self.email.clone(),
+            display_name: self.display_name.clone(),
+            first_name: self.first_name.clone(),
+            last_name: self.last_name.clone(),
+            date_of_birth: self.date_of_birth.clone(),
+            phone: self.phone.clone(),
+            city: self.city.clone(),
+            marketing_consent: self.marketing_consent,
+            preferred_locale: self.preferred_locale.clone(),
+            roles: self.roles.clone(),
+            avatar_url: None,
+        }
+    }
 }
 
 struct DevSession {
@@ -138,6 +163,7 @@ impl DevStore {
         }
     }
 
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn register_user(
         &self,
         email: String,
@@ -145,6 +171,36 @@ impl DevStore {
         display_name: String,
         preferred_locale: String,
         role: AccountRole,
+    ) -> Result<AuthUserResponse, AppError> {
+        self.register_user_with_profile(
+            email,
+            password_hash,
+            display_name,
+            None,
+            None,
+            None,
+            None,
+            None,
+            false,
+            preferred_locale,
+            vec![role],
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn register_user_with_profile(
+        &self,
+        email: String,
+        password_hash: String,
+        display_name: String,
+        first_name: Option<String>,
+        last_name: Option<String>,
+        date_of_birth: Option<String>,
+        phone: Option<String>,
+        city: Option<String>,
+        marketing_consent: bool,
+        preferred_locale: String,
+        roles: Vec<AccountRole>,
     ) -> Result<AuthUserResponse, AppError> {
         let mut inner = self
             .inner
@@ -159,27 +215,26 @@ impl DevStore {
         }
 
         let id = Uuid::new_v4();
-        let roles = vec![role];
         let user = DevUser {
             id,
-            email: email.clone(),
+            email,
             password_hash,
-            display_name: display_name.clone(),
-            preferred_locale: preferred_locale.clone(),
-            roles: roles.clone(),
+            display_name,
+            first_name,
+            last_name,
+            date_of_birth,
+            phone,
+            city,
+            marketing_consent,
+            preferred_locale,
+            roles,
             is_active: true,
         };
+        let response = user.to_response();
         inner.users_by_email.insert(email_key, id);
         inner.users_by_id.insert(id, user);
 
-        Ok(AuthUserResponse {
-            id: id.to_string(),
-            email,
-            display_name,
-            preferred_locale,
-            roles,
-            avatar_url: None,
-        })
+        Ok(response)
     }
 
     pub fn find_user_for_login(
@@ -202,17 +257,7 @@ impl DevStore {
             return Ok(None);
         }
 
-        Ok(Some((
-            AuthUserResponse {
-                id: user.id.to_string(),
-                email: user.email.clone(),
-                display_name: user.display_name.clone(),
-                preferred_locale: user.preferred_locale.clone(),
-                roles: user.roles.clone(),
-                avatar_url: None,
-            },
-            user.password_hash.clone(),
-        )))
+        Ok(Some((user.to_response(), user.password_hash.clone())))
     }
 
     pub fn create_session(
@@ -260,14 +305,7 @@ impl DevStore {
             return Ok(None);
         }
 
-        Ok(Some(AuthUserResponse {
-            id: user.id.to_string(),
-            email: user.email.clone(),
-            display_name: user.display_name.clone(),
-            preferred_locale: user.preferred_locale.clone(),
-            roles: user.roles.clone(),
-            avatar_url: None,
-        }))
+        Ok(Some(user.to_response()))
     }
 
     pub fn revoke_session_hash(&self, token_hash: &[u8; 32]) -> Result<(), AppError> {
@@ -309,14 +347,7 @@ impl DevStore {
             user.roles.push(role);
         }
 
-        Ok(AuthUserResponse {
-            id: user.id.to_string(),
-            email: user.email.clone(),
-            display_name: user.display_name.clone(),
-            preferred_locale: user.preferred_locale.clone(),
-            roles: user.roles.clone(),
-            avatar_url: None,
-        })
+        Ok(user.to_response())
     }
 
     pub fn list_categories(&self) -> Vec<CategorySummary> {

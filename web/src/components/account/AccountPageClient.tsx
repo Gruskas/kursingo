@@ -69,6 +69,12 @@ interface AccountCacheEntry {
 
 let accountCache: AccountCacheEntry | null = null;
 
+if (typeof window !== 'undefined') {
+  window.addEventListener('kursingo:session-cleared', () => {
+    accountCache = null;
+  });
+}
+
 function tabFromHash(): AccountTab {
   if (typeof window === 'undefined') return 'bookings';
   const hash = window.location.hash.replace(/^#/, '').toLowerCase();
@@ -166,7 +172,11 @@ export default function AccountPage() {
   const authUserId = auth.user?.id ?? null;
 
   useEffect(() => {
-    if (!auth.loaded || !authUserId) return;
+    if (!auth.loaded) return;
+    if (!authUserId) {
+      accountCache = null;
+      return;
+    }
     const controller = new AbortController();
     const userId = authUserId;
     const hasWarmCache = accountCache?.userId === userId;

@@ -10,6 +10,8 @@ mod error;
 mod rate_limit;
 mod routes;
 mod security;
+#[cfg(all(test, feature = "embedded-db"))]
+mod security_qa_tests;
 mod state;
 
 use std::net::SocketAddr;
@@ -184,28 +186,51 @@ async fn main() -> anyhow::Result<()> {
 pub(crate) fn build_router(state: AppState) -> Router {
     let is_dev = state.config.env == AppEnv::Dev;
     let cors_allowed_origins = state.config.cors_allowed_origins.clone();
-    let csrf_config = security::CsrfConfig::new(cors_allowed_origins.clone(), !is_dev);
+    let csrf_config = security::CsrfConfig::with_proxy_and_origins(
+        cors_allowed_origins.clone(),
+        state.config.public_origins.clone(),
+        state.config.trusted_proxy_cidrs.clone(),
+        !is_dev,
+    );
     let proxy_hops = state.config.trusted_proxy_hops;
+    let proxy_cidrs = state.config.trusted_proxy_cidrs.clone();
 
-    let auth_limiter = rate_limit::RateLimiter::with_trusted_proxy_hops(
+    let auth_limiter = rate_limit::RateLimiter::with_trusted_proxies(
         if is_dev { 600 } else { 15 },
         Duration::from_secs(60),
         proxy_hops,
+        proxy_cidrs.clone(),
     );
-    let upload_limiter = rate_limit::RateLimiter::with_trusted_proxy_hops(
+    let upload_limiter = rate_limit::RateLimiter::with_trusted_proxies(
         if is_dev { 600 } else { 20 },
         Duration::from_secs(60),
         proxy_hops,
+        proxy_cidrs.clone(),
     );
-    let action_limiter = rate_limit::RateLimiter::with_trusted_proxy_hops(
+    let action_limiter = rate_limit::RateLimiter::with_trusted_proxies(
         if is_dev { 600 } else { 30 },
         Duration::from_secs(60),
         proxy_hops,
+        proxy_cidrs.clone(),
     );
-    let admin_read_limiter =
-        rate_limit::RateLimiter::with_trusted_proxy_hops(120, Duration::from_secs(60), proxy_hops);
-    let admin_write_limiter =
-        rate_limit::RateLimiter::with_trusted_proxy_hops(40, Duration::from_secs(60), proxy_hops);
+    let public_read_limiter = rate_limit::RateLimiter::with_trusted_proxies(
+        if is_dev { 1200 } else { 120 },
+        Duration::from_secs(60),
+        proxy_hops,
+        proxy_cidrs.clone(),
+    );
+    let admin_read_limiter = rate_limit::RateLimiter::with_trusted_proxies(
+        120,
+        Duration::from_secs(60),
+        proxy_hops,
+        proxy_cidrs.clone(),
+    );
+    let admin_write_limiter = rate_limit::RateLimiter::with_trusted_proxies(
+        40,
+        Duration::from_secs(60),
+        proxy_hops,
+        proxy_cidrs,
+    );
 
     let router = Router::new()
         .route("/health", get(health_check))
@@ -237,11 +262,20 @@ pub(crate) fn build_router(state: AppState) -> Router {
             "/api/v1/categories",
             get(marketplace_routes::list_categories),
         )
-        .route("/api/v1/cities", get(marketplace_routes::list_cities))
+        .route(
+            "/api/v1/cities",
+            get(marketplace_routes::list_cities).route_layer(middleware::from_fn_with_state(
+                public_read_limiter.clone(),
+                rate_limit::rate_limit_middleware,
+            )),
+        )
         .route("/api/v1/sitemap", get(marketplace_routes::get_sitemap))
         .route(
             "/api/v1/activities",
-            get(marketplace_routes::list_activities),
+            get(marketplace_routes::list_activities).route_layer(middleware::from_fn_with_state(
+                public_read_limiter,
+                rate_limit::rate_limit_middleware,
+            )),
         )
         .route(
             "/api/v1/activities/{slug}",
@@ -262,7 +296,12 @@ pub(crate) fn build_router(state: AppState) -> Router {
         )
         .route(
             "/api/v1/activities/{slug}/reviews/{id}",
-            delete(engagement_routes::delete_activity_review),
+            delete(engagement_routes::delete_activity_review).route_layer(
+                middleware::from_fn_with_state(
+                    action_limiter.clone(),
+                    rate_limit::rate_limit_middleware,
+                ),
+            ),
         )
         .route(
             "/api/v1/organizers/{slug}",
@@ -283,7 +322,12 @@ pub(crate) fn build_router(state: AppState) -> Router {
         )
         .route(
             "/api/v1/organizers/{slug}/reviews/{id}",
-            delete(engagement_routes::delete_organizer_review),
+            delete(engagement_routes::delete_organizer_review).route_layer(
+                middleware::from_fn_with_state(
+                    action_limiter.clone(),
+                    rate_limit::rate_limit_middleware,
+                ),
+            ),
         )
         .route("/api/v1/favorites", get(engagement_routes::list_favorites))
         .route(
@@ -292,7 +336,12 @@ pub(crate) fn build_router(state: AppState) -> Router {
         )
         .route(
             "/api/v1/favorites/{activity_id}",
-            post(engagement_routes::add_favorite).delete(engagement_routes::remove_favorite),
+            post(engagement_routes::add_favorite)
+                .delete(engagement_routes::remove_favorite)
+                .route_layer(middleware::from_fn_with_state(
+                    action_limiter.clone(),
+                    rate_limit::rate_limit_middleware,
+                )),
         )
         .route("/api/v1/waitlist", get(engagement_routes::list_waitlist))
         .route(
@@ -304,7 +353,12 @@ pub(crate) fn build_router(state: AppState) -> Router {
         )
         .route(
             "/api/v1/waitlist/{id}",
-            delete(engagement_routes::leave_waitlist),
+            delete(engagement_routes::leave_waitlist).route_layer(
+                middleware::from_fn_with_state(
+                    action_limiter.clone(),
+                    rate_limit::rate_limit_middleware,
+                ),
+            ),
         )
         .route(
             "/api/v1/reports",
@@ -315,11 +369,19 @@ pub(crate) fn build_router(state: AppState) -> Router {
         )
         .route(
             "/api/v1/organizer/reviews/{review_id}/reply",
-            put(engagement_routes::reply_to_review),
+            put(engagement_routes::reply_to_review).route_layer(middleware::from_fn_with_state(
+                action_limiter.clone(),
+                rate_limit::rate_limit_middleware,
+            )),
         )
         .route(
             "/api/v1/organizer/organizer-reviews/{review_id}/reply",
-            put(engagement_routes::reply_to_organizer_review),
+            put(engagement_routes::reply_to_organizer_review).route_layer(
+                middleware::from_fn_with_state(
+                    action_limiter.clone(),
+                    rate_limit::rate_limit_middleware,
+                ),
+            ),
         )
         .route("/api/v1/bookings", get(booking_routes::list_bookings))
         .route(
@@ -361,7 +423,12 @@ pub(crate) fn build_router(state: AppState) -> Router {
         )
         .route(
             "/api/v1/chat/messages/{id}",
-            put(chat_routes::edit_message).delete(chat_routes::delete_message),
+            put(chat_routes::edit_message)
+                .delete(chat_routes::delete_message)
+                .route_layer(middleware::from_fn_with_state(
+                    action_limiter.clone(),
+                    rate_limit::rate_limit_middleware,
+                )),
         )
         .route(
             "/api/v1/chat/uploads",
@@ -385,7 +452,7 @@ pub(crate) fn build_router(state: AppState) -> Router {
         .route(
             "/api/v1/chat/activities/{slug}/direct",
             post(chat_routes::start_direct_thread).route_layer(middleware::from_fn_with_state(
-                action_limiter,
+                action_limiter.clone(),
                 rate_limit::rate_limit_middleware,
             )),
         )
@@ -398,7 +465,12 @@ pub(crate) fn build_router(state: AppState) -> Router {
         )
         .route(
             "/api/v1/account/profile",
-            put(account_routes::update_account_profile),
+            put(account_routes::update_account_profile).route_layer(
+                middleware::from_fn_with_state(
+                    action_limiter.clone(),
+                    rate_limit::rate_limit_middleware,
+                ),
+            ),
         )
         .route(
             "/api/v1/account/password",
@@ -421,33 +493,66 @@ pub(crate) fn build_router(state: AppState) -> Router {
         )
         .route(
             "/api/v1/participants",
-            get(account_routes::list_participants).post(account_routes::create_participant),
+            get(account_routes::list_participants),
+        )
+        .route(
+            "/api/v1/participants",
+            post(account_routes::create_participant).route_layer(middleware::from_fn_with_state(
+                action_limiter.clone(),
+                rate_limit::rate_limit_middleware,
+            )),
         )
         .route(
             "/api/v1/participants/{id}",
-            put(account_routes::update_participant).delete(account_routes::delete_participant),
+            put(account_routes::update_participant)
+                .delete(account_routes::delete_participant)
+                .route_layer(middleware::from_fn_with_state(
+                    action_limiter.clone(),
+                    rate_limit::rate_limit_middleware,
+                )),
         )
         .route(
             "/api/v1/organizer/dashboard",
             get(organizer_routes::get_dashboard),
         )
+        .route("/api/v1/organizer/profile", get(organizer_routes::get_profile))
         .route(
             "/api/v1/organizer/profile",
-            get(organizer_routes::get_profile).put(organizer_routes::update_profile),
+            put(organizer_routes::update_profile).route_layer(middleware::from_fn_with_state(
+                action_limiter.clone(),
+                rate_limit::rate_limit_middleware,
+            )),
         )
         .route(
             "/api/v1/organizer/activities",
-            get(organizer_routes::list_activities).post(organizer_routes::create_activity),
+            get(organizer_routes::list_activities),
+        )
+        .route(
+            "/api/v1/organizer/activities",
+            post(organizer_routes::create_activity).route_layer(middleware::from_fn_with_state(
+                action_limiter.clone(),
+                rate_limit::rate_limit_middleware,
+            )),
         )
         .route(
             "/api/v1/organizer/activities/{id}",
-            get(organizer_routes::get_activity)
-                .put(organizer_routes::update_activity)
-                .delete(organizer_routes::delete_activity),
+            get(organizer_routes::get_activity),
+        )
+        .route(
+            "/api/v1/organizer/activities/{id}",
+            put(organizer_routes::update_activity)
+                .delete(organizer_routes::delete_activity)
+                .route_layer(middleware::from_fn_with_state(
+                    action_limiter.clone(),
+                    rate_limit::rate_limit_middleware,
+                )),
         )
         .route(
             "/api/v1/organizer/activities/{id}/groups",
-            post(organizer_routes::create_group),
+            post(organizer_routes::create_group).route_layer(middleware::from_fn_with_state(
+                action_limiter.clone(),
+                rate_limit::rate_limit_middleware,
+            )),
         )
         .route(
             "/api/v1/organizer/activities/{id}/bookings",
@@ -455,23 +560,46 @@ pub(crate) fn build_router(state: AppState) -> Router {
         )
         .route(
             "/api/v1/organizer/bookings/{booking_id}/status",
-            put(organizer_routes::update_booking_status),
+            put(organizer_routes::update_booking_status).route_layer(
+                middleware::from_fn_with_state(
+                    action_limiter.clone(),
+                    rate_limit::rate_limit_middleware,
+                ),
+            ),
         )
         .route(
             "/api/v1/organizer/groups/{group_id}",
-            put(organizer_routes::update_group).delete(organizer_routes::delete_group),
+            put(organizer_routes::update_group)
+                .delete(organizer_routes::delete_group)
+                .route_layer(middleware::from_fn_with_state(
+                    action_limiter.clone(),
+                    rate_limit::rate_limit_middleware,
+                )),
         )
         .route(
             "/api/v1/organizer/groups/{group_id}/sessions",
-            post(organizer_routes::create_session),
+            post(organizer_routes::create_session).route_layer(middleware::from_fn_with_state(
+                action_limiter.clone(),
+                rate_limit::rate_limit_middleware,
+            )),
         )
         .route(
             "/api/v1/organizer/groups/{group_id}/sessions/recurring",
-            post(organizer_routes::create_recurring_sessions),
+            post(organizer_routes::create_recurring_sessions).route_layer(
+                middleware::from_fn_with_state(
+                    action_limiter.clone(),
+                    rate_limit::rate_limit_middleware,
+                ),
+            ),
         )
         .route(
             "/api/v1/organizer/sessions/{session_id}",
-            put(organizer_routes::update_session).delete(organizer_routes::delete_session),
+            put(organizer_routes::update_session)
+                .delete(organizer_routes::delete_session)
+                .route_layer(middleware::from_fn_with_state(
+                    action_limiter,
+                    rate_limit::rate_limit_middleware,
+                )),
         )
         .route(
             "/api/v1/organizer/uploads",
@@ -533,10 +661,19 @@ pub(crate) fn build_router(state: AppState) -> Router {
             HeaderValue::from_static("no-cache, must-revalidate"),
         ))
     } else {
-        router.layer(SetResponseHeaderLayer::if_not_present(
-            header::STRICT_TRANSPORT_SECURITY,
-            HeaderValue::from_static("max-age=31536000; includeSubDomains"),
-        ))
+        router
+            .layer(SetResponseHeaderLayer::if_not_present(
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("no-store"),
+            ))
+            .layer(SetResponseHeaderLayer::if_not_present(
+                header::PRAGMA,
+                HeaderValue::from_static("no-cache"),
+            ))
+            .layer(SetResponseHeaderLayer::if_not_present(
+                header::STRICT_TRANSPORT_SECURITY,
+                HeaderValue::from_static("max-age=31536000; includeSubDomains"),
+            ))
     }
 }
 

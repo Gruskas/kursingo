@@ -202,6 +202,13 @@ async function main() {
   const opts = parseArgs(process.argv.slice(2));
   process.chdir(repoRoot);
 
+  const appEnv = resolveConfigValue(envFilePath, "APP_ENV", "dev").toLowerCase();
+  if (appEnv !== "dev" && appEnv !== "development") {
+    throw new Error(
+      `[seed] Odmowa uruchomienia seed-db.mjs dla APP_ENV='${appEnv}'. Skrypt demo moze dzialac wylacznie w srodowisku dev.`
+    );
+  }
+
   const catalogPath =
     opts.catalogPath || path.join(repoRoot, "scripts", "seed-catalog.json");
   if (!fs.existsSync(catalogPath)) {
@@ -220,7 +227,13 @@ async function main() {
     try {
       const user = await invokeApiJson("POST", "/api/v1/auth/register", {
         jar,
-        body: { email, password, display_name: displayName },
+        body: {
+          email,
+          password,
+          display_name: displayName,
+          date_of_birth: "1990-01-15",
+          accepted_terms: true,
+        },
       });
       return { jar, user, created: true };
     } catch (err) {
@@ -256,11 +269,17 @@ async function main() {
 
   // 2. Verify API availability
   console.log(`[seed] Sprawdzanie dostepnosci API pod ${apiOrigin} ...`);
+  let health;
   try {
-    const health = await invokeApiJson("GET", "/health");
+    health = await invokeApiJson("GET", "/health");
     console.log(`[seed] API gotowe (status: ${health.status}, env: ${health.environment})`);
   } catch {
     throw new Error(`API nie odpowiada pod ${apiOrigin}. Uruchom najpierw \`just\` lub \`just api\`.`);
+  }
+  if (health?.environment && health.environment !== "dev") {
+    throw new Error(
+      `[seed] Docelowe API dziala w trybie '${health.environment}', nie 'dev' — przerwano seedowanie.`
+    );
   }
 
   // 3. Clean legacy locked demo accounts (`demo-*@kursingo.local`) if present

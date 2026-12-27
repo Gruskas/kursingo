@@ -45,7 +45,12 @@ export async function fetchApiServer<T>(
   }
 }
 
-/** Serializes JSON-LD safely by escaping `<` to avoid breaking out of the script tag. */
+/** Serializes JSON-LD safely by escaping HTML-significant chars and JS line terminators. */
 export function safeJsonLd(data: Record<string, unknown>): string {
-  return JSON.stringify(data).replace(/</g, '\\u003c');
+  return JSON.stringify(data)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
 }

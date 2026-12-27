@@ -1,16 +1,21 @@
 //! Moderation reports queue: listing, full target context, assignment, and atomic resolution
 //! that executes the chosen moderation action in the same DB transaction.
 
+use std::sync::Arc;
+
 use axum::{
     Json,
     extract::{Path, Query, State},
     http::StatusCode,
 };
 use chrono::{DateTime, Utc};
-use kursingo_shared::admin::{
-    AdminPageResponse, AssignModerationReportRequest, ModerationReportDetailResponse,
-    ModerationReportDto, ModerationReportTargetContext, ModerationResolutionAction,
-    ResolveModerationReportRequest, clamp_page_params, validate_optional_note,
+use kursingo_shared::{
+    admin::{
+        AdminPageResponse, AssignModerationReportRequest, ModerationReportDetailResponse,
+        ModerationReportDto, ModerationReportTargetContext, ModerationResolutionAction,
+        ResolveModerationReportRequest, clamp_page_params, validate_optional_note,
+    },
+    chat::ChatMessageDto,
 };
 use serde::Deserialize;
 use serde_json::json;
@@ -20,12 +25,16 @@ use uuid::Uuid;
 use crate::{
     auth::extractors::AdminUser,
     error::AppError,
-    routes::admin::common::{
-        AuditContext, enqueue_notification, ensure_not_last_active_admin, escape_like_pattern,
-        fetch_recent_audit_for_target, invalidate_catalog_cache, parse_uuid, record_audit,
-        require_pg,
+    routes::{
+        admin::common::{
+            AuditContext, enqueue_notification, ensure_not_last_active_admin, escape_like_pattern,
+            fetch_recent_audit_for_target, invalidate_catalog_cache, parse_uuid, record_audit,
+            require_pg,
+        },
+        avatar::remove_uploaded_file,
+        chat::extract_chat_upload_filename,
     },
-    state::AppState,
+    state::{AppState, ChatBroadcast},
 };
 
 #[derive(Debug, Deserialize)]
@@ -562,6 +571,8 @@ pub async fn resolve_report(
 
     let mut revoked_user_to_broadcast: Option<Uuid> = None;
     let mut should_invalidate_catalog = false;
+    let mut attachment_to_remove: Option<String> = None;
+    let mut deleted_msg_broadcast: Option<ChatBroadcast> = None;
 
     // Validate target/action compatibility and execute target moderation atomically.
     match action {
@@ -572,24 +583,92 @@ pub async fn resolve_report(
                     "Usunięcie wiadomości dotyczy tylko zgłoszeń typu chat_message.".to_string(),
                 ));
             }
-            let updated = sqlx::query(
-                "UPDATE chat_messages
-                 SET deleted_at = COALESCE(deleted_at, NOW()),
-                     body = '[Wiadomość usunięta przez moderatora]',
-                     attachment_url = NULL,
-                     attachment_name = NULL
-                 WHERE id = $1",
+
+            #[derive(sqlx::FromRow)]
+            struct SoftDeletedMsgRow {
+                id: Uuid,
+                thread_id: Uuid,
+                author_user_id: Option<Uuid>,
+                is_system: bool,
+                created_at: DateTime<Utc>,
+                edited_at: Option<DateTime<Utc>>,
+                deleted_at: Option<DateTime<Utc>>,
+                author_name: Option<String>,
+                author_avatar_url: Option<String>,
+            }
+
+            let prev_attachment: Option<Option<String>> = sqlx::query_scalar(
+                "SELECT attachment_url FROM chat_messages WHERE id = $1 FOR UPDATE",
             )
             .bind(locked.target_id)
-            .execute(&mut *tx)
+            .fetch_optional(&mut *tx)
             .await
             .map_err(|err| AppError::Internal(err.into()))?;
 
-            if updated.rows_affected() == 0 {
+            let Some(prev_attachment) = prev_attachment else {
                 return Err(AppError::Conflict(
                     "Zgłoszona wiadomość już nie istnieje — odrzuć zgłoszenie bez akcji.".to_string(),
                 ));
-            }
+            };
+            attachment_to_remove = prev_attachment;
+
+            let msg = sqlx::query_as::<_, SoftDeletedMsgRow>(
+                "UPDATE chat_messages cm
+                 SET deleted_at = COALESCE(cm.deleted_at, NOW()),
+                     body = '[Wiadomość usunięta przez moderatora]',
+                     attachment_url = NULL,
+                     attachment_name = NULL
+                 WHERE cm.id = $1
+                 RETURNING
+                     cm.id,
+                     cm.thread_id,
+                     cm.author_user_id,
+                     cm.is_system,
+                     cm.created_at,
+                     cm.edited_at,
+                     cm.deleted_at,
+                     (SELECT u.display_name FROM users u WHERE u.id = cm.author_user_id) AS author_name,
+                     (SELECT u.avatar_url FROM users u WHERE u.id = cm.author_user_id) AS author_avatar_url",
+            )
+            .bind(locked.target_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))?;
+
+            let recipient_ids: Vec<Uuid> = sqlx::query_scalar(
+                "SELECT user_id FROM chat_thread_members WHERE thread_id = $1",
+            )
+            .bind(msg.thread_id)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))?;
+
+            let dto = ChatMessageDto {
+                id: msg.id.to_string(),
+                thread_id: msg.thread_id.to_string(),
+                author_user_id: msg.author_user_id.map(|u| u.to_string()),
+                author_name: if msg.is_system {
+                    "System".to_string()
+                } else {
+                    msg.author_name.unwrap_or_else(|| "Usunięte konto".to_string())
+                },
+                author_avatar_url: msg.author_avatar_url,
+                body: "Wiadomość została usunięta.".to_string(),
+                is_system: msg.is_system,
+                created_at: msg.created_at.to_rfc3339(),
+                edited_at: msg.edited_at.map(|ts| ts.to_rfc3339()),
+                deleted_at: msg.deleted_at.map(|ts| ts.to_rfc3339()),
+                attachment_url: None,
+                attachment_name: None,
+            };
+
+            deleted_msg_broadcast = Some(ChatBroadcast {
+                thread_id: msg.thread_id,
+                kind: "message_deleted".to_string(),
+                message_id: Some(msg.id),
+                message: Some(dto),
+                recipient_user_ids: Arc::new(recipient_ids),
+            });
         }
         ModerationResolutionAction::ArchiveActivity | ModerationResolutionAction::DraftActivity => {
             if locked.target_type != "activity" {
@@ -604,13 +683,16 @@ pub async fn resolve_report(
             };
             let owner_user_id: Option<Uuid> = sqlx::query_scalar(
                 "UPDATE activities a
-                 SET status = $2
+                 SET status = $2,
+                     moderation_locked_at = NOW(),
+                     moderation_lock_reason = $3
                  FROM organizer_profiles o
                  WHERE a.id = $1 AND o.id = a.organizer_id
                  RETURNING o.user_id",
             )
             .bind(locked.target_id)
             .bind(target_status)
+            .bind(&note)
             .fetch_optional(&mut *tx)
             .await
             .map_err(|err| AppError::Internal(err.into()))?;
@@ -770,6 +852,14 @@ pub async fn resolve_report(
         .await
         .map_err(|err| AppError::Internal(err.into()))?;
 
+    if let Some(old_url) = attachment_to_remove.as_deref()
+        && let Some(filename) = extract_chat_upload_filename(old_url)
+    {
+        remove_uploaded_file(filename).await;
+    }
+    if let Some(broadcast) = deleted_msg_broadcast {
+        let _ = state.chat_events.send(broadcast);
+    }
     if let Some(uid) = revoked_user_to_broadcast {
         let _ = state.session_revocations.send(uid);
     }

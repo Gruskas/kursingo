@@ -6,11 +6,15 @@ use axum::{
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
 };
-use chrono::{Datelike, Utc};
+use chrono::{Datelike, Duration, NaiveDate, Utc};
 use kursingo_shared::{
     auth::{
-        AuthUserResponse, ChangePasswordRequest, DeleteAccountRequest, UpdateAccountProfileRequest,
-        normalize_and_validate_display_name, normalize_and_validate_locale, validate_password,
+        AccountRole, AuthUserResponse, ChangePasswordRequest, DeleteAccountRequest,
+        UpdateAccountProfileRequest, normalize_and_validate_display_name,
+        normalize_and_validate_first_name, normalize_and_validate_last_name,
+        normalize_and_validate_locale, normalize_and_validate_optional_city,
+        normalize_and_validate_optional_phone, parse_and_validate_birth_date, validate_password,
+        validate_password_max_len,
     },
     participants::{ParticipantDto, ParticipantInput, ParticipantListResponse},
 };
@@ -21,17 +25,24 @@ use crate::{
     auth::{
         extractors::AuthenticatedUser,
         password::{hash_password, verify_password},
-        session::{build_clear_cookie, extract_session_token, hash_session_token},
+        session::{
+            ADMIN_SESSION_TTL_SECONDS, SESSION_TTL_SECONDS, build_clear_cookie,
+            build_session_cookie, generate_session_token,
+        },
     },
     config::AppEnv,
     error::AppError,
     routes::{
         avatar::{previous_avatar_filename, remove_uploaded_file},
+        bookings::settle_order_refund_if_all_paid_cancelled,
         chat::remove_user_chat_uploads,
         engagement::promote_next_waitlist_entry,
     },
     state::AppState,
 };
+
+const MAX_PARTICIPANTS_PER_USER: i64 = 20;
+const MAX_USER_AGENT_LEN: usize = 256;
 
 fn require_pg(state: &AppState) -> Result<&PgPool, AppError> {
     if let Some(pool) = state.db.as_ref() {
@@ -92,7 +103,8 @@ pub async fn list_participants(
         "SELECT id, first_name, last_name, birth_year, is_self, notes
          FROM participants
          WHERE owner_user_id = $1
-         ORDER BY is_self DESC, created_at ASC",
+         ORDER BY is_self DESC, created_at ASC
+         LIMIT 50",
     )
     .bind(user_id)
     .fetch_all(pool)
@@ -116,6 +128,32 @@ pub async fn create_participant(
         .normalize(current_year())
         .map_err(|msg| AppError::BadRequest(msg.to_string()))?;
 
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+    // Serialize participant creation per account to enforce the quota cleanly under concurrency.
+    sqlx::query("SELECT id FROM users WHERE id = $1 FOR UPDATE")
+        .bind(user_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?
+        .ok_or_else(|| AppError::Unauthorized("Sesja wygasła lub jest nieprawidłowa.".to_string()))?;
+
+    let existing_count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*)::BIGINT FROM participants WHERE owner_user_id = $1")
+            .bind(user_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))?;
+
+    if existing_count >= MAX_PARTICIPANTS_PER_USER {
+        return Err(AppError::Conflict(format!(
+            "Możesz posiadać maksymalnie {MAX_PARTICIPANTS_PER_USER} profili uczestników na jednym koncie."
+        )));
+    }
+
     let row = sqlx::query_as::<_, ParticipantRow>(
         "INSERT INTO participants (owner_user_id, first_name, last_name, birth_year, is_self, notes)
          VALUES ($1, $2, $3, $4, FALSE, $5)
@@ -126,9 +164,13 @@ pub async fn create_participant(
     .bind(&normalized.last_name)
     .bind(normalized.birth_year)
     .bind(&normalized.notes)
-    .fetch_one(pool)
+    .fetch_one(&mut *tx)
     .await
     .map_err(|err| AppError::Internal(err.into()))?;
+
+    tx.commit()
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
 
     Ok((StatusCode::CREATED, Json(ParticipantDto::from(row))))
 }
@@ -249,11 +291,17 @@ struct AccountRow {
     id: Uuid,
     email: String,
     display_name: String,
+    first_name: Option<String>,
+    last_name: Option<String>,
+    date_of_birth: Option<NaiveDate>,
+    phone: Option<String>,
+    city: Option<String>,
+    marketing_consent: bool,
     preferred_locale: String,
     avatar_url: Option<String>,
 }
 
-/// `PUT /api/v1/account/profile` — updates the signed-in user's display name and preferred locale.
+/// `PUT /api/v1/account/profile` — updates the signed-in user's profile details and preferences.
 pub async fn update_account_profile(
     AuthenticatedUser(user): AuthenticatedUser,
     State(state): State<AppState>,
@@ -263,6 +311,52 @@ pub async fn update_account_profile(
     let user_id = Uuid::parse_str(&user.id).map_err(|err| AppError::Internal(err.into()))?;
     let display_name = normalize_and_validate_display_name(&payload.display_name)
         .map_err(|msg| AppError::BadRequest(msg.to_string()))?;
+
+    let first_name_update = match payload.first_name.as_deref() {
+        Some(raw) if raw.trim().is_empty() => Some(None),
+        Some(raw) => Some(Some(
+            normalize_and_validate_first_name(raw)
+                .map_err(|msg| AppError::BadRequest(msg.to_string()))?,
+        )),
+        None => None,
+    };
+    let last_name_update = match payload.last_name.as_deref() {
+        Some(raw) if raw.trim().is_empty() => Some(None),
+        Some(raw) => Some(Some(
+            normalize_and_validate_last_name(raw)
+                .map_err(|msg| AppError::BadRequest(msg.to_string()))?,
+        )),
+        None => None,
+    };
+
+    let now = Utc::now();
+    let today_ymd = (now.year(), now.month(), now.day());
+    let birth_date_update: Option<Option<NaiveDate>> = match payload.date_of_birth.as_deref() {
+        Some(raw) if raw.trim().is_empty() => Some(None),
+        Some(raw) => {
+            let (y, m, d) = parse_and_validate_birth_date(raw, today_ymd)
+                .map_err(|msg| AppError::BadRequest(msg.to_string()))?;
+            let naive = NaiveDate::from_ymd_opt(y, m, d)
+                .ok_or_else(|| AppError::BadRequest("Podaj poprawną datę urodzenia.".to_string()))?;
+            Some(Some(naive))
+        }
+        None => None,
+    };
+
+    let phone_update = match payload.phone.as_deref() {
+        Some(raw) => Some(
+            normalize_and_validate_optional_phone(Some(raw))
+                .map_err(|msg| AppError::BadRequest(msg.to_string()))?,
+        ),
+        None => None,
+    };
+    let city_update = match payload.city.as_deref() {
+        Some(raw) => Some(
+            normalize_and_validate_optional_city(Some(raw))
+                .map_err(|msg| AppError::BadRequest(msg.to_string()))?,
+        ),
+        None => None,
+    };
     let preferred_locale = match payload.preferred_locale.as_deref() {
         Some(raw) if !raw.trim().is_empty() => {
             Some(normalize_and_validate_locale(raw).map_err(|msg| AppError::BadRequest(msg.to_string()))?)
@@ -270,45 +364,133 @@ pub async fn update_account_profile(
         _ => None,
     };
 
+    let update_first = first_name_update.is_some();
+    let first_val = first_name_update.flatten();
+    let update_last = last_name_update.is_some();
+    let last_val = last_name_update.flatten();
+    let update_dob = birth_date_update.is_some();
+    let dob_val = birth_date_update.flatten();
+    let update_phone = phone_update.is_some();
+    let phone_val = phone_update.flatten();
+    let update_city = city_update.is_some();
+    let city_val = city_update.flatten();
+    let update_marketing = payload.marketing_consent.is_some();
+    let marketing_val = payload.marketing_consent.unwrap_or(false);
+
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
     let row = sqlx::query_as::<_, AccountRow>(
         "UPDATE users
          SET display_name = $2,
              preferred_locale = COALESCE($3, preferred_locale),
+             first_name = CASE WHEN $4 THEN $5 ELSE first_name END,
+             last_name = CASE WHEN $6 THEN $7 ELSE last_name END,
+             date_of_birth = CASE WHEN $8 THEN $9 ELSE date_of_birth END,
+             phone = CASE WHEN $10 THEN $11 ELSE phone END,
+             city = CASE WHEN $12 THEN $13 ELSE city END,
+             marketing_consent_at = CASE
+                 WHEN NOT $14 THEN marketing_consent_at
+                 WHEN $15 THEN COALESCE(marketing_consent_at, NOW())
+                 ELSE NULL
+             END,
              updated_at = NOW()
          WHERE id = $1
-         RETURNING id, email, display_name, preferred_locale, avatar_url",
+         RETURNING
+             id,
+             email,
+             display_name,
+             first_name,
+             last_name,
+             date_of_birth,
+             phone,
+             city,
+             (marketing_consent_at IS NOT NULL) AS marketing_consent,
+             preferred_locale,
+             avatar_url",
     )
     .bind(user_id)
     .bind(&display_name)
     .bind(&preferred_locale)
-    .fetch_optional(pool)
+    .bind(update_first)
+    .bind(&first_val)
+    .bind(update_last)
+    .bind(&last_val)
+    .bind(update_dob)
+    .bind(dob_val)
+    .bind(update_phone)
+    .bind(&phone_val)
+    .bind(update_city)
+    .bind(&city_val)
+    .bind(update_marketing)
+    .bind(marketing_val)
+    .fetch_optional(&mut *tx)
     .await
     .map_err(|err| AppError::Internal(err.into()))?
     .ok_or_else(|| AppError::Unauthorized("Sesja wygasła lub jest nieprawidłowa.".to_string()))?;
+
+    if update_dob || update_first || update_last {
+        let birth_year = row.date_of_birth.and_then(|d| i16::try_from(d.year()).ok());
+        sqlx::query(
+            "UPDATE participants
+             SET first_name = CASE WHEN $2 THEN COALESCE($3, first_name) ELSE first_name END,
+                 last_name = CASE WHEN $4 THEN $5 ELSE last_name END,
+                 birth_year = CASE WHEN $6 THEN $7 ELSE birth_year END,
+                 updated_at = NOW()
+             WHERE owner_user_id = $1 AND is_self = TRUE",
+        )
+        .bind(user_id)
+        .bind(update_first)
+        .bind(&row.first_name)
+        .bind(update_last)
+        .bind(&row.last_name)
+        .bind(update_dob)
+        .bind(birth_year)
+        .execute(&mut *tx)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+    }
+
+    tx.commit()
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
 
     Ok(Json(AuthUserResponse {
         id: row.id.to_string(),
         email: row.email,
         display_name: row.display_name,
+        first_name: row.first_name,
+        last_name: row.last_name,
+        date_of_birth: row.date_of_birth.map(|d| d.format("%Y-%m-%d").to_string()),
+        phone: row.phone,
+        city: row.city,
+        marketing_consent: row.marketing_consent,
         preferred_locale: row.preferred_locale,
         roles: user.roles,
         avatar_url: row.avatar_url,
     }))
 }
 
-/// `PUT /api/v1/account/password` — verifies current password, sets new password, and revokes
-/// all other active sessions for the user.
+/// `PUT /api/v1/account/password` — verifies current password, sets new password, revokes
+/// all existing sessions (including the current one), and issues a fresh rotated session cookie.
 pub async fn change_password(
     AuthenticatedUser(user): AuthenticatedUser,
     State(state): State<AppState>,
     headers: HeaderMap,
     Json(payload): Json<ChangePasswordRequest>,
-) -> Result<StatusCode, AppError> {
+) -> Result<Response, AppError> {
     let pool = require_pg(&state)?;
     let user_id = Uuid::parse_str(&user.id).map_err(|err| AppError::Internal(err.into()))?;
 
     if payload.current_password.is_empty() {
         return Err(AppError::BadRequest("Wpisz obecne hasło.".to_string()));
+    }
+    if validate_password_max_len(&payload.current_password).is_err() {
+        return Err(AppError::BadRequest(
+            "Obecne hasło jest nieprawidłowe.".to_string(),
+        ));
     }
     validate_password(&payload.new_password)
         .map_err(|msg| AppError::BadRequest(msg.to_string()))?;
@@ -353,7 +535,17 @@ pub async fn change_password(
     state.account_auth_limiter.reset(&pwd_key);
 
     let new_hash = hash_password(payload.new_password).await?;
-    let current_token_hash = extract_session_token(&headers).map(|raw| hash_session_token(&raw));
+    let (new_raw_token, new_token_hash) = generate_session_token()?;
+    let ttl_seconds = if user.roles.contains(&AccountRole::Admin) {
+        ADMIN_SESSION_TTL_SECONDS
+    } else {
+        SESSION_TTL_SECONDS
+    };
+    let expires_at = Utc::now() + Duration::seconds(ttl_seconds);
+    let user_agent = headers
+        .get(header::USER_AGENT)
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.chars().take(MAX_USER_AGENT_LEN).collect::<String>());
 
     let mut tx = pool
         .begin()
@@ -367,20 +559,24 @@ pub async fn change_password(
         .await
         .map_err(|err| AppError::Internal(err.into()))?;
 
-    if let Some(hash) = current_token_hash {
-        sqlx::query("DELETE FROM user_sessions WHERE user_id = $1 AND token_hash <> $2")
-            .bind(user_id)
-            .bind(hash.as_slice())
-            .execute(&mut *tx)
-            .await
-            .map_err(|err| AppError::Internal(err.into()))?;
-    } else {
-        sqlx::query("DELETE FROM user_sessions WHERE user_id = $1")
-            .bind(user_id)
-            .execute(&mut *tx)
-            .await
-            .map_err(|err| AppError::Internal(err.into()))?;
-    }
+    // Rotate ALL sessions (including the current token) so any stolen pre-change cookie dies immediately.
+    sqlx::query("DELETE FROM user_sessions WHERE user_id = $1")
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+    sqlx::query(
+        "INSERT INTO user_sessions (user_id, token_hash, user_agent, expires_at)
+         VALUES ($1, $2, $3, $4)",
+    )
+    .bind(user_id)
+    .bind(new_token_hash.as_slice())
+    .bind(user_agent)
+    .bind(expires_at)
+    .execute(&mut *tx)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
 
     tx.commit()
         .await
@@ -388,7 +584,9 @@ pub async fn change_password(
 
     let _ = state.session_revocations.send(user_id);
 
-    Ok(StatusCode::NO_CONTENT)
+    let secure = !matches!(state.config.env, AppEnv::Dev);
+    let rotated_cookie = build_session_cookie(&new_raw_token, secure, ttl_seconds)?;
+    Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE, rotated_cookie)]).into_response())
 }
 
 /// `DELETE /api/v1/account` — permanently deletes the account (GDPR), verifying password,
@@ -404,6 +602,11 @@ pub async fn delete_account(
     if payload.current_password.is_empty() {
         return Err(AppError::BadRequest(
             "Wpisz hasło, aby potwierdzić usunięcie konta.".to_string(),
+        ));
+    }
+    if validate_password_max_len(&payload.current_password).is_err() {
+        return Err(AppError::BadRequest(
+            "Podane hasło jest nieprawidłowe.".to_string(),
         ));
     }
 
@@ -535,11 +738,57 @@ pub async fn delete_account(
     .await
     .map_err(|err| AppError::Internal(err.into()))?;
 
-    sqlx::query("DELETE FROM bookings WHERE user_id = $1")
+    // Check whether the user has financial/order/attended history that must be retained
+    // for accounting integrity while stripping personal data (GDPR + accounting compliance).
+    let has_financial_history: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM orders WHERE user_id = $1)
+             OR EXISTS(
+                 SELECT 1 FROM bookings
+                 WHERE user_id = $1
+                   AND (status = 'attended' OR payment_status IN ('paid', 'refunded'))
+             )",
+    )
+    .bind(user_id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    if has_financial_history {
+        // Cancel future confirmed bookings and refund paid future seats while preserving accounting rows.
+        let cancelled_order_ids: Vec<Option<Uuid>> = sqlx::query_scalar(
+            "UPDATE bookings b
+             SET status = 'cancelled',
+                 payment_status = CASE
+                     WHEN b.payment_status = 'paid' AND b.price_minor > 0 THEN 'refunded'
+                     ELSE b.payment_status
+                 END,
+                 cancelled_at = NOW(),
+                 updated_at = NOW()
+             FROM activity_sessions s
+             WHERE b.session_id = s.id
+               AND b.user_id = $1
+               AND b.status = 'confirmed'
+               AND s.starts_at > NOW()
+             RETURNING b.order_id",
+        )
         .bind(user_id)
-        .execute(&mut *tx)
+        .fetch_all(&mut *tx)
         .await
         .map_err(|err| AppError::Internal(err.into()))?;
+
+        let mut settled_orders = std::collections::HashSet::new();
+        for order_id in cancelled_order_ids.into_iter().flatten() {
+            if settled_orders.insert(order_id) {
+                settle_order_refund_if_all_paid_cancelled(&mut tx, order_id).await?;
+            }
+        }
+    } else {
+        sqlx::query("DELETE FROM bookings WHERE user_id = $1")
+            .bind(user_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))?;
+    }
 
     for (session_id, freed_seats) in affected_sessions {
         for _ in 0..freed_seats {
@@ -593,9 +842,11 @@ pub async fn delete_account(
             .await
             .map_err(|err| AppError::Internal(err.into()))?;
 
+            let anonymized_slug = format!("deleted-org-{}", &org_id.simple().to_string()[..12]);
             sqlx::query(
                 "UPDATE organizer_profiles
-                 SET display_name = 'Usunięty organizator',
+                 SET slug = $2,
+                     display_name = 'Usunięty organizator',
                      tagline = NULL,
                      bio = NULL,
                      website_url = NULL,
@@ -613,6 +864,7 @@ pub async fn delete_account(
                  WHERE id = $1",
             )
             .bind(org_id)
+            .bind(&anonymized_slug)
             .execute(&mut *tx)
             .await
             .map_err(|err| AppError::Internal(err.into()))?;
@@ -646,13 +898,40 @@ pub async fn delete_account(
         .await
         .map_err(|err| AppError::Internal(err.into()))?;
 
-    sqlx::query("DELETE FROM participants WHERE owner_user_id = $1")
+    if has_financial_history {
+        // Delete unreferenced participants and scrub PII from participants referenced by historical bookings.
+        sqlx::query(
+            "DELETE FROM participants p
+             WHERE p.owner_user_id = $1
+               AND NOT EXISTS (SELECT 1 FROM bookings b WHERE b.participant_id = p.id)",
+        )
         .bind(user_id)
         .execute(&mut *tx)
         .await
         .map_err(|err| AppError::Internal(err.into()))?;
 
-    // Keep anonymized user row when organizer history OR immutable admin audit log entries reference it.
+        sqlx::query(
+            "UPDATE participants
+             SET first_name = 'Usunięty uczestnik',
+                 last_name = NULL,
+                 birth_year = NULL,
+                 notes = NULL,
+                 updated_at = NOW()
+             WHERE owner_user_id = $1",
+        )
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+    } else {
+        sqlx::query("DELETE FROM participants WHERE owner_user_id = $1")
+            .bind(user_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))?;
+    }
+
+    // Keep anonymized user row when organizer history, financial history, or immutable admin audit log entries reference it.
     let has_audit_entries: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM admin_audit_log WHERE actor_user_id = $1)",
     )
@@ -661,7 +940,7 @@ pub async fn delete_account(
     .await
     .map_err(|err| AppError::Internal(err.into()))?;
 
-    if preserve_organizer_history || has_audit_entries {
+    if preserve_organizer_history || has_audit_entries || has_financial_history {
         let anonymized_email = format!("deleted-{user_id}@deleted.kursingo.local");
         sqlx::query("DELETE FROM user_roles WHERE user_id = $1")
             .bind(user_id)
@@ -674,6 +953,12 @@ pub async fn delete_account(
              SET email = $2,
                  password_hash = '!deleted-account',
                  display_name = 'Usunięte konto',
+                 first_name = NULL,
+                 last_name = NULL,
+                 date_of_birth = NULL,
+                 phone = NULL,
+                 city = NULL,
+                 marketing_consent_at = NULL,
                  avatar_url = NULL,
                  is_active = FALSE,
                  updated_at = NOW()

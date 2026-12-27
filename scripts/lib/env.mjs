@@ -199,26 +199,28 @@ export function buildPgProcessEnv(pgExe) {
   return env;
 }
 
-export function runPsqlScript(psqlExe, databaseUrl, sqlContent, tmpFilePrefix, { quiet = false } = {}) {
-  const tmpDir = path.join(repoRoot, ".data", "tmp");
-  fs.mkdirSync(tmpDir, { recursive: true });
-  const safePrefix = tmpFilePrefix.replace(/\.sql$/i, "");
-  const tmpSql = path.join(tmpDir, `${safePrefix}.${process.pid}.sql`);
-  fs.writeFileSync(tmpSql, sqlContent, "utf8");
-  try {
-    return spawnSync(psqlExe, [databaseUrl, "-v", "ON_ERROR_STOP=1", "-f", tmpSql], {
-      cwd: repoRoot,
-      env: buildPgProcessEnv(psqlExe),
-      stdio: quiet ? ["ignore", "pipe", "pipe"] : "inherit",
-      encoding: quiet ? "utf8" : undefined,
-    });
-  } finally {
-    try {
-      fs.unlinkSync(tmpSql);
-    } catch {
-      // ignore cleanup error
-    }
-  }
+function buildPgConnectionEnv(pgExe, databaseUrl) {
+  const env = buildPgProcessEnv(pgExe);
+  const parsed = new URL(databaseUrl);
+  if (parsed.hostname) env.PGHOST = parsed.hostname;
+  if (parsed.port) env.PGPORT = parsed.port;
+  if (parsed.username) env.PGUSER = decodeURIComponent(parsed.username);
+  if (parsed.password) env.PGPASSWORD = decodeURIComponent(parsed.password);
+  const dbName = parsed.pathname.replace(/^\/+/, "");
+  if (dbName) env.PGDATABASE = decodeURIComponent(dbName);
+  const sslMode = parsed.searchParams.get("sslmode");
+  if (sslMode) env.PGSSLMODE = sslMode;
+  return env;
+}
+
+export function runPsqlScript(psqlExe, databaseUrl, sqlContent, _tmpFilePrefix, { quiet = false } = {}) {
+  return spawnSync(psqlExe, ["-v", "ON_ERROR_STOP=1", "-f", "-"], {
+    cwd: repoRoot,
+    env: buildPgConnectionEnv(psqlExe, databaseUrl),
+    input: sqlContent,
+    stdio: quiet ? ["pipe", "pipe", "pipe"] : ["pipe", "inherit", "inherit"],
+    encoding: "utf8",
+  });
 }
 
 export function isPortListening(port, host = "127.0.0.1") {

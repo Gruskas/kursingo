@@ -29,9 +29,11 @@ const SECURITY_HEADERS = [
       "img-src 'self' blob:",
       "font-src 'self' data:",
       "connect-src 'self'",
+      "object-src 'none'",
       "frame-ancestors 'none'",
       "base-uri 'self'",
       "form-action 'self'",
+      ...(!isDev ? ['upgrade-insecure-requests'] : []),
     ].join('; '),
   },
 ];

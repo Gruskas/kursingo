@@ -3,13 +3,18 @@
 use axum::{Json, extract::State, http::StatusCode};
 use kursingo_shared::{HealthResponse, ReadinessResponse};
 
-use crate::{db, state::AppState};
+use crate::{config::AppEnv, db, state::AppState};
 
 pub async fn health_check(State(state): State<AppState>) -> Json<HealthResponse> {
+    let is_prod = state.config.env == AppEnv::Prod;
     Json(HealthResponse {
         status: "ok".to_string(),
         service: env!("CARGO_PKG_NAME").to_string(),
-        version: env!("CARGO_PKG_VERSION").to_string(),
+        version: if is_prod {
+            "redacted".to_string()
+        } else {
+            env!("CARGO_PKG_VERSION").to_string()
+        },
         environment: state.config.env.as_str().to_string(),
     })
 }
@@ -17,13 +22,18 @@ pub async fn health_check(State(state): State<AppState>) -> Json<HealthResponse>
 pub async fn readiness_check(
     State(state): State<AppState>,
 ) -> (StatusCode, Json<ReadinessResponse>) {
+    let is_prod = state.config.env == AppEnv::Prod;
     match state.db.as_ref() {
         Some(pool) => match db::ping(pool).await {
             Ok(()) => (
                 StatusCode::OK,
                 Json(ReadinessResponse {
                     status: "ready".to_string(),
-                    database: "connected".to_string(),
+                    database: if is_prod {
+                        "ok".to_string()
+                    } else {
+                        "connected".to_string()
+                    },
                 }),
             ),
             Err(err) => {
@@ -32,7 +42,7 @@ pub async fn readiness_check(
                     StatusCode::SERVICE_UNAVAILABLE,
                     Json(ReadinessResponse {
                         status: "unavailable".to_string(),
-                        database: "unreachable".to_string(),
+                        database: "unavailable".to_string(),
                     }),
                 )
             }

@@ -1,9 +1,107 @@
 //! Typed server configuration loaded from environment variables.
 
 use std::env;
-use std::net::SocketAddr;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
 use thiserror::Error;
+
+/// IPv4 or IPv6 CIDR block (or single host IP) used to identify trusted reverse proxies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct IpCidr {
+    network: IpAddr,
+    prefix_len: u8,
+}
+
+impl IpCidr {
+    pub const fn loopback_v4() -> Self {
+        Self {
+            network: IpAddr::V4(Ipv4Addr::LOCALHOST),
+            prefix_len: 32,
+        }
+    }
+
+    pub const fn loopback_v6() -> Self {
+        Self {
+            network: IpAddr::V6(Ipv6Addr::LOCALHOST),
+            prefix_len: 128,
+        }
+    }
+
+    pub fn default_trusted_proxies() -> Vec<Self> {
+        vec![Self::loopback_v4(), Self::loopback_v6()]
+    }
+
+    pub fn parse(raw: &str) -> Result<Self, String> {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return Err("empty CIDR".to_string());
+        }
+        if let Some((ip_part, prefix_part)) = trimmed.split_once('/') {
+            let ip: IpAddr = ip_part
+                .trim()
+                .parse()
+                .map_err(|_| format!("invalid IP address in '{trimmed}'"))?;
+            let max_prefix = match ip {
+                IpAddr::V4(_) => 32,
+                IpAddr::V6(_) => 128,
+            };
+            let prefix_len: u8 = prefix_part
+                .trim()
+                .parse()
+                .map_err(|_| format!("invalid CIDR prefix in '{trimmed}'"))?;
+            if prefix_len > max_prefix {
+                return Err(format!("CIDR prefix out of range in '{trimmed}'"));
+            }
+            Ok(Self {
+                network: ip,
+                prefix_len,
+            })
+        } else {
+            let ip: IpAddr = trimmed
+                .parse()
+                .map_err(|_| format!("invalid IP address '{trimmed}'"))?;
+            let prefix_len = match ip {
+                IpAddr::V4(_) => 32,
+                IpAddr::V6(_) => 128,
+            };
+            Ok(Self {
+                network: ip,
+                prefix_len,
+            })
+        }
+    }
+
+    pub fn contains(&self, addr: IpAddr) -> bool {
+        match (self.network, addr) {
+            (IpAddr::V4(net), IpAddr::V4(candidate)) => Self::match_v4(net, candidate, self.prefix_len),
+            (IpAddr::V4(net), IpAddr::V6(candidate)) => candidate
+                .to_ipv4_mapped()
+                .is_some_and(|v4| Self::match_v4(net, v4, self.prefix_len)),
+            (IpAddr::V6(net), IpAddr::V6(candidate)) => Self::match_v6(net, candidate, self.prefix_len),
+            (IpAddr::V6(net), IpAddr::V4(candidate)) => {
+                Self::match_v6(net, candidate.to_ipv6_mapped(), self.prefix_len)
+            }
+        }
+    }
+
+    fn match_v4(net: Ipv4Addr, candidate: Ipv4Addr, prefix_len: u8) -> bool {
+        let mask = if prefix_len == 0 {
+            0u32
+        } else {
+            !0u32 << (32 - prefix_len)
+        };
+        (u32::from(net) & mask) == (u32::from(candidate) & mask)
+    }
+
+    fn match_v6(net: Ipv6Addr, candidate: Ipv6Addr, prefix_len: u8) -> bool {
+        let mask = if prefix_len == 0 {
+            0u128
+        } else {
+            !0u128 << (128 - prefix_len)
+        };
+        (u128::from(net) & mask) == (u128::from(candidate) & mask)
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AppEnv {
@@ -43,6 +141,7 @@ pub struct AppConfig {
     pub host: String,
     pub port: u16,
     pub cors_allowed_origins: Vec<String>,
+    pub public_origins: Vec<String>,
     pub default_locale: String,
     pub default_currency: String,
     pub database_url: Option<String>,
@@ -51,6 +150,7 @@ pub struct AppConfig {
     pub db_seed_demo: bool,
     pub allow_in_memory_db: bool,
     pub trusted_proxy_hops: usize,
+    pub trusted_proxy_cidrs: Vec<IpCidr>,
     pub allow_sandbox_payments: bool,
     #[cfg_attr(not(feature = "embedded-db"), allow(dead_code))]
     pub embedded_pg_port: u16,
@@ -70,7 +170,16 @@ impl AppConfig {
     pub fn from_env() -> Result<Self, ConfigError> {
         let env = match env::var("APP_ENV") {
             Ok(v) if !v.trim().is_empty() => AppEnv::parse(&v)?,
-            _ => AppEnv::Dev,
+            _ => {
+                #[cfg(not(debug_assertions))]
+                {
+                    return Err(ConfigError::MissingVar { var: "APP_ENV" });
+                }
+                #[cfg(debug_assertions)]
+                {
+                    AppEnv::Dev
+                }
+            }
         };
 
         let host = env::var("API_HOST")
@@ -94,6 +203,16 @@ impl AppConfig {
             .map(|raw| {
                 raw.split(',')
                     .map(|origin| origin.trim().to_string())
+                    .filter(|origin| !origin.is_empty())
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+
+        let public_origins = env::var("PUBLIC_APP_ORIGINS")
+            .ok()
+            .map(|raw| {
+                raw.split(',')
+                    .map(|origin| origin.trim().trim_end_matches('/').to_ascii_lowercase())
                     .filter(|origin| !origin.is_empty())
                     .collect::<Vec<_>>()
             })
@@ -150,8 +269,32 @@ impl AppConfig {
             }
             _ => 0,
         };
+        let trusted_proxy_cidrs = match env::var("TRUSTED_PROXY_CIDRS") {
+            Ok(raw) if !raw.trim().is_empty() => {
+                let mut parsed = Vec::new();
+                for entry in raw.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+                    let cidr = IpCidr::parse(entry).map_err(|_| ConfigError::InvalidValue {
+                        var: "TRUSTED_PROXY_CIDRS",
+                        value: entry.to_string(),
+                    })?;
+                    parsed.push(cidr);
+                }
+                if parsed.is_empty() {
+                    IpCidr::default_trusted_proxies()
+                } else {
+                    parsed
+                }
+            }
+            _ => IpCidr::default_trusted_proxies(),
+        };
         let allow_sandbox_payments =
-            parse_bool_env("ALLOW_SANDBOX_PAYMENTS", env != AppEnv::Prod)?;
+            parse_bool_env("ALLOW_SANDBOX_PAYMENTS", env == AppEnv::Dev)?;
+        if env == AppEnv::Prod && allow_sandbox_payments {
+            return Err(ConfigError::InvalidValue {
+                var: "ALLOW_SANDBOX_PAYMENTS",
+                value: "true".to_string(),
+            });
+        }
         let embedded_pg_port = parse_port_env("EMBEDDED_PG_PORT", DEFAULT_EMBEDDED_PG_PORT)?;
 
         Ok(Self {
@@ -159,6 +302,7 @@ impl AppConfig {
             host,
             port,
             cors_allowed_origins,
+            public_origins,
             default_locale,
             default_currency,
             database_url,
@@ -167,6 +311,7 @@ impl AppConfig {
             db_seed_demo,
             allow_in_memory_db,
             trusted_proxy_hops,
+            trusted_proxy_cidrs,
             allow_sandbox_payments,
             embedded_pg_port,
         })
@@ -215,6 +360,24 @@ fn parse_bool_env(var: &'static str, default: bool) -> Result<bool, ConfigError>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parses_and_matches_ip_cidrs() {
+        let docker_net = IpCidr::parse("172.16.0.0/12").unwrap();
+        assert!(docker_net.contains("172.18.0.4".parse().unwrap()));
+        assert!(!docker_net.contains("192.168.1.1".parse().unwrap()));
+
+        let single = IpCidr::parse("10.0.0.5").unwrap();
+        assert!(single.contains("10.0.0.5".parse().unwrap()));
+        assert!(!single.contains("10.0.0.6".parse().unwrap()));
+
+        let v6 = IpCidr::parse("fd00::/8").unwrap();
+        assert!(v6.contains("fd12:3456::1".parse().unwrap()));
+        assert!(!v6.contains("2001:db8::1".parse().unwrap()));
+
+        assert!(IpCidr::parse("10.0.0.1/33").is_err());
+        assert!(IpCidr::parse("not-an-ip").is_err());
+    }
 
     #[test]
     fn parses_known_app_envs() {

@@ -22,6 +22,13 @@ import type {
 } from '@/lib/types';
 
 const MODE_STORAGE_KEY = 'kursingo_account_mode';
+export const SESSION_CLEARED_EVENT = 'kursingo:session-cleared';
+
+function notifySessionCleared() {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(SESSION_CLEARED_EVENT));
+  }
+}
 
 export interface ModeMotionState {
   phase: 'idle' | 'leaving' | 'entering';
@@ -195,6 +202,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(null);
     setModeState('customer');
     clearStoredMode();
+    notifySessionCleared();
   }, []);
 
   const setAuthenticatedUser = useCallback(
@@ -203,7 +211,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const initialMode = defaultModeForUser(next, loadStoredMode());
       setModeState(initialMode);
       saveMode(initialMode);
-      setUser(next);
+      setUser((prev) => {
+        if (prev && prev.id !== next.id) {
+          notifySessionCleared();
+        }
+        return next;
+      });
     },
     [],
   );

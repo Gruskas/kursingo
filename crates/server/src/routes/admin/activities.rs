@@ -511,11 +511,14 @@ pub async fn set_activity_status(
     sqlx::query(
         "UPDATE activities
          SET status = $2,
-             published_at = CASE WHEN $2 = 'published' AND published_at IS NULL THEN NOW() ELSE published_at END
+             published_at = CASE WHEN $2 = 'published' AND published_at IS NULL THEN NOW() ELSE published_at END,
+             moderation_locked_at = CASE WHEN $2 = 'published' THEN NULL ELSE NOW() END,
+             moderation_lock_reason = CASE WHEN $2 = 'published' THEN NULL ELSE $3 END
          WHERE id = $1",
     )
     .bind(activity_id)
     .bind(next_status)
+    .bind(&reason)
     .execute(&mut *tx)
     .await
     .map_err(|err| AppError::Internal(err.into()))?;

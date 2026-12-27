@@ -641,15 +641,44 @@ pub fn is_valid_slug(slug: &str) -> bool {
         && !slug.ends_with('-')
 }
 
+fn is_leap_year(year: i32) -> bool {
+    (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0)
+}
+
+fn days_in_month(year: i32, month: u32) -> Option<u32> {
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => Some(31),
+        4 | 6 | 9 | 11 => Some(30),
+        2 => Some(if is_leap_year(year) { 29 } else { 28 }),
+        _ => None,
+    }
+}
+
 fn is_iso_date(raw: &str) -> bool {
     let bytes = raw.as_bytes();
-    bytes.len() == 10
-        && bytes[4] == b'-'
-        && bytes[7] == b'-'
-        && bytes
+    if bytes.len() != 10
+        || bytes[4] != b'-'
+        || bytes[7] != b'-'
+        || !bytes
             .iter()
             .enumerate()
             .all(|(i, b)| i == 4 || i == 7 || b.is_ascii_digit())
+    {
+        return false;
+    }
+    let Ok(year) = raw[0..4].parse::<i32>() else {
+        return false;
+    };
+    let Ok(month) = raw[5..7].parse::<u32>() else {
+        return false;
+    };
+    let Ok(day) = raw[8..10].parse::<u32>() else {
+        return false;
+    };
+    if !(1900..=2200).contains(&year) {
+        return false;
+    }
+    days_in_month(year, month).is_some_and(|max_day| (1..=max_day).contains(&day))
 }
 
 fn trim_non_empty(value: Option<String>) -> Option<String> {
@@ -729,6 +758,24 @@ mod tests {
         assert_eq!(valid_nearby.origin_coords, Some((52.2297, 21.0122)));
         assert_eq!(valid_nearby.radius_km, Some(20));
         assert_eq!(valid_nearby.sort, ActivitySort::Nearest);
+    }
+
+    #[test]
+    fn validates_real_calendar_iso_dates() {
+        assert!(is_iso_date("2024-02-29"));
+        assert!(is_iso_date("2026-12-31"));
+        assert!(!is_iso_date("2026-02-29"));
+        assert!(!is_iso_date("2026-02-31"));
+        assert!(!is_iso_date("9999-99-99"));
+        assert!(!is_iso_date("2026-13-01"));
+        assert!(!is_iso_date("2026-00-10"));
+        assert!(!is_iso_date("1899-01-01"));
+
+        let bad_date = ActivityListQuery {
+            date_from: Some("2026-02-31".to_string()),
+            ..Default::default()
+        };
+        assert!(bad_date.normalize("pl").is_err());
     }
 
     #[test]

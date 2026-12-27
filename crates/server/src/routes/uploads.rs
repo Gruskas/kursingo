@@ -8,6 +8,7 @@ use std::collections::HashSet;
 use std::io::Cursor;
 use std::path::PathBuf;
 use std::pin::Pin;
+use std::sync::{Arc, OnceLock};
 use std::task::{Context, Poll};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -19,7 +20,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use image::{
-    ImageFormat, ImageReader, Rgb, RgbImage,
+    ImageFormat, ImageReader, Limits, Rgb, RgbImage,
     codecs::{jpeg::JpegEncoder, webp::WebPEncoder},
     imageops::FilterType,
 };
@@ -40,11 +41,22 @@ use crate::{
 /// Maximum accepted image payload size (5 MiB).
 pub const MAX_UPLOAD_BYTES: usize = 5 * 1024 * 1024;
 /// Maximum source image dimension (guards against decompression bombs).
-const MAX_SOURCE_DIMENSION: u32 = 10_000;
-/// Maximum total decoded pixels (40 MP).
-const MAX_SOURCE_PIXELS: u64 = 40_000_000;
+const MAX_SOURCE_DIMENSION: u32 = 4_096;
+/// Maximum total decoded pixels (16 MP).
+const MAX_SOURCE_PIXELS: u64 = 16_000_000;
+/// Maximum memory allocated by the image decoder per request (64 MiB).
+const MAX_DECODE_ALLOC_BYTES: u64 = 64 * 1024 * 1024;
+/// Maximum number of concurrent CPU-intensive image decodes.
+const MAX_CONCURRENT_IMAGE_DECODES: usize = 3;
+/// Maximum wait time to acquire an image decode slot.
+const IMAGE_DECODE_ACQUIRE_TIMEOUT: Duration = Duration::from_secs(10);
 /// Chunk size used when streaming uploaded files to HTTP responses.
 const STREAM_CHUNK_SIZE: usize = 64 * 1024;
+
+fn image_decode_semaphore() -> &'static Arc<tokio::sync::Semaphore> {
+    static SEM: OnceLock<Arc<tokio::sync::Semaphore>> = OnceLock::new();
+    SEM.get_or_init(|| Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT_IMAGE_DECODES)))
+}
 /// Maximum width or height for activity cover and gallery images.
 pub const MAX_COVER_DIMENSION: u32 = 1600;
 /// Maximum width or height for chat image attachments.
@@ -94,13 +106,18 @@ pub(crate) fn process_uploaded_image(
         }
     };
 
-    let (src_w, src_h) = ImageReader::with_format(Cursor::new(raw_bytes), image_format)
-        .into_dimensions()
-        .map_err(|_| {
-            AppError::BadRequest(
-                "Nie udało się odczytać pliku graficznego. Plik może być uszkodzony.".to_string(),
-            )
-        })?;
+    let mut decode_limits = Limits::default();
+    decode_limits.max_image_width = Some(MAX_SOURCE_DIMENSION);
+    decode_limits.max_image_height = Some(MAX_SOURCE_DIMENSION);
+    decode_limits.max_alloc = Some(MAX_DECODE_ALLOC_BYTES);
+
+    let mut dim_reader = ImageReader::with_format(Cursor::new(raw_bytes), image_format);
+    dim_reader.limits(decode_limits.clone());
+    let (src_w, src_h) = dim_reader.into_dimensions().map_err(|_| {
+        AppError::BadRequest(
+            "Nie udało się odczytać pliku graficznego. Plik może być uszkodzony lub mieć zbyt dużą rozdzielczość.".to_string(),
+        )
+    })?;
 
     if src_w == 0
         || src_h == 0
@@ -113,9 +130,11 @@ pub(crate) fn process_uploaded_image(
         ));
     }
 
-    let decoded = image::load_from_memory_with_format(raw_bytes, image_format).map_err(|_| {
+    let mut reader = ImageReader::with_format(Cursor::new(raw_bytes), image_format);
+    reader.limits(decode_limits);
+    let decoded = reader.decode().map_err(|_| {
         AppError::BadRequest(
-            "Nie udało się odczytać pliku graficznego. Plik może być uszkodzony.".to_string(),
+            "Nie udało się odczytać pliku graficznego. Plik może być uszkodzony lub przekracza dopuszczalne limity.".to_string(),
         )
     })?;
 
@@ -194,9 +213,25 @@ pub(crate) async fn process_uploaded_image_async(
     raw_bytes: Bytes,
     max_dimension: u32,
 ) -> Result<ProcessedImage, AppError> {
-    tokio::task::spawn_blocking(move || process_uploaded_image(&raw_bytes, max_dimension))
-        .await
-        .map_err(|err| AppError::Internal(anyhow::anyhow!("image processing task failed: {err}")))?
+    let permit = tokio::time::timeout(
+        IMAGE_DECODE_ACQUIRE_TIMEOUT,
+        Arc::clone(image_decode_semaphore()).acquire_owned(),
+    )
+    .await
+    .map_err(|_| {
+        AppError::ServiceUnavailable(
+            "Serwer jest obecnie zajęty przetwarzaniem zdjęć. Spróbuj ponownie za chwilę."
+                .to_string(),
+        )
+    })?
+    .map_err(|err| AppError::Internal(anyhow::anyhow!("image decode semaphore closed: {err}")))?;
+
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        process_uploaded_image(&raw_bytes, max_dimension)
+    })
+    .await
+    .map_err(|err| AppError::Internal(anyhow::anyhow!("image processing task failed: {err}")))?
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -402,7 +437,7 @@ pub(crate) async fn purge_orphan_uploads(pool: &sqlx::PgPool) {
         return;
     };
     let cutoff = SystemTime::now()
-        .checked_sub(Duration::from_secs(24 * 3600))
+        .checked_sub(Duration::from_secs(2 * 3600))
         .unwrap_or(UNIX_EPOCH);
 
     let mut removed = 0usize;

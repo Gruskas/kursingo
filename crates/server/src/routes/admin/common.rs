@@ -6,7 +6,10 @@ use std::{net::SocketAddr, time::Instant};
 use axum::extract::{ConnectInfo, FromRequestParts};
 use chrono::{DateTime, Utc};
 use http::{header, request::Parts};
-use kursingo_shared::admin::{AdminAuditLogRow, validate_admin_reason};
+use kursingo_shared::{
+    admin::{AdminAuditLogRow, validate_admin_reason},
+    auth::validate_password_max_len,
+};
 use serde_json::Value;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -14,7 +17,7 @@ use uuid::Uuid;
 use crate::{
     auth::{extractors::AdminUser, password::verify_password},
     error::AppError,
-    rate_limit::extract_client_ip,
+    rate_limit::extract_client_ip_with_cidrs,
     state::AppState,
 };
 
@@ -72,10 +75,11 @@ impl FromRequestParts<AppState> for AuditContext {
             .extensions
             .get::<ConnectInfo<SocketAddr>>()
             .map(|ci| ci.0);
-        let ip = extract_client_ip(
+        let ip = extract_client_ip_with_cidrs(
             &parts.headers,
             connect_info,
             state.config.trusted_proxy_hops,
+            &state.config.trusted_proxy_cidrs,
         );
         let ip_address = if ip.is_empty() {
             None
@@ -187,6 +191,12 @@ pub async fn verify_admin_step_up_password(
         let _ = state.account_auth_limiter.check(&key, Instant::now());
         return Err(AppError::BadRequest(
             "Wymagane jest podanie aktualnego hasła administratora.".to_string(),
+        ));
+    }
+    if validate_password_max_len(raw_password).is_err() {
+        let _ = state.account_auth_limiter.check(&key, Instant::now());
+        return Err(AppError::Unauthorized(
+            "Nieprawidłowe hasło administratora.".to_string(),
         ));
     }
 

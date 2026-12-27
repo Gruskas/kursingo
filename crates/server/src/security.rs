@@ -10,24 +10,45 @@ use axum::{
     response::{IntoResponse, Response},
 };
 
-use crate::{auth::session::extract_session_token, error::AppError};
+use crate::{auth::session::extract_session_token, config::IpCidr, error::AppError};
 
 #[derive(Clone, Debug)]
 pub struct CsrfConfig {
     pub allowed_origins: Arc<Vec<String>>,
+    pub public_origins: Arc<Vec<String>>,
+    pub trusted_proxy_cidrs: Arc<Vec<IpCidr>>,
     /// In `Staging`/`Prod`, require `Origin` or `Referer` on protected mutating requests.
     pub require_origin_header: bool,
 }
 
 impl CsrfConfig {
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn new(allowed_origins: Vec<String>, require_origin_header: bool) -> Self {
-        let normalized = allowed_origins
-            .into_iter()
-            .map(|origin| origin.trim().trim_end_matches('/').to_ascii_lowercase())
-            .filter(|origin| !origin.is_empty())
-            .collect();
+        Self::with_proxy_and_origins(
+            allowed_origins,
+            Vec::new(),
+            IpCidr::default_trusted_proxies(),
+            require_origin_header,
+        )
+    }
+
+    pub fn with_proxy_and_origins(
+        allowed_origins: Vec<String>,
+        public_origins: Vec<String>,
+        trusted_proxy_cidrs: Vec<IpCidr>,
+        require_origin_header: bool,
+    ) -> Self {
+        let normalize = |items: Vec<String>| -> Vec<String> {
+            items
+                .into_iter()
+                .map(|origin| origin.trim().trim_end_matches('/').to_ascii_lowercase())
+                .filter(|origin| !origin.is_empty())
+                .collect()
+        };
         Self {
-            allowed_origins: Arc::new(normalized),
+            allowed_origins: Arc::new(normalize(allowed_origins)),
+            public_origins: Arc::new(normalize(public_origins)),
+            trusted_proxy_cidrs: Arc::new(trusted_proxy_cidrs),
             require_origin_header,
         }
     }
@@ -60,19 +81,25 @@ fn parse_origin(raw: &str) -> Option<String> {
     Some(format!("{scheme_lc}://{host}"))
 }
 
-fn trust_proxy_headers(connect_info: Option<SocketAddr>) -> bool {
+fn trust_proxy_headers(
+    connect_info: Option<SocketAddr>,
+    trusted_proxy_cidrs: &[IpCidr],
+) -> bool {
     match connect_info {
         None => true,
-        Some(addr) => addr.ip().is_loopback(),
+        Some(addr) => trusted_proxy_cidrs
+            .iter()
+            .any(|cidr| cidr.contains(addr.ip())),
     }
 }
 
 fn expected_request_origin(
     headers: &HeaderMap,
     connect_info: Option<SocketAddr>,
+    trusted_proxy_cidrs: &[IpCidr],
     default_https: bool,
 ) -> Option<String> {
-    let trust_forwarded = trust_proxy_headers(connect_info);
+    let trust_forwarded = trust_proxy_headers(connect_info, trusted_proxy_cidrs);
 
     let forwarded_host = if trust_forwarded {
         headers
@@ -152,17 +179,31 @@ fn is_origin_allowed(
         return false;
     };
 
-    if let Some(expected_origin) =
-        expected_request_origin(headers, connect_info, config.require_origin_header)
-        && origin == expected_origin
+    if config.public_origins.iter().any(|allowed| allowed == &origin) {
+        return true;
+    }
+
+    if config.allowed_origins.iter().any(|allowed| allowed == &origin) {
+        return true;
+    }
+
+    // When explicit PUBLIC_APP_ORIGINS is configured in staging/prod, never fall back to
+    // dynamic X-Forwarded-Host / Host matching.
+    if config.require_origin_header && !config.public_origins.is_empty() {
+        return false;
+    }
+
+    if let Some(expected_origin) = expected_request_origin(
+        headers,
+        connect_info,
+        &config.trusted_proxy_cidrs,
+        config.require_origin_header,
+    ) && origin == expected_origin
     {
         return true;
     }
 
-    config
-        .allowed_origins
-        .iter()
-        .any(|allowed| allowed == &origin)
+    false
 }
 
 pub async fn csrf_origin_middleware(
@@ -282,5 +323,28 @@ mod tests {
             HeaderValue::from_static("https://attacker.example/csrf"),
         );
         assert!(!is_origin_allowed(&headers, None, &prod_cfg));
+    }
+
+    #[test]
+    fn enforces_explicit_public_origins_and_trusted_proxy_cidrs() {
+        let strict_cfg = CsrfConfig::with_proxy_and_origins(
+            vec![],
+            vec!["https://kursingo.pl".to_string()],
+            vec![IpCidr::parse("172.16.0.0/12").unwrap()],
+            true,
+        );
+
+        let proxy_peer: SocketAddr = "172.18.0.3:45000".parse().unwrap();
+        let mut spoofed_host = HeaderMap::new();
+        spoofed_host.insert(header::HOST, HeaderValue::from_static("evil.example"));
+        spoofed_host.insert("x-forwarded-host", HeaderValue::from_static("evil.example"));
+        spoofed_host.insert("x-forwarded-proto", HeaderValue::from_static("https"));
+        spoofed_host.insert(header::ORIGIN, HeaderValue::from_static("https://evil.example"));
+        assert!(!is_origin_allowed(&spoofed_host, Some(proxy_peer), &strict_cfg));
+
+        let mut valid_origin = HeaderMap::new();
+        valid_origin.insert(header::HOST, HeaderValue::from_static("internal-api:8080"));
+        valid_origin.insert(header::ORIGIN, HeaderValue::from_static("https://kursingo.pl"));
+        assert!(is_origin_allowed(&valid_origin, Some(proxy_peer), &strict_cfg));
     }
 }

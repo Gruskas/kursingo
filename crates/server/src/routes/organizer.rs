@@ -11,7 +11,10 @@ use axum::{
 };
 use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveDateTime, NaiveTime, Utc};
 use kursingo_shared::{
-    auth::{AccountRole, AuthUserResponse},
+    auth::{
+        AccountRole, AuthUserResponse, normalize_and_validate_email,
+        normalize_and_validate_optional_phone,
+    },
     booking::BookingStatus,
     marketplace::{DeliveryModeDto, PriceUnitDto, is_valid_slug},
     organizer::{
@@ -40,6 +43,9 @@ pub(crate) const MAX_SLUG_ATTEMPTS: u32 = 1_000;
 
 /// Longest generated base slug; leaves room for a numeric suffix within the 120-char limit.
 const MAX_BASE_SLUG_LEN: usize = 100;
+const MAX_ACTIVITIES_PER_ORGANIZER: i64 = 100;
+const MAX_GROUPS_PER_ACTIVITY: i64 = 50;
+const MAX_UPCOMING_SESSIONS_PER_GROUP: i64 = 500;
 
 macro_rules! activity_summary_select {
     () => {
@@ -99,7 +105,8 @@ macro_rules! activity_summary_select {
 const ACTIVITY_LIST_QUERY: &str = concat!(
     activity_summary_select!(),
     " WHERE a.organizer_id = $1
-      ORDER BY a.updated_at DESC, a.created_at DESC"
+      ORDER BY a.updated_at DESC, a.created_at DESC
+      LIMIT 200"
 );
 
 const ACTIVITY_DETAIL_QUERY: &str = concat!(
@@ -180,9 +187,19 @@ struct ProfileRow {
     instagram_url: Option<String>,
     facebook_url: Option<String>,
     verified: bool,
+    verification_status: String,
     default_currency: String,
     commission_bps: i32,
     created_at: DateTime<Utc>,
+}
+
+fn require_organizer_not_suspended(profile: &ProfileRow) -> Result<(), AppError> {
+    if matches!(profile.verification_status.as_str(), "suspended" | "rejected") {
+        return Err(AppError::Forbidden(
+            "Profil organizatora został zawieszony lub odrzucony przez administratora.".to_string(),
+        ));
+    }
+    Ok(())
 }
 
 impl ProfileRow {
@@ -223,6 +240,7 @@ async fn fetch_profile(pool: &PgPool, user_id: Uuid) -> Result<Option<ProfileRow
             instagram_url,
             facebook_url,
             (verified_at IS NOT NULL) AS verified,
+            verification_status,
             default_currency,
             commission_bps,
             created_at
@@ -307,19 +325,53 @@ struct NormalizedProfileUpdate {
     facebook_url: Option<String>,
 }
 
-fn validate_http_url(raw: Option<String>, field_label: &str) -> Result<Option<String>, AppError> {
+fn validate_http_url(
+    raw: Option<String>,
+    field_label: &str,
+    allowed_domains: Option<&[&str]>,
+) -> Result<Option<String>, AppError> {
     let trimmed = trim_optional(raw);
     if let Some(url) = &trimmed {
-        let lower = url.to_ascii_lowercase();
-        if !(lower.starts_with("http://") || lower.starts_with("https://")) {
-            return Err(AppError::BadRequest(format!(
-                "Adres {field_label} musi zaczynać się od http:// lub https://."
-            )));
-        }
         if url.chars().count() > 300 {
             return Err(AppError::BadRequest(format!(
                 "Adres {field_label} jest za długi (maks. 300 znaków)."
             )));
+        }
+        if url.chars().any(|ch| ch.is_control() || ch.is_whitespace()) {
+            return Err(AppError::BadRequest(format!(
+                "Adres {field_label} zawiera niedozwolone znaki."
+            )));
+        }
+        let lower = url.to_ascii_lowercase();
+        let rest = lower
+            .strip_prefix("https://")
+            .or_else(|| lower.strip_prefix("http://"))
+            .ok_or_else(|| {
+                AppError::BadRequest(format!(
+                    "Adres {field_label} musi zaczynać się od http:// lub https://."
+                ))
+            })?;
+        let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+        if authority.is_empty() || authority.contains('@') {
+            return Err(AppError::BadRequest(format!(
+                "Podaj poprawny adres {field_label}."
+            )));
+        }
+        let host = authority.split(':').next().unwrap_or("");
+        if host.is_empty() || !host.contains('.') || host.starts_with('.') || host.ends_with('.') {
+            return Err(AppError::BadRequest(format!(
+                "Podaj poprawny adres {field_label}."
+            )));
+        }
+        if let Some(domains) = allowed_domains {
+            let matches_domain = domains
+                .iter()
+                .any(|d| host == *d || host.ends_with(&format!(".{d}")));
+            if !matches_domain {
+                return Err(AppError::BadRequest(format!(
+                    "Adres {field_label} musi wskazywać oficjalną domenę serwisu."
+                )));
+            }
         }
     }
     Ok(trimmed)
@@ -376,32 +428,35 @@ fn normalize_profile_update(
         ));
     }
 
-    let phone = trim_optional(payload.phone);
-    if let Some(ref p) = phone
-        && p.chars().count() > 32
-    {
-        return Err(AppError::BadRequest(
-            "Numer telefonu jest za długi (maks. 32 znaki).".to_string(),
-        ));
-    }
+    let phone = normalize_and_validate_optional_phone(payload.phone.as_deref())
+        .map_err(|msg| AppError::BadRequest(msg.to_string()))?;
 
-    let contact_email = trim_optional(payload.contact_email);
-    if let Some(ref email) = contact_email {
-        let valid_email = email.chars().count() <= 160
-            && !email.chars().any(char::is_whitespace)
-            && email
-                .split_once('@')
-                .is_some_and(|(local, domain)| !local.is_empty() && domain.contains('.'));
-        if !valid_email {
-            return Err(AppError::BadRequest(
-                "Podaj poprawny adres e-mail kontaktowy.".to_string(),
-            ));
+    let contact_email = match trim_optional(payload.contact_email) {
+        Some(raw) => {
+            if raw.chars().count() > 160 {
+                return Err(AppError::BadRequest(
+                    "Podaj poprawny adres e-mail kontaktowy.".to_string(),
+                ));
+            }
+            Some(
+                normalize_and_validate_email(&raw)
+                    .map_err(|_| AppError::BadRequest("Podaj poprawny adres e-mail kontaktowy.".to_string()))?,
+            )
         }
-    }
+        None => None,
+    };
 
-    let website_url = validate_http_url(payload.website_url, "strony internetowej")?;
-    let instagram_url = validate_http_url(payload.instagram_url, "Instagram")?;
-    let facebook_url = validate_http_url(payload.facebook_url, "Facebook")?;
+    let website_url = validate_http_url(payload.website_url, "strony internetowej", None)?;
+    let instagram_url = validate_http_url(
+        payload.instagram_url,
+        "Instagram",
+        Some(&["instagram.com", "instagr.am"]),
+    )?;
+    let facebook_url = validate_http_url(
+        payload.facebook_url,
+        "Facebook",
+        Some(&["facebook.com", "fb.com", "fb.me"]),
+    )?;
 
     Ok(NormalizedProfileUpdate {
         slug,
@@ -428,6 +483,7 @@ pub async fn update_profile(
     let pool = require_db(&state)?;
     let update = normalize_profile_update(payload)?;
     let existing = load_or_create_profile(pool, &user).await?;
+    require_organizer_not_suspended(&existing)?;
 
     let next_slug = update.slug.unwrap_or_else(|| existing.slug.clone());
     if next_slug != existing.slug {
@@ -474,6 +530,7 @@ pub async fn update_profile(
             instagram_url,
             facebook_url,
             (verified_at IS NOT NULL) AS verified,
+            verification_status,
             default_currency,
             commission_bps,
             created_at",
@@ -911,10 +968,16 @@ pub async fn create_activity(
     let pool = require_db(&state)?;
     let user_id = parse_user_id(&user.id)?;
     let profile = load_or_create_profile(pool, &user).await?;
+    require_organizer_not_suspended(&profile)?;
     let activity = validate_activity_payload(payload)?;
     let mut normalized_groups = Vec::with_capacity(activity.initial_groups.len());
     for group_req in activity.initial_groups {
         normalized_groups.push(normalize_group(group_req)?);
+    }
+    if normalized_groups.len() as i64 > MAX_GROUPS_PER_ACTIVITY {
+        return Err(AppError::BadRequest(format!(
+            "Jedna oferta może mieć maksymalnie {MAX_GROUPS_PER_ACTIVITY} grup."
+        )));
     }
     let category_id = resolve_category_id(pool, &activity.category_slug).await?;
     let slug = resolve_activity_slug(pool, activity.slug, &activity.title, None).await?;
@@ -924,6 +987,25 @@ pub async fn create_activity(
         .begin()
         .await
         .map_err(|err| AppError::Internal(err.into()))?;
+
+    sqlx::query("SELECT id FROM organizer_profiles WHERE id = $1 FOR UPDATE")
+        .bind(profile.id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+    let existing_activities: i64 =
+        sqlx::query_scalar("SELECT COUNT(*)::BIGINT FROM activities WHERE organizer_id = $1")
+            .bind(profile.id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))?;
+
+    if existing_activities >= MAX_ACTIVITIES_PER_ORGANIZER {
+        return Err(AppError::Conflict(format!(
+            "Osiągnięto limit {MAX_ACTIVITIES_PER_ORGANIZER} ofert zajęć na jednym koncie organizatora."
+        )));
+    }
 
     let activity_id = sqlx::query_scalar::<_, Uuid>(
         "INSERT INTO activities
@@ -1020,6 +1102,7 @@ pub async fn update_activity(
     require_organizer(&user)?;
     let pool = require_db(&state)?;
     let profile = load_or_create_profile(pool, &user).await?;
+    require_organizer_not_suspended(&profile)?;
     let activity_id = parse_path_id(&activity_id)?;
     let activity = validate_activity_payload(payload)?;
     let category_id = resolve_category_id(pool, &activity.category_slug).await?;
@@ -1030,6 +1113,26 @@ pub async fn update_activity(
         .begin()
         .await
         .map_err(|err| AppError::Internal(err.into()))?;
+
+    let moderation_locked_at: Option<Option<DateTime<Utc>>> = sqlx::query_scalar(
+        "SELECT moderation_locked_at FROM activities WHERE id = $1 AND organizer_id = $2 FOR UPDATE",
+    )
+    .bind(activity_id)
+    .bind(profile.id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    let Some(moderation_locked_at) = moderation_locked_at else {
+        return Err(AppError::NotFound);
+    };
+
+    if moderation_locked_at.is_some() && activity.status == ActivityStatusDto::Published {
+        return Err(AppError::Forbidden(
+            "Ta oferta została ukryta przez administratora i nie może zostać ponownie opublikowana samodzielnie."
+                .to_string(),
+        ));
+    }
 
     let updated_id = sqlx::query_scalar::<_, Uuid>(
         "UPDATE activities
@@ -1229,17 +1332,39 @@ pub async fn create_group(
     let pool = require_db(&state)?;
     let user_id = parse_user_id(&user.id)?;
     let profile = load_or_create_profile(pool, &user).await?;
+    require_organizer_not_suspended(&profile)?;
     let activity_id = parse_path_id(&activity_id)?;
     let group = normalize_group(payload)?;
-
-    if !activity_belongs_to(pool, activity_id, profile.id).await? {
-        return Err(AppError::NotFound);
-    }
 
     let mut tx = pool
         .begin()
         .await
         .map_err(|err| AppError::Internal(err.into()))?;
+
+    let owned = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM activities WHERE id = $1 AND organizer_id = $2 FOR UPDATE",
+    )
+    .bind(activity_id)
+    .bind(profile.id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+    if owned.is_none() {
+        return Err(AppError::NotFound);
+    }
+
+    let existing_groups: i64 =
+        sqlx::query_scalar("SELECT COUNT(*)::BIGINT FROM activity_groups WHERE activity_id = $1")
+            .bind(activity_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))?;
+
+    if existing_groups >= MAX_GROUPS_PER_ACTIVITY {
+        return Err(AppError::Conflict(format!(
+            "Osiągnięto limit {MAX_GROUPS_PER_ACTIVITY} grup dla jednej oferty zajęć."
+        )));
+    }
 
     let group_id = sqlx::query_scalar::<_, Uuid>(
         "INSERT INTO activity_groups
@@ -1279,6 +1404,7 @@ pub async fn update_group(
     require_organizer(&user)?;
     let pool = require_db(&state)?;
     let profile = load_or_create_profile(pool, &user).await?;
+    require_organizer_not_suspended(&profile)?;
     let group_id = parse_path_id(&group_id)?;
     let group = normalize_group(payload)?;
     let activity_id = find_group_activity(pool, group_id, profile.id).await?;
@@ -1431,6 +1557,7 @@ pub async fn create_recurring_sessions(
     require_organizer(&user)?;
     let pool = require_db(&state)?;
     let profile = load_or_create_profile(pool, &user).await?;
+    require_organizer_not_suspended(&profile)?;
     let group_id = parse_path_id(&group_id)?;
     let activity_id = find_group_activity(pool, group_id, profile.id).await?;
 
@@ -1542,6 +1669,33 @@ pub async fn create_recurring_sessions(
     let (starts_vec, ends_vec): (Vec<DateTime<Utc>>, Vec<DateTime<Utc>>) =
         resolved_slots.into_iter().unzip();
 
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+    sqlx::query("SELECT id FROM activity_groups WHERE id = $1 FOR UPDATE")
+        .bind(group_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+    let existing_upcoming: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*)::BIGINT
+         FROM activity_sessions
+         WHERE group_id = $1 AND status = 'scheduled' AND starts_at > NOW()",
+    )
+    .bind(group_id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    if existing_upcoming + starts_vec.len() as i64 > MAX_UPCOMING_SESSIONS_PER_GROUP {
+        return Err(AppError::Conflict(format!(
+            "Osiągnięto limit {MAX_UPCOMING_SESSIONS_PER_GROUP} nadchodzących terminów w jednej grupie."
+        )));
+    }
+
     sqlx::query(
         "INSERT INTO activity_sessions (group_id, starts_at, ends_at, capacity_override)
          SELECT $1, u.starts_at, u.ends_at, $4
@@ -1551,9 +1705,13 @@ pub async fn create_recurring_sessions(
     .bind(&starts_vec)
     .bind(&ends_vec)
     .bind(payload.capacity_override)
-    .execute(pool)
+    .execute(&mut *tx)
     .await
     .map_err(|err| AppError::Internal(err.into()))?;
+
+    tx.commit()
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
 
     let detail = load_activity_detail(pool, profile.id, activity_id).await?;
     Ok((StatusCode::CREATED, Json(detail)))
@@ -1569,6 +1727,7 @@ pub async fn update_session(
     require_organizer(&user)?;
     let pool = require_db(&state)?;
     let profile = load_or_create_profile(pool, &user).await?;
+    require_organizer_not_suspended(&profile)?;
     let session_id = parse_path_id(&session_id)?;
 
     let starts_at = parse_session_time(&payload.starts_at, "rozpoczęcia zajęć")?;
@@ -1815,6 +1974,7 @@ pub async fn create_session(
     require_organizer(&user)?;
     let pool = require_db(&state)?;
     let profile = load_or_create_profile(pool, &user).await?;
+    require_organizer_not_suspended(&profile)?;
     let group_id = parse_path_id(&group_id)?;
 
     let starts_at = parse_session_time(&payload.starts_at, "rozpoczęcia zajęć")?;
@@ -1839,6 +1999,33 @@ pub async fn create_session(
 
     let activity_id = find_group_activity(pool, group_id, profile.id).await?;
 
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+    sqlx::query("SELECT id FROM activity_groups WHERE id = $1 FOR UPDATE")
+        .bind(group_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+    let existing_upcoming: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*)::BIGINT
+         FROM activity_sessions
+         WHERE group_id = $1 AND status = 'scheduled' AND starts_at > NOW()",
+    )
+    .bind(group_id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+
+    if existing_upcoming >= MAX_UPCOMING_SESSIONS_PER_GROUP {
+        return Err(AppError::Conflict(format!(
+            "Osiągnięto limit {MAX_UPCOMING_SESSIONS_PER_GROUP} nadchodzących terminów w jednej grupie."
+        )));
+    }
+
     sqlx::query(
         "INSERT INTO activity_sessions
             (group_id, starts_at, ends_at, capacity_override)
@@ -1848,9 +2035,13 @@ pub async fn create_session(
     .bind(starts_at)
     .bind(ends_at)
     .bind(payload.capacity_override)
-    .execute(pool)
+    .execute(&mut *tx)
     .await
     .map_err(|err| AppError::Internal(err.into()))?;
+
+    tx.commit()
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
 
     let detail = load_activity_detail(pool, profile.id, activity_id).await?;
     Ok((StatusCode::CREATED, Json(detail)))

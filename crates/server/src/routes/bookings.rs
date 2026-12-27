@@ -26,6 +26,7 @@ use crate::{
 };
 
 const MAX_CHECKOUT_ITEMS: usize = 20;
+const MAX_ACTIVE_ON_SITE_BOOKINGS: i64 = 10;
 
 const BOOKING_SUMMARY_SELECT: &str = "\
 SELECT
@@ -332,33 +333,32 @@ pub(crate) async fn settle_order_refund_if_all_paid_cancelled(
     Ok(())
 }
 
+struct PaymentSettlement {
+    method: PaymentMethod,
+    provider: &'static str,
+    status: PaymentStatus,
+    external_payment_id: Option<String>,
+    paid_at: Option<DateTime<Utc>>,
+}
+
 /// Gateway settlement boundary prepared for future uPay integration.
 ///
 /// Currently settles online methods (`blik`, `card`, `transfer`) immediately in
-/// `sandbox_upay` mode when `allow_sandbox_payments` is enabled (non-prod by default).
+/// `sandbox_upay` mode when `allow_sandbox_payments` is enabled (dev only).
 fn resolve_payment_settlement(
     requested: PaymentMethod,
     total_minor: i64,
     now: DateTime<Utc>,
     allow_sandbox_payments: bool,
-) -> Result<
-    (
-        PaymentMethod,
-        &'static str,
-        PaymentStatus,
-        Option<String>,
-        Option<DateTime<Utc>>,
-    ),
-    AppError,
-> {
+) -> Result<PaymentSettlement, AppError> {
     if total_minor == 0 {
-        return Ok((
-            PaymentMethod::Free,
-            "none",
-            PaymentStatus::Paid,
-            None,
-            Some(now),
-        ));
+        return Ok(PaymentSettlement {
+            method: PaymentMethod::Free,
+            provider: "none",
+            status: PaymentStatus::Paid,
+            external_payment_id: None,
+            paid_at: Some(now),
+        });
     }
     if requested.is_online() {
         if !allow_sandbox_payments {
@@ -368,21 +368,21 @@ fn resolve_payment_settlement(
             ));
         }
         let sim_tx = format!("upay-sim-{}", Uuid::new_v4().simple());
-        Ok((
-            requested,
-            "sandbox_upay",
-            PaymentStatus::Paid,
-            Some(sim_tx),
-            Some(now),
-        ))
+        Ok(PaymentSettlement {
+            method: requested,
+            provider: "sandbox_upay",
+            status: PaymentStatus::Paid,
+            external_payment_id: Some(sim_tx),
+            paid_at: Some(now),
+        })
     } else {
-        Ok((
-            PaymentMethod::OnSite,
-            "on_site",
-            PaymentStatus::PayOnSite,
-            None,
-            None,
-        ))
+        Ok(PaymentSettlement {
+            method: PaymentMethod::OnSite,
+            provider: "on_site",
+            status: PaymentStatus::PayOnSite,
+            external_payment_id: None,
+            paid_at: None,
+        })
     }
 }
 
@@ -540,6 +540,7 @@ async fn execute_checkout(
              INNER JOIN organizer_profiles op ON op.id = a.organizer_id
              INNER JOIN users ou ON ou.id = op.user_id AND ou.is_active = TRUE
              WHERE s.id = $1
+               AND op.verification_status NOT IN ('suspended', 'rejected')
              FOR UPDATE OF s",
         )
         .bind(session_id)
@@ -547,6 +548,12 @@ async fn execute_checkout(
         .await
         .map_err(|err| AppError::Internal(err.into()))?
         .ok_or(AppError::NotFound)?;
+
+        if session.organizer_user_id == user_id {
+            return Err(AppError::Forbidden(
+                "Organizator nie może rezerwować miejsc na własne zajęcia.".to_string(),
+            ));
+        }
 
         if session.session_status != "scheduled" {
             return Err(AppError::Conflict(
@@ -617,13 +624,52 @@ async fn execute_checkout(
     }
 
     let currency = order_currency.unwrap_or_else(|| "PLN".to_string());
-    let (effective_method, provider, payment_status, external_payment_id, paid_at) =
-        resolve_payment_settlement(
-            requested_payment_method,
-            total_minor,
-            now,
-            allow_sandbox_payments,
-        )?;
+    let PaymentSettlement {
+        method: effective_method,
+        provider,
+        status: payment_status,
+        external_payment_id,
+        paid_at,
+    } = resolve_payment_settlement(
+        requested_payment_method,
+        total_minor,
+        now,
+        allow_sandbox_payments,
+    )?;
+
+    // Cap unpaid future on-site reservations per account to prevent seat-hoarding DoS.
+    if effective_method == PaymentMethod::OnSite {
+        sqlx::query("SELECT id FROM users WHERE id = $1 FOR UPDATE")
+            .bind(user_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))?;
+
+        let active_on_site: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*)::BIGINT
+             FROM bookings b
+             INNER JOIN activity_sessions s ON s.id = b.session_id
+             WHERE b.user_id = $1
+               AND b.status = 'confirmed'
+               AND b.payment_method = 'on_site'
+               AND s.starts_at > NOW()",
+        )
+        .bind(user_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+        let new_on_site = pairs
+            .iter()
+            .filter(|(sid, _)| locked_sessions.get(sid).is_some_and(|s| s.price_minor > 0))
+            .count() as i64;
+
+        if active_on_site + new_on_site > MAX_ACTIVE_ON_SITE_BOOKINGS {
+            return Err(AppError::Conflict(format!(
+                "Możesz mieć jednocześnie maksymalnie {MAX_ACTIVE_ON_SITE_BOOKINGS} aktywnych rezerwacji z płatnością na miejscu."
+            )));
+        }
+    }
 
     let mut order_number = String::new();
     let mut order_row: Option<(Uuid, DateTime<Utc>)> = None;
@@ -771,7 +817,7 @@ pub async fn create_booking(
             participant_id: payload.participant_id,
         }],
         payload.payment_method.unwrap_or(PaymentMethod::OnSite),
-        None,
+        payload.expected_price_minor,
         state.config.allow_sandbox_payments,
     )
     .await?;
@@ -1010,20 +1056,18 @@ mod tests {
     #[test]
     fn resolves_free_online_and_on_site_settlements() {
         let now = Utc::now();
-        let (free_m, free_p, free_s, _, free_paid) =
-            resolve_payment_settlement(PaymentMethod::Blik, 0, now, false).unwrap();
-        assert_eq!(free_m, PaymentMethod::Free);
-        assert_eq!(free_p, "none");
-        assert_eq!(free_s, PaymentStatus::Paid);
-        assert!(free_paid.is_some());
+        let free = resolve_payment_settlement(PaymentMethod::Blik, 0, now, false).unwrap();
+        assert_eq!(free.method, PaymentMethod::Free);
+        assert_eq!(free.provider, "none");
+        assert_eq!(free.status, PaymentStatus::Paid);
+        assert!(free.paid_at.is_some());
 
-        let (blik_m, blik_p, blik_s, blik_tx, blik_paid) =
-            resolve_payment_settlement(PaymentMethod::Blik, 12_000, now, true).unwrap();
-        assert_eq!(blik_m, PaymentMethod::Blik);
-        assert_eq!(blik_p, "sandbox_upay");
-        assert_eq!(blik_s, PaymentStatus::Paid);
-        assert!(blik_tx.is_some());
-        assert!(blik_paid.is_some());
+        let blik = resolve_payment_settlement(PaymentMethod::Blik, 12_000, now, true).unwrap();
+        assert_eq!(blik.method, PaymentMethod::Blik);
+        assert_eq!(blik.provider, "sandbox_upay");
+        assert_eq!(blik.status, PaymentStatus::Paid);
+        assert!(blik.external_payment_id.is_some());
+        assert!(blik.paid_at.is_some());
 
         // Sandbox online settlement must be blocked when allow_sandbox_payments is false (prod).
         assert!(matches!(
@@ -1031,13 +1075,12 @@ mod tests {
             Err(AppError::ServiceUnavailable(_))
         ));
 
-        let (onsite_m, onsite_p, onsite_s, onsite_tx, onsite_paid) =
-            resolve_payment_settlement(PaymentMethod::OnSite, 12_000, now, false).unwrap();
-        assert_eq!(onsite_m, PaymentMethod::OnSite);
-        assert_eq!(onsite_p, "on_site");
-        assert_eq!(onsite_s, PaymentStatus::PayOnSite);
-        assert!(onsite_tx.is_none());
-        assert!(onsite_paid.is_none());
+        let onsite = resolve_payment_settlement(PaymentMethod::OnSite, 12_000, now, false).unwrap();
+        assert_eq!(onsite.method, PaymentMethod::OnSite);
+        assert_eq!(onsite.provider, "on_site");
+        assert_eq!(onsite.status, PaymentStatus::PayOnSite);
+        assert!(onsite.external_payment_id.is_none());
+        assert!(onsite.paid_at.is_none());
     }
 
     #[test]

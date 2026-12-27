@@ -8,6 +8,7 @@ use sha2::{Digest, Sha256};
 use crate::error::AppError;
 
 pub const SESSION_COOKIE_NAME: &str = "kursingo_session";
+pub const SECURE_SESSION_COOKIE_NAME: &str = "__Host-kursingo_session";
 pub const SESSION_TTL_SECONDS: i64 = 60 * 60 * 24 * 14; // 14 days
 pub const ADMIN_SESSION_TTL_SECONDS: i64 = 60 * 60 * 12; // 12 hours for privileged admin accounts
 
@@ -31,33 +32,47 @@ pub fn hash_session_token(raw_token: &str) -> [u8; 32] {
 }
 
 /// Extracts the session cookie token from request headers, if present.
+/// Prefers `__Host-kursingo_session` when present and falls back to `kursingo_session`.
 pub fn extract_session_token(headers: &HeaderMap) -> Option<String> {
+    let mut fallback: Option<String> = None;
     for value in headers.get_all(header::COOKIE) {
         let Ok(cookie_header) = value.to_str() else {
             continue;
         };
         for pair in cookie_header.split(';') {
             let trimmed = pair.trim();
-            if let Some((name, val)) = trimmed.split_once('=')
-                && name.trim() == SESSION_COOKIE_NAME
-                && !val.trim().is_empty()
-            {
-                return Some(val.trim().to_string());
+            if let Some((name, val)) = trimmed.split_once('=') {
+                let cookie_name = name.trim();
+                let cookie_val = val.trim();
+                if cookie_val.is_empty() {
+                    continue;
+                }
+                if cookie_name == SECURE_SESSION_COOKIE_NAME {
+                    return Some(cookie_val.to_string());
+                }
+                if cookie_name == SESSION_COOKIE_NAME && fallback.is_none() {
+                    fallback = Some(cookie_val.to_string());
+                }
             }
         }
     }
-    None
+    fallback
 }
 
 /// Builds a `Set-Cookie` header issuing the session token.
+/// Uses the `__Host-` cookie prefix when `secure` is enabled (`staging`/`prod`).
 pub fn build_session_cookie(
     token: &str,
     secure: bool,
     max_age_secs: i64,
 ) -> Result<HeaderValue, AppError> {
-    let secure_attr = if secure { "; Secure" } else { "" };
+    let (name, secure_attr) = if secure {
+        (SECURE_SESSION_COOKIE_NAME, "; Secure")
+    } else {
+        (SESSION_COOKIE_NAME, "")
+    };
     let header_value = format!(
-        "{SESSION_COOKIE_NAME}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age_secs}{secure_attr}"
+        "{name}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age_secs}{secure_attr}"
     );
     HeaderValue::from_str(&header_value)
         .map_err(|err| AppError::Internal(anyhow!("failed to build session cookie: {err}")))
@@ -65,9 +80,12 @@ pub fn build_session_cookie(
 
 /// Builds a `Set-Cookie` header immediately expiring the session cookie.
 pub fn build_clear_cookie(secure: bool) -> Result<HeaderValue, AppError> {
-    let secure_attr = if secure { "; Secure" } else { "" };
-    let header_value =
-        format!("{SESSION_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0{secure_attr}");
+    let (name, secure_attr) = if secure {
+        (SECURE_SESSION_COOKIE_NAME, "; Secure")
+    } else {
+        (SESSION_COOKIE_NAME, "")
+    };
+    let header_value = format!("{name}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0{secure_attr}");
     HeaderValue::from_str(&header_value)
         .map_err(|err| AppError::Internal(anyhow!("failed to build clear cookie: {err}")))
 }
@@ -103,13 +121,22 @@ mod tests {
     fn formats_secure_and_dev_cookies() {
         let prod = build_session_cookie("tok", true, 3600).unwrap();
         let prod_str = prod.to_str().unwrap();
+        assert!(prod_str.starts_with("__Host-kursingo_session=tok;"));
         assert!(prod_str.contains("HttpOnly"));
         assert!(prod_str.contains("SameSite=Lax"));
         assert!(prod_str.contains("Secure"));
         assert!(prod_str.contains("Max-Age=3600"));
 
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::COOKIE,
+            HeaderValue::from_static("kursingo_session=legacy; __Host-kursingo_session=strict"),
+        );
+        assert_eq!(extract_session_token(&headers), Some("strict".to_string()));
+
         let dev = build_clear_cookie(false).unwrap();
         let dev_str = dev.to_str().unwrap();
+        assert!(dev_str.starts_with("kursingo_session=;"));
         assert!(dev_str.contains("Max-Age=0"));
         assert!(!dev_str.contains("Secure"));
     }

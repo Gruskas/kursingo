@@ -61,6 +61,7 @@ async fn load_cached_cities(state: &AppState, pool: &PgPool) -> Result<CitiesCac
          INNER JOIN organizer_profiles o ON o.id = a.organizer_id
          INNER JOIN users u ON u.id = o.user_id AND u.is_active = TRUE
          WHERE a.status = 'published'
+           AND o.verification_status NOT IN ('suspended', 'rejected')
            AND a.city IS NOT NULL
            AND char_length(btrim(a.city)) > 0
          GROUP BY normalize_pl_search(a.city)
@@ -183,7 +184,12 @@ pub async fn list_categories(
             c.icon_key,
             COALESCE(t_req.name, t_pl.name, c.slug) AS name,
             COALESCE(t_req.description, t_pl.description) AS description,
-            COUNT(a.id)::BIGINT AS activity_count
+            COUNT(DISTINCT CASE
+                WHEN a.id IS NOT NULL
+                 AND o.verification_status NOT IN ('suspended', 'rejected')
+                 AND ou.is_active = TRUE
+                THEN a.id
+            END)::BIGINT AS activity_count
          FROM categories c
          LEFT JOIN category_translations t_req
             ON t_req.category_id = c.id AND t_req.locale = $1
@@ -191,6 +197,10 @@ pub async fn list_categories(
             ON t_pl.category_id = c.id AND t_pl.locale = 'pl'
          LEFT JOIN activities a
             ON a.category_id = c.id AND a.status = 'published'
+         LEFT JOIN organizer_profiles o
+            ON o.id = a.organizer_id
+         LEFT JOIN users ou
+            ON ou.id = o.user_id
          WHERE c.is_active = TRUE
          GROUP BY c.id, c.slug, c.icon_key, c.sort_order, t_req.name, t_pl.name, t_req.description, t_pl.description
          ORDER BY c.sort_order ASC, c.slug ASC",
@@ -230,6 +240,9 @@ pub async fn list_cities(
     Query(params): Query<CitySearchQuery>,
 ) -> Result<Response, AppError> {
     let raw = params.q.unwrap_or_default();
+    if raw.chars().count() > 80 {
+        return Err(AppError::BadRequest("Nazwa miasta jest zbyt długa.".to_string()));
+    }
     let needle = normalize_pl(&raw);
     if needle.chars().count() < 2 {
         return Ok(cached_json(
@@ -416,7 +429,7 @@ fn push_activity_filters(
     escaped_search: Option<&str>,
     proximity_origin: Option<(f64, f64)>,
 ) {
-    qb.push(" WHERE a.status = 'published'");
+    qb.push(" WHERE a.status = 'published' AND o.verification_status NOT IN ('suspended', 'rejected')");
 
     if let Some(pattern) = escaped_search {
         qb.push(" AND (normalize_pl_search(a.title) LIKE normalize_pl_search(");
@@ -939,7 +952,9 @@ pub async fn get_activity(
                 WHERE orv.organizer_id = o.id
             ) combined
          ) org_r_agg ON TRUE
-         WHERE a.slug = $1 AND a.status = 'published'",
+         WHERE a.slug = $1
+           AND a.status = 'published'
+           AND o.verification_status NOT IN ('suspended', 'rejected')",
     )
     .bind(&slug)
     .bind(&locale)
@@ -1141,6 +1156,7 @@ pub async fn get_sitemap(State(state): State<AppState>) -> Result<Response, AppE
                  INNER JOIN organizer_profiles o ON o.id = a.organizer_id
                  INNER JOIN users u ON u.id = o.user_id AND u.is_active = TRUE
                  WHERE a.status = 'published'
+                   AND o.verification_status NOT IN ('suspended', 'rejected')
                  ORDER BY a.published_at DESC NULLS LAST, a.id ASC
                  LIMIT 5000",
             )
@@ -1154,6 +1170,7 @@ pub async fn get_sitemap(State(state): State<AppState>) -> Result<Response, AppE
                  FROM organizer_profiles o
                  INNER JOIN users u ON u.id = o.user_id AND u.is_active = TRUE
                  INNER JOIN activities a ON a.organizer_id = o.id AND a.status = 'published'
+                 WHERE o.verification_status NOT IN ('suspended', 'rejected')
                  ORDER BY o.slug ASC
                  LIMIT 2000",
             )

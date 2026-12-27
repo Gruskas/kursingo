@@ -5,6 +5,8 @@ export const MAX_CHAT_MESSAGE_CHARS = 2000;
 export const MAX_PARTICIPANT_NAME_LEN = 80;
 export const MAX_PARTICIPANT_NOTES_LEN = 500;
 export const MIN_BIRTH_YEAR = 1900;
+export const MIN_REGISTRATION_AGE_YEARS = 16;
+export const MAX_REGISTRATION_AGE_YEARS = 120;
 
 export type ValidationResult<T> =
   | { ok: true; value: T }
@@ -116,6 +118,287 @@ export function normalizeAndValidateDisplayName(raw: string): ValidationResult<s
       error: trCurrent(
         'Imię lub nazwa może mieć maksymalnie 80 znaków.',
         'Name can be at most 80 characters long.',
+      ),
+    };
+  }
+  return { ok: true, value: trimmed };
+}
+
+export function normalizeAndValidateFirstName(raw: string): ValidationResult<string> {
+  const trimmed = raw.trim();
+  if (trimmed === '') {
+    return {
+      ok: false,
+      error: trCurrent('Wpisz swoje imię.', 'Enter your first name.'),
+    };
+  }
+  const length = Array.from(trimmed).length;
+  if (length < 2) {
+    return {
+      ok: false,
+      error: trCurrent(
+        'Imię musi mieć co najmniej 2 znaki.',
+        'First name must be at least 2 characters long.',
+      ),
+    };
+  }
+  if (length > 60) {
+    return {
+      ok: false,
+      error: trCurrent(
+        'Imię może mieć maksymalnie 60 znaków.',
+        'First name can be at most 60 characters long.',
+      ),
+    };
+  }
+  return { ok: true, value: trimmed };
+}
+
+export function normalizeAndValidateLastName(raw: string): ValidationResult<string> {
+  const trimmed = raw.trim();
+  if (trimmed === '') {
+    return {
+      ok: false,
+      error: trCurrent('Wpisz swoje nazwisko.', 'Enter your last name.'),
+    };
+  }
+  const length = Array.from(trimmed).length;
+  if (length < 2) {
+    return {
+      ok: false,
+      error: trCurrent(
+        'Nazwisko musi mieć co najmniej 2 znaki.',
+        'Last name must be at least 2 characters long.',
+      ),
+    };
+  }
+  if (length > 60) {
+    return {
+      ok: false,
+      error: trCurrent(
+        'Nazwisko może mieć maksymalnie 60 znaków.',
+        'Last name can be at most 60 characters long.',
+      ),
+    };
+  }
+  return { ok: true, value: trimmed };
+}
+
+export interface PasswordStrengthResult {
+  score: 0 | 1 | 2 | 3 | 4;
+  checks: {
+    minLength: boolean;
+    hasCaseMix: boolean;
+    hasDigit: boolean;
+    hasSymbol: boolean;
+  };
+}
+
+export function evaluatePasswordStrength(password: string): PasswordStrengthResult {
+  const length = Array.from(password).length;
+  const minLength = length >= 8;
+  const hasLower = /[a-ząćęłńóśźż]/.test(password);
+  const hasUpper = /[A-ZĄĆĘŁŃÓŚŹŻ]/.test(password);
+  const hasCaseMix = hasLower && hasUpper;
+  const hasDigit = /\d/.test(password);
+  const hasSymbol = /[^a-zA-Z0-9ąćęłńóśźżĄĆĘŁŃÓŚŹŻ\s]/.test(password);
+
+  if (length === 0) {
+    return { score: 0, checks: { minLength, hasCaseMix, hasDigit, hasSymbol } };
+  }
+
+  let points = 0;
+  if (minLength) points += 1;
+  if (length >= 12) points += 1;
+  if (hasCaseMix) points += 1;
+  if (hasDigit) points += 1;
+  if (hasSymbol) points += 1;
+
+  const score: 0 | 1 | 2 | 3 | 4 = !minLength
+    ? 1
+    : points <= 2
+      ? 2
+      : points === 3
+        ? 3
+        : 4;
+
+  return { score, checks: { minLength, hasCaseMix, hasDigit, hasSymbol } };
+}
+
+function daysInMonth(year: number, month: number): number {
+  if (month === 2) {
+    const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+    return leap ? 29 : 28;
+  }
+  if (month === 4 || month === 6 || month === 9 || month === 11) return 30;
+  return 31;
+}
+
+export function calculateAgeYears(isoDate: string, now = new Date()): number | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.trim());
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > daysInMonth(year, month)) {
+    return null;
+  }
+  const todayY = now.getFullYear();
+  const todayM = now.getMonth() + 1;
+  const todayD = now.getDate();
+  if (
+    year > todayY ||
+    (year === todayY && month > todayM) ||
+    (year === todayY && month === todayM && day > todayD)
+  ) {
+    return -1;
+  }
+  let age = todayY - year;
+  if (todayM < month || (todayM === month && todayD < day)) {
+    age -= 1;
+  }
+  return age;
+}
+
+export function validateBirthDate(
+  raw: string,
+  required = true,
+  now = new Date(),
+): ValidationResult<string | null> {
+  const trimmed = raw.trim();
+  if (trimmed === '') {
+    if (!required) return { ok: true, value: null };
+    return {
+      ok: false,
+      error: trCurrent('Podaj datę urodzenia.', 'Enter your date of birth.'),
+    };
+  }
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (!match) {
+    return {
+      ok: false,
+      error: trCurrent(
+        'Podaj poprawną datę urodzenia (RRRR-MM-DD).',
+        'Enter a valid date of birth (YYYY-MM-DD).',
+      ),
+    };
+  }
+  const year = Number(match[1]);
+  const age = calculateAgeYears(trimmed, now);
+  if (age === null || year < MIN_BIRTH_YEAR) {
+    return {
+      ok: false,
+      error: trCurrent('Podaj poprawną datę urodzenia.', 'Enter a valid date of birth.'),
+    };
+  }
+  if (age < 0) {
+    return {
+      ok: false,
+      error: trCurrent(
+        'Data urodzenia nie może być w przyszłości.',
+        'Date of birth cannot be in the future.',
+      ),
+    };
+  }
+  if (age < MIN_REGISTRATION_AGE_YEARS) {
+    return {
+      ok: false,
+      error: trCurrent(
+        'Aby założyć konto, musisz mieć ukończone 16 lat. Młodszych uczestników możesz dodać jako rodzic w profilu.',
+        'You must be at least 16 years old to create an account. Younger participants can be added later under Participants.',
+      ),
+    };
+  }
+  if (age > MAX_REGISTRATION_AGE_YEARS) {
+    return {
+      ok: false,
+      error: trCurrent('Podaj poprawną datę urodzenia.', 'Enter a valid date of birth.'),
+    };
+  }
+  return { ok: true, value: trimmed };
+}
+
+export function normalizeAndValidateOptionalPhone(raw: string): ValidationResult<string | null> {
+  const trimmed = raw.trim();
+  if (trimmed === '') return { ok: true, value: null };
+  const collapsed = trimmed.replace(/\s+/g, ' ');
+  if (Array.from(collapsed).length > 32) {
+    return {
+      ok: false,
+      error: trCurrent(
+        'Numer telefonu może mieć maksymalnie 32 znaki.',
+        'Phone number can be at most 32 characters long.',
+      ),
+    };
+  }
+  if (!/^\+?[0-9\s\-()]+$/.test(collapsed)) {
+    return {
+      ok: false,
+      error: trCurrent(
+        'Podaj poprawny numer telefonu (np. +48 500 123 456).',
+        'Enter a valid phone number (e.g. +48 500 123 456).',
+      ),
+    };
+  }
+  const digits = collapsed.replace(/\D/g, '').length;
+  if (digits < 7 || digits > 15) {
+    return {
+      ok: false,
+      error: trCurrent(
+        'Numer telefonu musi zawierać od 7 do 15 cyfr.',
+        'Phone number must contain between 7 and 15 digits.',
+      ),
+    };
+  }
+  return { ok: true, value: collapsed };
+}
+
+export function normalizeAndValidateOptionalCity(raw: string): ValidationResult<string | null> {
+  const trimmed = raw.trim();
+  if (trimmed === '') return { ok: true, value: null };
+  const length = Array.from(trimmed).length;
+  if (length < 2) {
+    return {
+      ok: false,
+      error: trCurrent(
+        'Nazwa miasta musi mieć co najmniej 2 znaki.',
+        'City name must be at least 2 characters long.',
+      ),
+    };
+  }
+  if (length > 100) {
+    return {
+      ok: false,
+      error: trCurrent(
+        'Nazwa miasta może mieć maksymalnie 100 znaków.',
+        'City name can be at most 100 characters long.',
+      ),
+    };
+  }
+  return { ok: true, value: trimmed };
+}
+
+export function normalizeAndValidateOptionalOrganizationName(
+  raw: string,
+): ValidationResult<string | null> {
+  const trimmed = raw.trim();
+  if (trimmed === '') return { ok: true, value: null };
+  const length = Array.from(trimmed).length;
+  if (length < 2) {
+    return {
+      ok: false,
+      error: trCurrent(
+        'Nazwa firmy lub studia musi mieć co najmniej 2 znaki.',
+        'Business or studio name must be at least 2 characters long.',
+      ),
+    };
+  }
+  if (length > 100) {
+    return {
+      ok: false,
+      error: trCurrent(
+        'Nazwa firmy lub studia może mieć maksymalnie 100 znaków.',
+        'Business or studio name can be at most 100 characters long.',
       ),
     };
   }

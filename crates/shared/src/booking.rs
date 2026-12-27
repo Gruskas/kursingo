@@ -115,6 +115,8 @@ pub struct CreateBookingRequest {
     pub participant_id: String,
     #[serde(default)]
     pub payment_method: Option<PaymentMethod>,
+    #[serde(default)]
+    pub expected_price_minor: Option<i64>,
 }
 
 /// Cart item submitted to `POST /api/v1/bookings/checkout`.

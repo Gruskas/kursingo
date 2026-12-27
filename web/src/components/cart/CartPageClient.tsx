@@ -88,7 +88,19 @@ export default function CartPageClient() {
       cart.clear();
       setCompleted(response);
       if (response.redirect_url) {
-        window.location.assign(response.redirect_url);
+        const trimmed = response.redirect_url.trim();
+        let safe = trimmed.startsWith('/') && !trimmed.startsWith('//');
+        if (!safe) {
+          try {
+            const parsed = new URL(trimmed);
+            safe = parsed.protocol === 'https:';
+          } catch {
+            safe = false;
+          }
+        }
+        if (safe) {
+          window.location.assign(trimmed);
+        }
       }
     } catch (err) {
       setCheckoutError(errorMessage(err));

@@ -7,16 +7,86 @@
  * same-origin `HttpOnly` session cookies, query strings, raw binary uploads
  * (avatars/covers), and binary image downloads (`/uploads/*`).
  */
+const MAX_PROXY_BODY_BYTES = 6 * 1024 * 1024;
+const UPSTREAM_TIMEOUT_MS = 15_000;
+
+function getApiOrigin(): string {
+  return (process.env.API_ORIGIN || 'http://127.0.0.1:8080').replace(/\/+$/, '');
+}
+
+/**
+ * Validates and builds a normalized upstream path for catch-all proxy handlers.
+ * Rejects path traversal segments (`..`, `.`), encoded separators, slashes, backslashes,
+ * percent signs, and control characters so callers cannot escape the mounted prefix.
+ */
+export function buildSafeUpstreamPath(
+  prefix: '/api' | '/uploads' | '/health',
+  segments: string[],
+): string | null {
+  if (!Array.isArray(segments) || segments.length === 0) {
+    return null;
+  }
+  const encoded: string[] = [];
+  for (const segment of segments) {
+    if (
+      typeof segment !== 'string' ||
+      segment.length === 0 ||
+      segment === '.' ||
+      segment === '..' ||
+      /[\\/\u0000-\u001f\u007f%]/.test(segment)
+    ) {
+      return null;
+    }
+    encoded.push(encodeURIComponent(segment));
+  }
+
+  const candidate = `${prefix}/${encoded.join('/')}`;
+  const apiOrigin = getApiOrigin();
+  try {
+    const base = new URL(apiOrigin);
+    const resolved = new URL(candidate, base);
+    if (resolved.origin !== base.origin) {
+      return null;
+    }
+    if (
+      resolved.pathname !== prefix &&
+      !resolved.pathname.startsWith(`${prefix}/`)
+    ) {
+      return null;
+    }
+    return resolved.pathname;
+  } catch {
+    return null;
+  }
+}
+
+export function invalidProxyPathResponse(): Response {
+  return Response.json(
+    {
+      code: 'bad_request',
+      message: 'Nieprawidłowa ścieżka żądania.',
+    },
+    { status: 400 },
+  );
+}
+
 export async function proxyRequest(
   request: Request,
   upstreamPath: string,
 ): Promise<Response> {
-  const apiOrigin = (process.env.API_ORIGIN || 'http://127.0.0.1:8080').replace(
-    /\/+$/,
-    '',
-  );
+  const apiOrigin = getApiOrigin();
   const incomingUrl = new URL(request.url);
-  const targetUrl = `${apiOrigin}${upstreamPath}${incomingUrl.search}`;
+  let targetUrl: string;
+  try {
+    const base = new URL(apiOrigin);
+    const resolved = new URL(`${upstreamPath}${incomingUrl.search}`, base);
+    if (resolved.origin !== base.origin) {
+      return invalidProxyPathResponse();
+    }
+    targetUrl = resolved.toString();
+  } catch {
+    return invalidProxyPathResponse();
+  }
 
   const trustedProxyHops = Number.parseInt(
     process.env.TRUSTED_PROXY_HOPS || '0',
@@ -69,6 +139,26 @@ export async function proxyRequest(
   const method = request.method.toUpperCase();
   const hasBody = method !== 'GET' && method !== 'HEAD';
 
+  if (hasBody) {
+    const contentLengthHeader = request.headers.get('content-length');
+    if (contentLengthHeader !== null) {
+      const contentLength = Number.parseInt(contentLengthHeader, 10);
+      if (Number.isFinite(contentLength) && contentLength > MAX_PROXY_BODY_BYTES) {
+        return Response.json(
+          {
+            code: 'payload_too_large',
+            message: 'Rozmiar żądania przekracza dopuszczalny limit (6 MB).',
+          },
+          { status: 413 },
+        );
+      }
+    }
+  }
+
+  const isSseRequest =
+    upstreamPath === '/api/v1/chat/events' ||
+    (request.headers.get('accept') ?? '').includes('text/event-stream');
+
   let upstream: Response;
   try {
     const fetchInit: RequestInit & { duplex?: 'half' } = {
@@ -76,19 +166,25 @@ export async function proxyRequest(
       headers,
       cache: 'no-store',
       redirect: 'manual',
+      ...(isSseRequest ? {} : { signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) }),
     };
     if (hasBody && request.body) {
       fetchInit.body = request.body;
       fetchInit.duplex = 'half';
     }
     upstream = await fetch(targetUrl, fetchInit);
-  } catch {
+  } catch (err) {
+    const isTimeout =
+      err instanceof Error &&
+      (err.name === 'TimeoutError' || err.name === 'AbortError');
     return Response.json(
       {
-        code: 'upstream_unreachable',
-        message: 'Brak połączenia z serwerem API. Spróbuj ponownie.',
+        code: isTimeout ? 'upstream_timeout' : 'upstream_unreachable',
+        message: isTimeout
+          ? 'Przekroczono czas oczekiwania na odpowiedź serwera API.'
+          : 'Brak połączenia z serwerem API. Spróbuj ponownie.',
       },
-      { status: 502 },
+      { status: isTimeout ? 504 : 502 },
     );
   }
 

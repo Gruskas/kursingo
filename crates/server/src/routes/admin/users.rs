@@ -314,9 +314,11 @@ pub async fn set_user_active(
     .await
     .map_err(|err| AppError::Internal(err.into()))?;
 
+    let mut step_up_verified = false;
     if target_is_admin && !payload.value {
         let pwd = payload.current_password.as_deref().unwrap_or("");
         verify_admin_step_up_password(pool, &state, ctx.actor_id, pwd).await?;
+        step_up_verified = true;
     }
 
     let mut tx = pool
@@ -324,8 +326,30 @@ pub async fn set_user_active(
         .await
         .map_err(|err| AppError::Internal(err.into()))?;
 
-    if target_is_admin && !payload.value {
-        ensure_not_last_active_admin(&mut tx, target_id).await?;
+    if !payload.value {
+        // Re-check admin role under the admin-roles advisory lock to prevent concurrent role-grant TOCTOU.
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtext('kursingo_admin_roles'))")
+            .execute(&mut *tx)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))?;
+
+        let target_is_admin_locked: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM user_roles WHERE user_id = $1 AND role = 'admin')",
+        )
+        .bind(target_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+        if target_is_admin_locked {
+            if !step_up_verified {
+                return Err(AppError::Conflict(
+                    "Uprawnienia użytkownika zmieniły się równolegle — blokada konta administratora wymaga potwierdzenia hasłem."
+                        .to_string(),
+                ));
+            }
+            ensure_not_last_active_admin(&mut tx, target_id).await?;
+        }
     }
 
     let prev_active: Option<bool> =
@@ -474,6 +498,8 @@ pub async fn set_user_roles(
     .map_err(|err| AppError::Internal(err.into()))?;
     let prev_roles = parse_role_strings(prev_role_strings)?;
     let prev_has_admin = prev_roles.contains(&AccountRole::Admin);
+    let prev_has_organizer = prev_roles.contains(&AccountRole::Organizer);
+    let next_has_organizer = next_roles.contains(&AccountRole::Organizer);
 
     if prev_has_admin && !next_has_admin {
         ensure_not_last_active_admin(&mut tx, target_id).await?;
@@ -498,6 +524,21 @@ pub async fn set_user_roles(
         .execute(&mut *tx)
         .await
         .map_err(|err| AppError::Internal(err.into()))?;
+    }
+
+    // Track explicit admin revocation of organizer privileges so /api/v1/auth/mode cannot silently self-restore.
+    if prev_has_organizer && !next_has_organizer {
+        sqlx::query("UPDATE users SET organizer_access_revoked_at = NOW() WHERE id = $1")
+            .bind(target_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))?;
+    } else if next_has_organizer {
+        sqlx::query("UPDATE users SET organizer_access_revoked_at = NULL WHERE id = $1")
+            .bind(target_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))?;
     }
 
     // If `organizer` was granted, ensure an organizer profile exists.

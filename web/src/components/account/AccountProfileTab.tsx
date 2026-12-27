@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 
+import { CityAutocomplete } from '@/components/CityAutocomplete';
 import { LanguageToggle } from '@/components/LanguageToggle';
 import { Badge } from '@/components/design-system/Badge';
 import { composeButtonClasses } from '@/components/design-system/Button';
@@ -33,6 +34,14 @@ import type {
   DeleteAccountRequest,
   UpdateAccountProfileRequest,
 } from '@/lib/types';
+import {
+  MIN_REGISTRATION_AGE_YEARS,
+  normalizeAndValidateFirstName,
+  normalizeAndValidateLastName,
+  normalizeAndValidateOptionalCity,
+  normalizeAndValidateOptionalPhone,
+  validateBirthDate,
+} from '@/lib/validation';
 import { useAuth } from '@/providers/AuthProvider';
 import { useLocale } from '@/providers/LocaleProvider';
 
@@ -74,6 +83,14 @@ export function AccountProfileTab({
   const [dragging, setDragging] = useState(false);
 
   const [displayName, setDisplayName] = useState(auth.user?.display_name ?? '');
+  const [firstName, setFirstName] = useState(auth.user?.first_name ?? '');
+  const [lastName, setLastName] = useState(auth.user?.last_name ?? '');
+  const [dateOfBirth, setDateOfBirth] = useState(auth.user?.date_of_birth ?? '');
+  const [phone, setPhone] = useState(auth.user?.phone ?? '');
+  const [city, setCity] = useState(auth.user?.city ?? '');
+  const [marketingConsent, setMarketingConsent] = useState(
+    Boolean(auth.user?.marketing_consent),
+  );
   const [profileSaving, setProfileSaving] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
 
@@ -89,13 +106,35 @@ export function AccountProfileTab({
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (auth.user?.display_name) {
-      setDisplayName(auth.user.display_name);
-    }
-  }, [auth.user?.display_name]);
+    if (!auth.user) return;
+    setDisplayName(auth.user.display_name);
+    setFirstName(auth.user.first_name ?? '');
+    setLastName(auth.user.last_name ?? '');
+    setDateOfBirth(auth.user.date_of_birth ?? '');
+    setPhone(auth.user.phone ?? '');
+    setCity(auth.user.city ?? '');
+    setMarketingConsent(Boolean(auth.user.marketing_consent));
+  }, [auth.user]);
 
   const user = auth.user;
   if (!user) return null;
+
+  const maxDob = (() => {
+    const now = new Date();
+    const y = now.getFullYear() - MIN_REGISTRATION_AGE_YEARS;
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  })();
+
+  const profileDirty =
+    displayName.trim() !== user.display_name ||
+    firstName.trim() !== (user.first_name ?? '') ||
+    lastName.trim() !== (user.last_name ?? '') ||
+    dateOfBirth.trim() !== (user.date_of_birth ?? '') ||
+    phone.trim() !== (user.phone ?? '') ||
+    city.trim() !== (user.city ?? '') ||
+    marketingConsent !== Boolean(user.marketing_consent);
 
   const saveProfile = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -110,12 +149,51 @@ export function AccountProfileTab({
       );
       return;
     }
+    if (firstName.trim() !== '') {
+      const res = normalizeAndValidateFirstName(firstName);
+      if (!res.ok) {
+        setProfileError(res.error);
+        return;
+      }
+    }
+    if (lastName.trim() !== '') {
+      const res = normalizeAndValidateLastName(lastName);
+      if (!res.ok) {
+        setProfileError(res.error);
+        return;
+      }
+    }
+    const dobRes = validateBirthDate(dateOfBirth, false);
+    if (!dobRes.ok) {
+      setProfileError(dobRes.error);
+      return;
+    }
+    const phoneRes = normalizeAndValidateOptionalPhone(phone);
+    if (!phoneRes.ok) {
+      setProfileError(phoneRes.error);
+      return;
+    }
+    const cityRes = normalizeAndValidateOptionalCity(city);
+    if (!cityRes.ok) {
+      setProfileError(cityRes.error);
+      return;
+    }
+
     setProfileSaving(true);
     setProfileError(null);
     try {
       const updated = await putJson<UpdateAccountProfileRequest, AuthUserResponse>(
         '/api/v1/account/profile',
-        { display_name: trimmed, preferred_locale: locale },
+        {
+          display_name: trimmed,
+          first_name: firstName.trim(),
+          last_name: lastName.trim(),
+          date_of_birth: dobRes.value ?? '',
+          phone: phoneRes.value ?? '',
+          city: cityRes.value ?? '',
+          marketing_consent: marketingConsent,
+          preferred_locale: locale,
+        },
       );
       auth.updateUser(() => updated);
       onNotify({
@@ -387,45 +465,162 @@ export function AccountProfileTab({
         <dl className="mt-6 grid gap-5 border-t border-line pt-6 sm:grid-cols-2">
           <form
             onSubmit={(event) => void saveProfile(event)}
-            className="rounded-xl border border-line bg-canvas/60 px-4 py-3 sm:col-span-2"
+            className="space-y-4 rounded-xl border border-line bg-canvas/60 p-4 sm:col-span-2"
           >
-            <label
-              htmlFor="account-display-name"
-              className="block text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted"
-            >
-              {tr('Imię i nazwisko / nazwa', 'Full name / display name')}
-            </label>
-            <div className="mt-2 flex flex-col gap-2.5 sm:flex-row sm:items-center">
-              <input
-                id="account-display-name"
-                type="text"
-                maxLength={80}
-                value={displayName}
-                onChange={(event) => {
-                  setDisplayName(event.target.value);
-                  setProfileError(null);
-                }}
-                className={FIELD_CLASS}
-              />
-              <button
-                type="submit"
-                disabled={
-                  profileSaving ||
-                  displayName.trim() === '' ||
-                  displayName.trim() === user.display_name
-                }
-                className={composeButtonClasses('primary', 'sm', false, 'shrink-0 h-10')}
-              >
-                {profileSaving
-                  ? tr('Zapisywanie...', 'Saving...')
-                  : tr('Zapisz nazwę', 'Save name')}
-              </button>
+            <div className="grid gap-3.5 sm:grid-cols-2">
+              <div>
+                <label
+                  htmlFor="account-first-name"
+                  className="block text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted"
+                >
+                  {tr('Imię', 'First name')}
+                </label>
+                <input
+                  id="account-first-name"
+                  type="text"
+                  maxLength={60}
+                  value={firstName}
+                  onChange={(event) => {
+                    setFirstName(event.target.value);
+                    setProfileError(null);
+                  }}
+                  placeholder={tr('np. Anna', 'e.g. Anna')}
+                  className={`mt-1.5 ${FIELD_CLASS}`}
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="account-last-name"
+                  className="block text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted"
+                >
+                  {tr('Nazwisko', 'Last name')}
+                </label>
+                <input
+                  id="account-last-name"
+                  type="text"
+                  maxLength={60}
+                  value={lastName}
+                  onChange={(event) => {
+                    setLastName(event.target.value);
+                    setProfileError(null);
+                  }}
+                  placeholder={tr('np. Kowalska', 'e.g. Smith')}
+                  className={`mt-1.5 ${FIELD_CLASS}`}
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label
+                  htmlFor="account-display-name"
+                  className="block text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted"
+                >
+                  {tr('Nazwa wyświetlana', 'Display name')}
+                </label>
+                <input
+                  id="account-display-name"
+                  type="text"
+                  maxLength={80}
+                  value={displayName}
+                  onChange={(event) => {
+                    setDisplayName(event.target.value);
+                    setProfileError(null);
+                  }}
+                  className={`mt-1.5 ${FIELD_CLASS}`}
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="account-dob"
+                  className="block text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted"
+                >
+                  {tr('Data urodzenia', 'Date of birth')}
+                </label>
+                <input
+                  id="account-dob"
+                  type="date"
+                  min="1906-01-01"
+                  max={maxDob}
+                  value={dateOfBirth}
+                  onChange={(event) => {
+                    setDateOfBirth(event.target.value);
+                    setProfileError(null);
+                  }}
+                  className={`mt-1.5 ${FIELD_CLASS}`}
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="account-phone"
+                  className="block text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted"
+                >
+                  {tr('Numer telefonu', 'Phone number')}
+                </label>
+                <input
+                  id="account-phone"
+                  type="tel"
+                  maxLength={32}
+                  value={phone}
+                  onChange={(event) => {
+                    setPhone(event.target.value);
+                    setProfileError(null);
+                  }}
+                  placeholder="+48 500 123 456"
+                  className={`mt-1.5 ${FIELD_CLASS}`}
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <span className="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
+                  {tr('Miasto', 'City')}
+                </span>
+                <CityAutocomplete
+                  id="account-city"
+                  value={city}
+                  onChange={(next) => {
+                    setCity(next);
+                    setProfileError(null);
+                  }}
+                  placeholder={tr('np. Warszawa', 'e.g. Warsaw')}
+                  ariaLabel={tr('Miasto', 'City')}
+                />
+              </div>
             </div>
+
+            <label className="flex items-start gap-2.5 border-t border-line pt-3 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={marketingConsent}
+                onChange={(event) => setMarketingConsent(event.target.checked)}
+                className="mt-0.5 h-4 w-4 shrink-0 rounded border-line-strong text-brand-600 accent-brand-600 focus-ring cursor-pointer"
+              />
+              <span className="text-xs leading-relaxed text-ink-secondary">
+                {tr(
+                  'Zgoda na otrzymywanie rekomendacji kursów i informacji o promocjach.',
+                  'Consent to receive course recommendations and promotional updates.',
+                )}
+              </span>
+            </label>
+
             {profileError ? (
-              <p role="alert" className="mt-2 text-xs font-medium text-danger-600">
+              <p role="alert" className="text-xs font-medium text-danger-600">
                 {profileError}
               </p>
             ) : null}
+
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={profileSaving || displayName.trim() === '' || !profileDirty}
+                className={composeButtonClasses('primary', 'sm', false, 'h-10')}
+              >
+                {profileSaving
+                  ? tr('Zapisywanie...', 'Saving...')
+                  : tr('Zapisz zmiany profilu', 'Save profile changes')}
+              </button>
+            </div>
           </form>
           <div className="rounded-xl border border-line bg-canvas/60 px-4 py-3">
             <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">

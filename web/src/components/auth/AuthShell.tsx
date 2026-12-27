@@ -19,13 +19,17 @@ export function inputClasses(hasError: boolean, extraPadding: string): string {
 export function AuthShell({
   heading,
   subtitle,
+  maxWidth = 'md',
   children,
 }: {
   heading: string;
   subtitle: string;
+  maxWidth?: 'md' | 'lg' | 'xl';
   children: React.ReactNode;
 }) {
   const { tr } = useLocale();
+  const widthClass =
+    maxWidth === 'xl' ? 'max-w-xl' : maxWidth === 'lg' ? 'max-w-lg' : 'max-w-md';
 
   return (
     <div className="relative min-h-screen flex flex-col bg-canvas">
@@ -52,7 +56,7 @@ export function AuthShell({
       </header>
 
       <main className="relative flex flex-1 items-center justify-center px-5 py-10 sm:px-6">
-        <div className="w-full max-w-md">
+        <div className={`w-full ${widthClass}`}>
           <div className="text-center">
             <h1 className="font-display text-2xl font-bold tracking-[-0.02em] text-ink sm:text-3xl">
               {heading}

@@ -144,8 +144,23 @@ export default function OrganizerPublicProfileClient({
   const website = profile ? safeWebsiteUrl(profile.website_url) : null;
   const instagram = profile ? safeWebsiteUrl(profile.instagram_url) : null;
   const facebook = profile ? safeWebsiteUrl(profile.facebook_url) : null;
-  const contactEmail = profile?.contact_email?.trim() || null;
-  const contactPhone = profile?.phone?.trim() || null;
+  const rawContactEmail = profile?.contact_email?.trim() || null;
+  const contactEmail =
+    rawContactEmail &&
+    !/[\s?&=<>,;"'\\/#%\u0000-\u001f\u007f]/.test(rawContactEmail) &&
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawContactEmail)
+      ? rawContactEmail
+      : null;
+  const rawContactPhone = profile?.phone?.trim() || null;
+  const contactPhoneHref = rawContactPhone
+    ? rawContactPhone.replace(/[^+0-9()-]/g, '')
+    : null;
+  const contactPhone =
+    rawContactPhone &&
+    contactPhoneHref &&
+    (contactPhoneHref.match(/\d/g)?.length ?? 0) >= 7
+      ? rawContactPhone
+      : null;
   const hasContactDetails = Boolean(
     website || instagram || facebook || contactEmail || contactPhone,
   );
@@ -496,9 +511,9 @@ export default function OrganizerPublicProfileClient({
                               {contactEmail}
                             </a>
                           ) : null}
-                          {contactPhone ? (
+                          {contactPhone && contactPhoneHref ? (
                             <a
-                              href={`tel:${contactPhone.replace(/\s+/g, '')}`}
+                              href={`tel:${contactPhoneHref}`}
                               className="inline-flex items-center gap-2 rounded-lg border border-line bg-canvas px-3 py-2 text-xs font-medium text-ink-secondary transition-colors hover:border-brand-300 hover:text-ink"
                             >
                               <IconPhone className="h-4 w-4 text-brand-500" />

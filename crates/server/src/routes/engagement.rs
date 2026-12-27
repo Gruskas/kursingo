@@ -24,6 +24,7 @@ use kursingo_shared::{
         WaitlistListResponse, is_valid_slug,
     },
 };
+use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -292,7 +293,9 @@ pub async fn get_public_organizer(
                 WHERE orv.organizer_id = o.id
             ) combined
          ) r_agg ON TRUE
-         WHERE o.slug = $1 AND u.is_active = TRUE",
+         WHERE o.slug = $1
+           AND u.is_active = TRUE
+           AND o.verification_status NOT IN ('suspended', 'rejected')",
     )
     .bind(&slug)
     .fetch_optional(pool)
@@ -616,7 +619,9 @@ pub async fn list_activity_reviews(
          FROM activities a
          INNER JOIN organizer_profiles op ON op.id = a.organizer_id
          INNER JOIN users u ON u.id = op.user_id AND u.is_active = TRUE
-         WHERE a.slug = $1 AND a.status = 'published'",
+         WHERE a.slug = $1
+           AND a.status = 'published'
+           AND op.verification_status NOT IN ('suspended', 'rejected')",
     )
     .bind(&slug)
     .fetch_optional(pool)
@@ -650,7 +655,9 @@ pub async fn upsert_activity_review(
          FROM activities a
          INNER JOIN organizer_profiles op ON op.id = a.organizer_id
          INNER JOIN users u ON u.id = op.user_id AND u.is_active = TRUE
-         WHERE a.slug = $1 AND a.status = 'published'",
+         WHERE a.slug = $1
+           AND a.status = 'published'
+           AND op.verification_status NOT IN ('suspended', 'rejected')",
     )
     .bind(&slug)
     .fetch_optional(pool)
@@ -706,28 +713,59 @@ pub async fn delete_activity_review(
     .map_err(|err| AppError::Internal(err.into()))?
     .ok_or(AppError::NotFound)?;
 
-    let deleted = if is_admin {
-        sqlx::query("DELETE FROM activity_reviews WHERE id = $1 AND activity_id = $2")
-            .bind(review_id)
-            .bind(activity_id)
-            .execute(pool)
-            .await
-            .map_err(|err| AppError::Internal(err.into()))?
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+    let deleted_owner: Option<(Uuid, i16)> = if is_admin {
+        sqlx::query_as(
+            "DELETE FROM activity_reviews
+             WHERE id = $1 AND activity_id = $2
+             RETURNING user_id, rating",
+        )
+        .bind(review_id)
+        .bind(activity_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?
     } else {
-        sqlx::query(
-            "DELETE FROM activity_reviews WHERE id = $1 AND activity_id = $2 AND user_id = $3",
+        sqlx::query_as(
+            "DELETE FROM activity_reviews
+             WHERE id = $1 AND activity_id = $2 AND user_id = $3
+             RETURNING user_id, rating",
         )
         .bind(review_id)
         .bind(activity_id)
         .bind(user_id)
-        .execute(pool)
+        .fetch_optional(&mut *tx)
         .await
         .map_err(|err| AppError::Internal(err.into()))?
     };
 
-    if deleted.rows_affected() == 0 {
+    let Some((author_uid, rating)) = deleted_owner else {
         return Err(AppError::NotFound);
+    };
+
+    if is_admin && author_uid != user_id {
+        sqlx::query(
+            "INSERT INTO admin_audit_log (
+                actor_user_id, actor_email, action, target_type, target_id, reason, before_state, after_state
+             ) VALUES ($1, $2, 'admin.activity_review.delete', 'activity_review', $3, 'Usunięcie opinii o zajęciach przez administratora', $4, $5)",
+        )
+        .bind(user_id)
+        .bind(&user.email)
+        .bind(review_id)
+        .bind(json!({ "activity_id": activity_id, "author_user_id": author_uid, "rating": rating }))
+        .bind(json!({ "deleted": true }))
+        .execute(&mut *tx)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
     }
+
+    tx.commit()
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
 
     Ok(Json(
         load_reviews_response(pool, activity_id, Some(user_id)).await?,
@@ -769,6 +807,11 @@ pub async fn reply_to_review(
         ));
     }
 
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
     sqlx::query(
         "UPDATE activity_reviews
          SET organizer_reply = $2,
@@ -777,9 +820,28 @@ pub async fn reply_to_review(
     )
     .bind(review_id)
     .bind(&reply)
-    .execute(pool)
+    .execute(&mut *tx)
     .await
     .map_err(|err| AppError::Internal(err.into()))?;
+
+    if is_admin && organizer_user_id != user_id {
+        sqlx::query(
+            "INSERT INTO admin_audit_log (
+                actor_user_id, actor_email, action, target_type, target_id, reason, after_state
+             ) VALUES ($1, $2, 'admin.activity_review.reply', 'activity_review', $3, 'Moderacja odpowiedzi na opinię o zajęciach przez administratora', $4)",
+        )
+        .bind(user_id)
+        .bind(&user.email)
+        .bind(review_id)
+        .bind(json!({ "activity_id": activity_id, "reply_cleared": reply.is_none() }))
+        .execute(&mut *tx)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+    }
+
+    tx.commit()
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
 
     Ok(Json(
         load_reviews_response(pool, activity_id, Some(user_id)).await?,
@@ -931,7 +993,9 @@ async fn resolve_active_organizer_by_slug(
         "SELECT o.id, o.user_id
          FROM organizer_profiles o
          INNER JOIN users u ON u.id = o.user_id
-         WHERE o.slug = $1 AND u.is_active = TRUE",
+         WHERE o.slug = $1
+           AND u.is_active = TRUE
+           AND o.verification_status NOT IN ('suspended', 'rejected')",
     )
     .bind(slug)
     .fetch_optional(pool)
@@ -1009,28 +1073,59 @@ pub async fn delete_organizer_review(
     let review_id = parse_uuid(&review_id, "opinii")?;
     let is_admin = user.roles.contains(&AccountRole::Admin);
 
-    let deleted = if is_admin {
-        sqlx::query("DELETE FROM organizer_reviews WHERE id = $1 AND organizer_id = $2")
-            .bind(review_id)
-            .bind(organizer_id)
-            .execute(pool)
-            .await
-            .map_err(|err| AppError::Internal(err.into()))?
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+    let deleted_owner: Option<(Uuid, i16)> = if is_admin {
+        sqlx::query_as(
+            "DELETE FROM organizer_reviews
+             WHERE id = $1 AND organizer_id = $2
+             RETURNING user_id, rating",
+        )
+        .bind(review_id)
+        .bind(organizer_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?
     } else {
-        sqlx::query(
-            "DELETE FROM organizer_reviews WHERE id = $1 AND organizer_id = $2 AND user_id = $3",
+        sqlx::query_as(
+            "DELETE FROM organizer_reviews
+             WHERE id = $1 AND organizer_id = $2 AND user_id = $3
+             RETURNING user_id, rating",
         )
         .bind(review_id)
         .bind(organizer_id)
         .bind(user_id)
-        .execute(pool)
+        .fetch_optional(&mut *tx)
         .await
         .map_err(|err| AppError::Internal(err.into()))?
     };
 
-    if deleted.rows_affected() == 0 {
+    let Some((author_uid, rating)) = deleted_owner else {
         return Err(AppError::NotFound);
+    };
+
+    if is_admin && author_uid != user_id {
+        sqlx::query(
+            "INSERT INTO admin_audit_log (
+                actor_user_id, actor_email, action, target_type, target_id, reason, before_state, after_state
+             ) VALUES ($1, $2, 'admin.organizer_review.delete', 'organizer_review', $3, 'Usunięcie opinii o organizatorze przez administratora', $4, $5)",
+        )
+        .bind(user_id)
+        .bind(&user.email)
+        .bind(review_id)
+        .bind(json!({ "organizer_id": organizer_id, "author_user_id": author_uid, "rating": rating }))
+        .bind(json!({ "deleted": true }))
+        .execute(&mut *tx)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
     }
+
+    tx.commit()
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
 
     Ok(Json(
         load_organizer_reviews_response(pool, organizer_id, organizer_user_id, Some(user_id))
@@ -1072,6 +1167,11 @@ pub async fn reply_to_organizer_review(
         ));
     }
 
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
     sqlx::query(
         "UPDATE organizer_reviews
          SET organizer_reply = $2,
@@ -1080,9 +1180,28 @@ pub async fn reply_to_organizer_review(
     )
     .bind(review_id)
     .bind(&reply)
-    .execute(pool)
+    .execute(&mut *tx)
     .await
     .map_err(|err| AppError::Internal(err.into()))?;
+
+    if is_admin && organizer_user_id != user_id {
+        sqlx::query(
+            "INSERT INTO admin_audit_log (
+                actor_user_id, actor_email, action, target_type, target_id, reason, after_state
+             ) VALUES ($1, $2, 'admin.organizer_review.reply', 'organizer_review', $3, 'Moderacja odpowiedzi na opinię o organizatorze przez administratora', $4)",
+        )
+        .bind(user_id)
+        .bind(&user.email)
+        .bind(review_id)
+        .bind(json!({ "organizer_id": organizer_id, "reply_cleared": reply.is_none() }))
+        .execute(&mut *tx)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+    }
+
+    tx.commit()
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
 
     Ok(Json(
         load_organizer_reviews_response(pool, organizer_id, organizer_user_id, Some(user_id))
@@ -1103,7 +1222,11 @@ pub async fn list_favorite_ids(
         "SELECT f.activity_id
          FROM user_favorites f
          INNER JOIN activities a ON a.id = f.activity_id
-         WHERE f.user_id = $1 AND a.status = 'published'
+         INNER JOIN organizer_profiles o ON o.id = a.organizer_id
+         INNER JOIN users ou ON ou.id = o.user_id AND ou.is_active = TRUE
+         WHERE f.user_id = $1
+           AND a.status = 'published'
+           AND o.verification_status NOT IN ('suspended', 'rejected')
          ORDER BY f.created_at DESC",
     )
     .bind(user_id)
@@ -1130,7 +1253,9 @@ pub async fn list_favorites(
         "{CARD_SELECT_PREFIX}
          INNER JOIN user_favorites uf ON uf.activity_id = a.id
          INNER JOIN users ou ON ou.id = o.user_id AND ou.is_active = TRUE
-         WHERE uf.user_id = $1 AND a.status = 'published'
+         WHERE uf.user_id = $1
+           AND a.status = 'published'
+           AND o.verification_status NOT IN ('suspended', 'rejected')
          ORDER BY uf.created_at DESC
          LIMIT 200"
     );
@@ -1160,7 +1285,15 @@ pub async fn add_favorite(
     let activity_id = parse_uuid(&activity_id, "zajęć")?;
 
     let exists = sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS(SELECT 1 FROM activities WHERE id = $1 AND status = 'published')",
+        "SELECT EXISTS(
+            SELECT 1
+            FROM activities a
+            INNER JOIN organizer_profiles o ON o.id = a.organizer_id
+            INNER JOIN users ou ON ou.id = o.user_id AND ou.is_active = TRUE
+            WHERE a.id = $1
+              AND a.status = 'published'
+              AND o.verification_status NOT IN ('suspended', 'rejected')
+        )",
     )
     .bind(activity_id)
     .fetch_one(pool)
@@ -1326,7 +1459,10 @@ pub async fn list_waitlist(
          INNER JOIN organizer_profiles op ON op.id = a.organizer_id
          INNER JOIN users ou ON ou.id = op.user_id AND ou.is_active = TRUE
          INNER JOIN participants p ON p.id = w.participant_id
-         WHERE w.user_id = $1 AND s.status = 'scheduled' AND s.starts_at > NOW()
+         WHERE w.user_id = $1
+           AND s.status = 'scheduled'
+           AND s.starts_at > NOW()
+           AND op.verification_status NOT IN ('suspended', 'rejected')
          ORDER BY s.starts_at ASC, w.created_at ASC
          LIMIT 100",
     )
@@ -1398,7 +1534,8 @@ pub async fn join_waitlist(
            AND s.status = 'scheduled'
            AND s.starts_at > NOW()
            AND g.is_active = TRUE
-           AND a.status = 'published'",
+           AND a.status = 'published'
+           AND op.verification_status NOT IN ('suspended', 'rejected')",
     )
     .bind(session_id)
     .fetch_optional(pool)
@@ -1499,7 +1636,44 @@ pub async fn create_report(
         .map_err(|msg| AppError::BadRequest(msg.to_string()))?;
     let target_id = parse_uuid(&raw_target_id, "zgłaszanego zasobu")?;
 
-    sqlx::query(
+    let target_exists = match target_type.as_str() {
+        "activity" => sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM activities WHERE id = $1)",
+        )
+        .bind(target_id)
+        .fetch_one(pool)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?,
+        "user" => sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM users WHERE id = $1 AND is_active = TRUE)",
+        )
+        .bind(target_id)
+        .fetch_one(pool)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?,
+        "chat_message" => sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(
+                SELECT 1
+                FROM chat_messages cm
+                INNER JOIN chat_thread_members m ON m.thread_id = cm.thread_id
+                WHERE cm.id = $1
+                  AND cm.deleted_at IS NULL
+                  AND m.user_id = $2
+            )",
+        )
+        .bind(target_id)
+        .bind(user_id)
+        .fetch_one(pool)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?,
+        _ => false,
+    };
+
+    if !target_exists {
+        return Err(AppError::NotFound);
+    }
+
+    let insert_result = sqlx::query(
         "INSERT INTO moderation_reports (reporter_user_id, target_type, target_id, reason)
          VALUES ($1, $2, $3, $4)",
     )
@@ -1508,8 +1682,16 @@ pub async fn create_report(
     .bind(target_id)
     .bind(&reason)
     .execute(pool)
-    .await
-    .map_err(|err| AppError::Internal(err.into()))?;
+    .await;
 
-    Ok(StatusCode::CREATED)
+    match insert_result {
+        Ok(_) => Ok(StatusCode::CREATED),
+        Err(sqlx::Error::Database(db_err)) if db_err.code().as_deref() == Some("23505") => {
+            Err(AppError::Conflict(
+                "Zgłoszenie dla tego zasobu zostało już przez Ciebie wysłane i oczekuje na rozpatrzenie."
+                    .to_string(),
+            ))
+        }
+        Err(err) => Err(AppError::Internal(err.into())),
+    }
 }

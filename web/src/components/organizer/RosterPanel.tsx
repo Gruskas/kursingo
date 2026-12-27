@@ -35,10 +35,15 @@ import {
 import { useLocale } from '@/providers/LocaleProvider';
 
 function escapeCsv(value: string): string {
-  if (/[",\n\r]/.test(value)) {
-    return `"${value.replace(/"/g, '""')}"`;
+  // Prefix spreadsheet formula triggers (including leading whitespace/tab obfuscation)
+  // to prevent CSV / DDE formula injection when opened in Excel or LibreOffice Calc.
+  const neutralized = /^[\t\r ]*[=+\-@]|^[\t\r]/.test(value)
+    ? `'${value}`
+    : value;
+  if (/[",\n\r]/.test(neutralized)) {
+    return `"${neutralized.replace(/"/g, '""')}"`;
   }
-  return value;
+  return neutralized;
 }
 
 export function RosterPanel({

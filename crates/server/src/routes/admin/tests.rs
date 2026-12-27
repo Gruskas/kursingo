@@ -172,12 +172,14 @@ fn test_config(env: AppEnv) -> AppConfig {
         db_auto_migrate: false,
         db_seed_demo: false,
         allow_in_memory_db: true,
-        allow_sandbox_payments: true,
+        allow_sandbox_payments: env == AppEnv::Dev,
         embedded_pg_port: 5439,
         default_locale: "pl".to_string(),
         default_currency: "PLN".to_string(),
         cors_allowed_origins: vec!["https://app.kursingo.pl".to_string()],
+        public_origins: Vec::new(),
         trusted_proxy_hops: 0,
+        trusted_proxy_cidrs: crate::config::IpCidr::default_trusted_proxies(),
     }
 }
 

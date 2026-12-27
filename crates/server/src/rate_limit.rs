@@ -15,16 +15,14 @@ use axum::{
     response::{IntoResponse, Response},
 };
 
-use crate::error::AppError;
+use crate::{config::IpCidr, error::AppError};
 
 const MAX_TRACKED_KEYS: usize = 4096;
-const PRUNE_INTERVAL: Duration = Duration::from_secs(5);
 const EVICT_BATCH_SIZE: usize = 64;
 
 #[derive(Debug)]
 struct LimiterState {
     buckets: HashMap<String, VecDeque<Instant>>,
-    last_prune: Instant,
 }
 
 #[derive(Clone, Debug)]
@@ -32,26 +30,33 @@ pub struct RateLimiter {
     max_requests: usize,
     window: Duration,
     trusted_proxy_hops: usize,
+    trusted_proxy_cidrs: Arc<Vec<IpCidr>>,
     state: Arc<Mutex<LimiterState>>,
 }
 
 impl RateLimiter {
     pub fn new(max_requests: usize, window: Duration) -> Self {
-        Self::with_trusted_proxy_hops(max_requests, window, 0)
+        Self::with_trusted_proxies(
+            max_requests,
+            window,
+            0,
+            IpCidr::default_trusted_proxies(),
+        )
     }
 
-    pub fn with_trusted_proxy_hops(
+    pub fn with_trusted_proxies(
         max_requests: usize,
         window: Duration,
         trusted_proxy_hops: usize,
+        trusted_proxy_cidrs: Vec<IpCidr>,
     ) -> Self {
         Self {
             max_requests,
             window,
             trusted_proxy_hops,
+            trusted_proxy_cidrs: Arc::new(trusted_proxy_cidrs),
             state: Arc::new(Mutex::new(LimiterState {
                 buckets: HashMap::new(),
-                last_prune: Instant::now(),
             })),
         }
     }
@@ -96,15 +101,13 @@ impl RateLimiter {
         let cutoff = now.checked_sub(self.window).unwrap_or(now);
 
         if guard.buckets.len() >= MAX_TRACKED_KEYS && !guard.buckets.contains_key(key) {
-            if now.saturating_duration_since(guard.last_prune) >= PRUNE_INTERVAL {
-                guard.buckets.retain(|_, deque| {
-                    while deque.front().is_some_and(|&ts| ts <= cutoff) {
-                        deque.pop_front();
-                    }
-                    !deque.is_empty()
-                });
-                guard.last_prune = now;
-            }
+            // Always prune expired entries first so inactive keys never evict active rate-limited buckets.
+            guard.buckets.retain(|_, deque| {
+                while deque.front().is_some_and(|&ts| ts <= cutoff) {
+                    deque.pop_front();
+                }
+                !deque.is_empty()
+            });
 
             // Hard upper bound against spoofed-key floods: evict a small batch of oldest keys.
             if guard.buckets.len() >= MAX_TRACKED_KEYS {
@@ -139,19 +142,22 @@ impl RateLimiter {
     }
 }
 
-/// Extracts the client IP. Trusts `X-Forwarded-For` only when behind a loopback reverse proxy
-/// AND `trusted_proxy_hops > 0`, selecting the address from the right side of the chain
-/// (`ips[ips.len().saturating_sub(trusted_proxy_hops)]`) so client-prepended spoofed entries
-/// cannot bypass rate limiting. Direct remote peers always use their socket IP.
-pub fn extract_client_ip(
+/// Extracts the client IP. Trusts `X-Forwarded-For` only when the peer matches one of
+/// `trusted_proxy_cidrs` AND `trusted_proxy_hops > 0`, selecting the address from the right
+/// side of the chain (`ips[ips.len().saturating_sub(trusted_proxy_hops)]`) so client-prepended
+/// spoofed entries cannot bypass rate limiting. Direct remote peers always use their socket IP.
+pub fn extract_client_ip_with_cidrs(
     headers: &HeaderMap,
     connect_info: Option<SocketAddr>,
     trusted_proxy_hops: usize,
+    trusted_proxy_cidrs: &[IpCidr],
 ) -> String {
     let trust_forwarded = trusted_proxy_hops > 0
         && match connect_info {
             None => true,
-            Some(addr) => addr.ip().is_loopback(),
+            Some(addr) => trusted_proxy_cidrs
+                .iter()
+                .any(|cidr| cidr.contains(addr.ip())),
         };
 
     if trust_forwarded
@@ -173,6 +179,17 @@ pub fn extract_client_ip(
     "local".to_string()
 }
 
+/// Convenience helper using default loopback trusted proxies (`127.0.0.1/32`, `::1/128`).
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn extract_client_ip(
+    headers: &HeaderMap,
+    connect_info: Option<SocketAddr>,
+    trusted_proxy_hops: usize,
+) -> String {
+    let loopback = [IpCidr::loopback_v4(), IpCidr::loopback_v6()];
+    extract_client_ip_with_cidrs(headers, connect_info, trusted_proxy_hops, &loopback)
+}
+
 pub async fn rate_limit_middleware(
     State(limiter): State<RateLimiter>,
     request: Request<Body>,
@@ -182,7 +199,12 @@ pub async fn rate_limit_middleware(
         .extensions()
         .get::<ConnectInfo<SocketAddr>>()
         .map(|ci| ci.0);
-    let key = extract_client_ip(request.headers(), connect_info, limiter.trusted_proxy_hops);
+    let key = extract_client_ip_with_cidrs(
+        request.headers(),
+        connect_info,
+        limiter.trusted_proxy_hops,
+        &limiter.trusted_proxy_cidrs,
+    );
 
     if let Err(retry_after_secs) = limiter.check(&key, Instant::now()) {
         return AppError::TooManyRequests {
@@ -246,6 +268,18 @@ mod tests {
         );
         let remote: SocketAddr = "203.0.113.55:51234".parse().unwrap();
         assert_eq!(extract_client_ip(&headers, Some(remote), 1), "203.0.113.55");
+
+        // Trusted internal reverse proxy CIDR (e.g. Docker bridge) honors rightmost hop.
+        let docker_proxy: SocketAddr = "172.18.0.2:41234".parse().unwrap();
+        let cidrs = vec![IpCidr::parse("172.16.0.0/12").unwrap()];
+        assert_eq!(
+            extract_client_ip_with_cidrs(&headers, Some(docker_proxy), 1, &cidrs),
+            "198.51.100.77"
+        );
+        assert_eq!(
+            extract_client_ip_with_cidrs(&headers, Some(remote), 1, &cidrs),
+            "203.0.113.55"
+        );
     }
 
     #[test]

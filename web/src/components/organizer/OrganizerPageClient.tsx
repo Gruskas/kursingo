@@ -86,6 +86,12 @@ interface OrganizerStudioCache {
 
 let organizerStudioCache: OrganizerStudioCache | null = null;
 
+if (typeof window !== 'undefined') {
+  window.addEventListener('kursingo:session-cleared', () => {
+    organizerStudioCache = null;
+  });
+}
+
 interface LoadIssue {
   unavailable: boolean;
   message: string;
@@ -270,7 +276,11 @@ export default function OrganizerPage() {
   const allowed = auth.loaded && Boolean(auth.user) && auth.hasOrganizerAccess;
 
   useEffect(() => {
-    if (!allowed || !auth.user) return;
+    if (!auth.loaded) return;
+    if (!allowed || !auth.user) {
+      organizerStudioCache = null;
+      return;
+    }
     if (!auth.isOrganizerMode) auth.setMode('organizer');
 
     let active = true;
