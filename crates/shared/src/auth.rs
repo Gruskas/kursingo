@@ -213,11 +213,40 @@ pub fn validate_password(password: &str) -> Result<(), &'static str> {
     Ok(())
 }
 
-/// Normalizes and validates display name length.
+/// Returns `true` if `raw` contains control, bidirectional-override, or invisible zero-width
+/// formatting characters that can spoof display names or break UI rendering.
+pub fn contains_forbidden_invisible_chars(raw: &str) -> bool {
+    raw.chars().any(|ch| {
+        ch.is_control()
+            || matches!(
+                ch,
+                '\u{00AD}'
+                    | '\u{034F}'
+                    | '\u{061C}'
+                    | '\u{115F}'
+                    | '\u{1160}'
+                    | '\u{17B4}'
+                    | '\u{17B5}'
+                    | '\u{180E}'
+                    | '\u{200B}'..='\u{200F}'
+                    | '\u{202A}'..='\u{202E}'
+                    | '\u{2060}'..='\u{2064}'
+                    | '\u{2066}'..='\u{2069}'
+                    | '\u{3164}'
+                    | '\u{FEFF}'
+                    | '\u{FFA0}'
+            )
+    })
+}
+
+/// Normalizes and validates display name length and safe characters.
 pub fn normalize_and_validate_display_name(raw: &str) -> Result<String, &'static str> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Err("Wpisz imię i nazwisko lub nazwę.");
+    }
+    if contains_forbidden_invisible_chars(trimmed) {
+        return Err("Imię lub nazwa zawiera niedozwolone znaki sterujące.");
     }
     let len = trimmed.chars().count();
     if len < 2 {
@@ -244,6 +273,9 @@ pub fn normalize_and_validate_first_name(raw: &str) -> Result<String, &'static s
     if trimmed.is_empty() {
         return Err("Wpisz imię.");
     }
+    if contains_forbidden_invisible_chars(trimmed) {
+        return Err("Imię zawiera niedozwolone znaki sterujące.");
+    }
     let len = trimmed.chars().count();
     if len < 2 {
         return Err("Imię musi mieć co najmniej 2 znaki.");
@@ -259,6 +291,9 @@ pub fn normalize_and_validate_last_name(raw: &str) -> Result<String, &'static st
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Err("Wpisz nazwisko.");
+    }
+    if contains_forbidden_invisible_chars(trimmed) {
+        return Err("Nazwisko zawiera niedozwolone znaki sterujące.");
     }
     let len = trimmed.chars().count();
     if len < 2 {
@@ -372,6 +407,9 @@ pub fn normalize_and_validate_optional_city(
     if trimmed.is_empty() {
         return Ok(None);
     }
+    if contains_forbidden_invisible_chars(trimmed) {
+        return Err("Nazwa miasta zawiera niedozwolone znaki sterujące.");
+    }
     let len = trimmed.chars().count();
     if len < 2 {
         return Err("Nazwa miasta musi mieć co najmniej 2 znaki.");
@@ -392,6 +430,9 @@ pub fn normalize_and_validate_optional_organization_name(
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Ok(None);
+    }
+    if contains_forbidden_invisible_chars(trimmed) {
+        return Err("Nazwa firmy lub studia zawiera niedozwolone znaki sterujące.");
     }
     let len = trimmed.chars().count();
     if len < 2 {
@@ -457,6 +498,16 @@ mod tests {
             "Wpisz imię i nazwisko lub nazwę."
         );
         assert!(normalize_and_validate_display_name("A").is_err());
+        assert!(normalize_and_validate_display_name("\u{202E}evil\u{200B}").is_err());
+        assert!(normalize_and_validate_display_name("Jan\u{0000}Kowalski").is_err());
+        assert!(normalize_and_validate_first_name("Anna\u{200B}").is_err());
+        assert!(normalize_and_validate_last_name("\u{2066}Nowak").is_err());
+        assert!(normalize_and_validate_optional_city(Some("Warszawa\u{FEFF}")).is_err());
+        assert!(normalize_and_validate_optional_organization_name(Some("Studio\u{202E}")).is_err());
+        assert_eq!(
+            normalize_and_validate_display_name("Żółć & Gęślą — Studio").unwrap(),
+            "Żółć & Gęślą — Studio"
+        );
     }
 
     #[test]

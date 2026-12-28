@@ -8,4 +8,5 @@ pub mod engagement;
 pub mod health;
 pub mod marketplace;
 pub mod organizer;
+pub mod traffic;
 pub mod uploads;

@@ -92,6 +92,7 @@ Legenda dostępu: **Public** (bez logowania), **Auth** (wymagana sesja), **Organ
 | --- | --- | --- | --- |
 | `GET` | `/health` | Public | Status procesu API (`status`, `service`, `version`, `environment`) |
 | `GET` | `/health/ready` | Public | Gotowość bazy danych (`SELECT 1` na PostgreSQL lub tryb in-memory) |
+| `POST` | `/api/v1/traffic/event` | Public | Rejestracja odsłony strony lub heartbeat obecności online (bez zapisu surowych IP; wyklucza `/admin/*`) |
 
 ### 4.2. Autoryzacja i sesja (`/api/v1/auth`)
 
@@ -226,7 +227,8 @@ Wszystkie trasy są chronione przez `require_admin_middleware`, ekstraktor `Admi
 
 | Metoda | Ścieżka | Opis |
 | --- | --- | --- |
-| `GET` | `/api/v1/admin/overview` | Podsumowanie operacyjne i kolejka spraw do decyzji (`?range_days=7\|30\|90`) |
+| `GET` | `/api/v1/admin/overview` | Podsumowanie operacyjne, skrót ruchu na stronie i kolejka spraw do decyzji (`?range=7d\|30d`) |
+| `GET` | `/api/v1/admin/traffic` | Monitorowanie ruchu na żywo i historycznego: osoby przeglądające, zalogowani vs goście vs boty, wykres, top strony, źródła i urządzenia (`?range=1h\|24h\|7d\|30d`) |
 | `GET` | `/api/v1/admin/users` | Paginowana lista użytkowników z wyszukiwaniem i filtrami |
 | `GET` | `/api/v1/admin/users/{id}` | Szczegóły użytkownika (role, sesje, aktywność) |
 | `PUT` | `/api/v1/admin/users/{id}/active` | Blokowanie / odblokowanie konta |

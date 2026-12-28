@@ -18,6 +18,7 @@ interface NavItem {
   href: string;
   label: string;
   badge?: number;
+  liveCount?: number;
   exact?: boolean;
 }
 
@@ -28,9 +29,14 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const isAdmin = Boolean(auth.user?.roles.includes('admin'));
 
-  const [badges, setBadges] = useState<{ openReports: number; pendingOrganizers: number }>({
+  const [badges, setBadges] = useState<{
+    openReports: number;
+    pendingOrganizers: number;
+    activeHumansNow: number;
+  }>({
     openReports: 0,
     pendingOrganizers: 0,
+    activeHumansNow: 0,
   });
 
   useEffect(() => {
@@ -42,6 +48,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           setBadges({
             openReports: ov.open_reports_count,
             pendingOrganizers: ov.pending_organizers_count,
+            activeHumansNow: ov.active_humans_now ?? 0,
           });
         }
       })
@@ -53,6 +60,11 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
   const navItems: NavItem[] = [
     { href: '/admin', label: tr('Pulpit', 'Dashboard'), exact: true },
+    {
+      href: '/admin/ruch',
+      label: tr('Ruch na stronie', 'Site traffic'),
+      liveCount: badges.activeHumansNow,
+    },
     {
       href: '/admin/zgloszenia',
       label: tr('Kolejka moderacji', 'Moderation queue'),
@@ -125,6 +137,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                     <option key={item.href} value={item.href}>
                       {item.label}
                       {item.badge && item.badge > 0 ? ` (${item.badge})` : ''}
+                      {item.liveCount && item.liveCount > 0 ? ` (${item.liveCount} online)` : ''}
                     </option>
                   ))}
                 </select>
@@ -164,7 +177,18 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                           }`}
                         >
                           <span className="truncate">{item.label}</span>
-                          {item.badge && item.badge > 0 ? (
+                          {item.liveCount && item.liveCount > 0 ? (
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] tabular-nums ${
+                                active
+                                  ? 'bg-white/20 text-white'
+                                  : 'bg-success-50 text-success-600'
+                              }`}
+                            >
+                              <span className="h-1.5 w-1.5 rounded-full bg-current animate-pulse" />
+                              {item.liveCount}
+                            </span>
+                          ) : item.badge && item.badge > 0 ? (
                             <span
                               className={`rounded-full px-1.5 py-0.5 text-[10px] tabular-nums ${
                                 active

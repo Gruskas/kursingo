@@ -258,6 +258,16 @@ pub struct AdminOverviewResponse {
     pub failed_or_stale_orders_count: i64,
     pub reviews_count: i64,
     pub open_reports_count: i64,
+    #[serde(default)]
+    pub active_humans_now: i64,
+    #[serde(default)]
+    pub active_bots_now: i64,
+    #[serde(default)]
+    pub unique_human_visitors_in_range: i64,
+    #[serde(default)]
+    pub human_pageviews_in_range: i64,
+    #[serde(default)]
+    pub bot_hits_in_range: i64,
     pub recent_audit: Vec<AdminAuditLogRow>,
 }
 
@@ -315,10 +325,12 @@ pub struct AdminSetUserRolesRequest {
     pub current_password: String,
 }
 
-/// `POST /api/v1/admin/users/{id}/sessions/revoke` payload.
+/// `POST /api/v1/admin/users/{id}/sessions/revoke` payload (requires step-up password confirmation).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AdminRevokeSessionsRequest {
     pub reason: String,
+    #[serde(default)]
+    pub current_password: String,
 }
 
 /// Organizer row in admin panel.
@@ -538,12 +550,14 @@ pub struct AdminCategoryUpsertRequest {
     pub description_en: Option<String>,
 }
 
-/// `DELETE /api/v1/admin/categories/{id}` payload.
+/// `DELETE /api/v1/admin/categories/{id}` payload (requires step-up password confirmation).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AdminDeleteCategoryRequest {
     pub reason: String,
     #[serde(default)]
     pub reassign_to_category_id: Option<String>,
+    #[serde(default)]
+    pub current_password: String,
 }
 
 const fn default_true() -> bool {

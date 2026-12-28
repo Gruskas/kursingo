@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { Inter, Plus_Jakarta_Sans } from 'next/font/google';
 
+import { TrafficTracker } from '@/components/TrafficTracker';
 import { THEME_BOOTSTRAP_SCRIPT } from '@/lib/theme-script';
 import { SITE_DESCRIPTION, SITE_TITLE } from '@/lib/i18n';
 import { getSiteUrl } from '@/lib/seo';
@@ -65,7 +66,10 @@ export default function RootLayout({
       <body className="bg-canvas text-ink antialiased">
         <ThemeProvider>
           <LocaleProvider>
-            <AuthProvider>{children}</AuthProvider>
+            <AuthProvider>
+              <TrafficTracker />
+              {children}
+            </AuthProvider>
           </LocaleProvider>
         </ThemeProvider>
       </body>

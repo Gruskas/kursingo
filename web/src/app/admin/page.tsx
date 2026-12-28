@@ -161,6 +161,91 @@ export default function AdminDashboardPage() {
             </div>
           </section>
 
+          {/* Live & range site traffic summary */}
+          <section className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-base font-bold text-ink">
+                {tr('Ruch na stronie', 'Site traffic')}
+              </h2>
+              <Link
+                href="/admin/ruch"
+                className="text-xs font-semibold text-brand-600 hover:underline"
+              >
+                {tr('Otwórz pełny monitoring ruchu →', 'Open full traffic monitor →')}
+              </Link>
+            </div>
+            <Link href="/admin/ruch" className="block group">
+              <Card
+                padding="md"
+                className="transition-colors group-hover:border-brand-300"
+              >
+                <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                  <div>
+                    <div className="flex items-center gap-1.5 text-xs font-medium text-ink-muted">
+                      <span
+                        className={`h-2 w-2 rounded-full ${
+                          data.active_humans_now > 0
+                            ? 'bg-success-600 animate-pulse'
+                            : 'bg-line-strong'
+                        }`}
+                      />
+                      <span>{tr('Teraz przegląda (5 min)', 'Browsing now (5 min)')}</span>
+                    </div>
+                    <p className="mt-1.5 font-display text-2xl font-bold tabular-nums text-ink group-hover:text-brand-600 transition-colors">
+                      {data.active_humans_now}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-ink-secondary">
+                      {tr(
+                        `Aktywne boty: ${data.active_bots_now}`,
+                        `Active bots: ${data.active_bots_now}`,
+                      )}
+                    </p>
+                  </div>
+
+                  <div>
+                    <p className="text-xs font-medium text-ink-muted">
+                      {tr(`Unikalni ludzie (${data.range_days} dni)`, `Unique humans (${data.range_days}d)`)}
+                    </p>
+                    <p className="mt-1.5 font-display text-2xl font-bold tabular-nums text-ink">
+                      {data.unique_human_visitors_in_range}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-ink-secondary">
+                      {tr('Zalogowani + goście', 'Logged-in + guests')}
+                    </p>
+                  </div>
+
+                  <div>
+                    <p className="text-xs font-medium text-ink-muted">
+                      {tr(`Odsłony stron (${data.range_days} dni)`, `Pageviews (${data.range_days}d)`)}
+                    </p>
+                    <p className="mt-1.5 font-display text-2xl font-bold tabular-nums text-ink">
+                      {data.human_pageviews_in_range}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-ink-secondary">
+                      {tr('Ruch wyłącznie od ludzi', 'Human traffic only')}
+                    </p>
+                  </div>
+
+                  <div>
+                    <p className="text-xs font-medium text-ink-muted">
+                      {tr(`Ruch botów (${data.range_days} dni)`, `Bot traffic (${data.range_days}d)`)}
+                    </p>
+                    <p className="mt-1.5 font-display text-2xl font-bold tabular-nums text-ink">
+                      {data.bot_hits_in_range}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-ink-secondary">
+                      {(() => {
+                        const total = data.human_pageviews_in_range + data.bot_hits_in_range;
+                        const pct = total > 0 ? Math.round((data.bot_hits_in_range / total) * 100) : 0;
+                        return tr(`Udział botów: ${pct}% ruchu`, `Bot share: ${pct}% of hits`);
+                      })()}
+                    </p>
+                  </div>
+                </div>
+              </Card>
+            </Link>
+          </section>
+
           {/* KPI summary */}
           <section className="space-y-3">
             <h2 className="font-display text-base font-bold text-ink">

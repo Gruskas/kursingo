@@ -18,7 +18,7 @@ use crate::{
     error::AppError,
     routes::admin::common::{
         AuditContext, invalidate_catalog_cache, parse_uuid, record_audit, require_pg,
-        validate_reason,
+        validate_reason, verify_admin_step_up_password,
     },
     state::AppState,
 };
@@ -382,6 +382,7 @@ pub async fn delete_category(
     let pool = require_pg(&state)?;
     let category_id = parse_uuid(&category_id, "kategorii")?;
     let reason = validate_reason(&payload.reason)?;
+    verify_admin_step_up_password(pool, &state, ctx.actor_id, &payload.current_password).await?;
     let reassign_to = match payload
         .reassign_to_category_id
         .as_deref()

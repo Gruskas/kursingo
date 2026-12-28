@@ -400,8 +400,9 @@ export default function AdminCategoriesPage() {
         }
         confirmLabel={tr('Usuń kategorię', 'Delete category')}
         tone="danger"
+        requirePassword
         busy={busy}
-        onConfirm={async (reason) => {
+        onConfirm={async (reason, currentPassword) => {
           if (!deleting) return;
           setBusy(true);
           setNotice(null);
@@ -409,6 +410,7 @@ export default function AdminCategoriesPage() {
             const updated = await deleteAdminCategory(deleting.id, {
               reason,
               reassign_to_category_id: reassignId || null,
+              current_password: currentPassword ?? '',
             });
             setCategories(updated);
             setDeleting(null);

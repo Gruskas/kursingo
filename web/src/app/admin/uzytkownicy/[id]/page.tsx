@@ -320,17 +320,21 @@ export default function AdminUserDetailPage() {
         onClose={() => setDialogMode(null)}
         title={tr('Wylogować wszystkie sesje konta?', 'Revoke all user sessions?')}
         description={tr(
-          'Wszystkie urządzenia użytkownika zostaną wylogowane w czasie rzeczywistym.',
-          'All signed-in devices for this account will be terminated immediately.',
+          'Wszystkie urządzenia użytkownika zostaną wylogowane w czasie rzeczywistym. Operacja wymaga podania Twojego hasła administratora.',
+          'All signed-in devices for this account will be terminated immediately. Your admin password is required.',
         )}
         confirmLabel={tr('Wyloguj sesje', 'Revoke sessions')}
         tone="danger"
+        requirePassword
         busy={busy}
-        onConfirm={async (reason) => {
+        onConfirm={async (reason, currentPassword) => {
           setBusy(true);
           setNotice(null);
           try {
-            await revokeAdminUserSessions(user.id, reason);
+            await revokeAdminUserSessions(user.id, {
+              reason,
+              current_password: currentPassword ?? '',
+            });
             setDialogMode(null);
             setNotice({
               isError: false,

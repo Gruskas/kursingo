@@ -145,6 +145,12 @@ BEGIN
          WHERE user_id = v_user_id AND role = 'admin';
     END IF;
 
+    -- Always revoke active sessions so privileged TTL (12h) or privilege loss takes effect immediately.
+    UPDATE user_sessions
+       SET revoked_at = NOW()
+     WHERE user_id = v_user_id
+       AND revoked_at IS NULL;
+
     SELECT COUNT(*)::BIGINT
       INTO v_after_cnt
       FROM user_roles ur
@@ -181,7 +187,7 @@ COMMIT;
     throw new Error(`Operacja nie powiodla sie (kod wyjscia psql: ${result.status ?? "unknown"}).`);
   }
 
-  console.log("[grant-admin] Gotowe. Jesli uzytkownik jest zalogowany, odswiez sesje.");
+  console.log("[grant-admin] Gotowe. Aktywne sesje konta zostaly uniewaznione — uzytkownik musi zalogowac sie ponownie.");
 }
 
 main().catch((err) => {

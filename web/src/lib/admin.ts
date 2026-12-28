@@ -21,6 +21,8 @@ import type {
   AdminPageResponse,
   AdminReviewKind,
   AdminReviewRow,
+  AdminTrafficRange,
+  AdminTrafficResponse,
   AdminUserDetailResponse,
   AdminUserRow,
   ModerationReportDetailResponse,
@@ -42,6 +44,16 @@ function withQuery(path: string, params: Record<string, string | number | undefi
 export function getAdminOverview(range: '7d' | '30d' = '7d', signal?: AbortSignal) {
   return getJson<AdminOverviewResponse>(
     withQuery('/api/v1/admin/overview', { range }),
+    { signal },
+  );
+}
+
+export function getAdminTraffic(
+  range: AdminTrafficRange = '24h',
+  signal?: AbortSignal,
+) {
+  return getJson<AdminTrafficResponse>(
+    withQuery('/api/v1/admin/traffic', { range }),
     { signal },
   );
 }
@@ -113,10 +125,11 @@ export function setAdminUserRoles(
   return putJson(`/api/v1/admin/users/${encodeURIComponent(id)}/roles`, payload);
 }
 
-export function revokeAdminUserSessions(id: string, reason: string) {
-  return postJson(`/api/v1/admin/users/${encodeURIComponent(id)}/sessions/revoke`, {
-    reason,
-  });
+export function revokeAdminUserSessions(
+  id: string,
+  payload: { reason: string; current_password: string },
+) {
+  return postJson(`/api/v1/admin/users/${encodeURIComponent(id)}/sessions/revoke`, payload);
 }
 
 // Organizers
@@ -251,7 +264,11 @@ export function updateAdminCategory(id: string, payload: AdminCategoryUpsertRequ
 
 export function deleteAdminCategory(
   id: string,
-  payload: { reason: string; reassign_to_category_id?: string | null },
+  payload: {
+    reason: string;
+    reassign_to_category_id?: string | null;
+    current_password: string;
+  },
 ) {
   return deleteJsonWithBody<typeof payload, AdminCategoryRow[]>(
     `/api/v1/admin/categories/${encodeURIComponent(id)}`,

@@ -6,22 +6,47 @@ use axum::{
     middleware::Next,
     response::{IntoResponse, Response},
 };
+use chrono::{DateTime, Duration, Utc};
 use http::request::Parts;
 use kursingo_shared::auth::{AccountRole, AuthUserResponse};
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
-    auth::session::{extract_session_token, hash_session_token},
+    auth::session::{ADMIN_SESSION_TTL_SECONDS, extract_session_token, hash_session_token},
     error::AppError,
     state::AppState,
 };
+
+/// Slack added to `ADMIN_SESSION_TTL_SECONDS` when checking `expires_at - created_at` for
+/// privileged sessions (tolerates minor DB/app clock drift while still rejecting 14-day sessions).
+const ADMIN_SESSION_TTL_SLACK_SECONDS: i64 = 60;
+
+struct ResolvedSession {
+    user: AuthUserResponse,
+    created_at: DateTime<Utc>,
+    expires_at: DateTime<Utc>,
+}
+
+fn ensure_admin_session_valid(session: &ResolvedSession) -> Result<(), AppError> {
+    let max_age = Duration::seconds(ADMIN_SESSION_TTL_SECONDS);
+    let max_lifetime = Duration::seconds(ADMIN_SESSION_TTL_SECONDS + ADMIN_SESSION_TTL_SLACK_SECONDS);
+    let age = Utc::now() - session.created_at;
+    let lifetime = session.expires_at - session.created_at;
+    if age > max_age || lifetime > max_lifetime {
+        return Err(AppError::Unauthorized(
+            "Sesja administratora wymaga ponownego logowania.".to_string(),
+        ));
+    }
+    Ok(())
+}
 
 /// Authenticated account extracted strictly from the server-verified session cookie.
 #[derive(Debug, Clone)]
 pub struct AuthenticatedUser(pub AuthUserResponse);
 
-/// Privileged administrator account verified server-side from session cookie + `admin` role.
+/// Privileged administrator account verified server-side from session cookie + `admin` role
+/// + strict 12-hour privileged session TTL enforcement.
 #[derive(Debug, Clone)]
 pub struct AdminUser(pub AuthUserResponse);
 
@@ -32,22 +57,34 @@ impl FromRequestParts<AppState> for AdminUser {
         parts: &mut Parts,
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
-        let AuthenticatedUser(user) = AuthenticatedUser::from_request_parts(parts, state).await?;
-        require_role(&user, AccountRole::Admin)?;
-        Ok(Self(user))
+        let session = resolve_optional_session(&parts.headers, state)
+            .await?
+            .ok_or_else(|| {
+                if extract_session_token(&parts.headers).is_none() {
+                    AppError::Unauthorized("Wymagane logowanie.".to_string())
+                } else {
+                    AppError::Unauthorized("Sesja wygasła lub jest nieprawidłowa.".to_string())
+                }
+            })?;
+        require_role(&session.user, AccountRole::Admin)?;
+        ensure_admin_session_valid(&session)?;
+        Ok(Self(session.user))
     }
 }
 
-/// Route-group middleware enforcing valid authenticated session + `AccountRole::Admin`.
+/// Route-group middleware enforcing valid authenticated session + `AccountRole::Admin` + 12h TTL.
 /// Mounted on the entire `/api/v1/admin/*` router so no admin route can accidentally omit auth.
 pub async fn require_admin_middleware(
     State(state): State<AppState>,
     request: Request<Body>,
     next: Next,
 ) -> Response {
-    match resolve_optional_user(request.headers(), &state).await {
-        Ok(Some(user)) => {
-            if let Err(err) = require_role(&user, AccountRole::Admin) {
+    match resolve_optional_session(request.headers(), &state).await {
+        Ok(Some(session)) => {
+            if let Err(err) = require_role(&session.user, AccountRole::Admin) {
+                return err.into_response();
+            }
+            if let Err(err) = ensure_admin_session_valid(&session) {
                 return err.into_response();
             }
             next.run(request).await
@@ -57,25 +94,40 @@ pub async fn require_admin_middleware(
     }
 }
 
-/// Resolves the authenticated user from request headers if a valid session cookie is present.
-pub async fn resolve_optional_user(
+async fn resolve_optional_session(
     headers: &http::HeaderMap,
     state: &AppState,
-) -> Result<Option<AuthUserResponse>, AppError> {
+) -> Result<Option<ResolvedSession>, AppError> {
     let Some(raw_token) = extract_session_token(headers) else {
         return Ok(None);
     };
 
     let token_hash = hash_session_token(&raw_token);
     if let Some(pool) = state.db.as_ref() {
-        load_user_by_session_hash(pool, &token_hash).await
+        load_session_by_hash(pool, &token_hash).await
     } else if let Some(dev_store) = state.dev_store.as_ref() {
-        dev_store.get_user_by_session_hash(&token_hash)
+        Ok(dev_store
+            .get_session_auth_by_hash(&token_hash)?
+            .map(|(user, created_at, expires_at)| ResolvedSession {
+                user,
+                created_at,
+                expires_at,
+            }))
     } else {
         Err(AppError::ServiceUnavailable(
             "Baza danych nie jest obecnie skonfigurowana.".to_string(),
         ))
     }
+}
+
+/// Resolves the authenticated user from request headers if a valid session cookie is present.
+pub async fn resolve_optional_user(
+    headers: &http::HeaderMap,
+    state: &AppState,
+) -> Result<Option<AuthUserResponse>, AppError> {
+    Ok(resolve_optional_session(headers, state)
+        .await?
+        .map(|session| session.user))
 }
 
 impl FromRequestParts<AppState> for AuthenticatedUser {
@@ -85,24 +137,16 @@ impl FromRequestParts<AppState> for AuthenticatedUser {
         parts: &mut Parts,
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
-        let raw_token = extract_session_token(&parts.headers)
-            .ok_or_else(|| AppError::Unauthorized("Wymagane logowanie.".to_string()))?;
-
-        let token_hash = hash_session_token(&raw_token);
-        let user = if let Some(pool) = state.db.as_ref() {
-            load_user_by_session_hash(pool, &token_hash).await?
-        } else if let Some(dev_store) = state.dev_store.as_ref() {
-            dev_store.get_user_by_session_hash(&token_hash)?
-        } else {
-            return Err(AppError::ServiceUnavailable(
-                "Baza danych nie jest obecnie skonfigurowana.".to_string(),
-            ));
+        if extract_session_token(&parts.headers).is_none() {
+            return Err(AppError::Unauthorized("Wymagane logowanie.".to_string()));
         }
-        .ok_or_else(|| {
-            AppError::Unauthorized("Sesja wygasła lub jest nieprawidłowa.".to_string())
-        })?;
+        let session = resolve_optional_session(&parts.headers, state)
+            .await?
+            .ok_or_else(|| {
+                AppError::Unauthorized("Sesja wygasła lub jest nieprawidłowa.".to_string())
+            })?;
 
-        Ok(Self(user))
+        Ok(Self(session.user))
     }
 }
 
@@ -131,6 +175,8 @@ struct SessionUserRow {
     preferred_locale: String,
     avatar_url: Option<String>,
     roles: Vec<String>,
+    session_created_at: DateTime<Utc>,
+    session_expires_at: DateTime<Utc>,
 }
 
 pub fn parse_role_strings(role_strings: Vec<String>) -> Result<Vec<AccountRole>, AppError> {
@@ -143,10 +189,10 @@ pub fn parse_role_strings(role_strings: Vec<String>) -> Result<Vec<AccountRole>,
     Ok(roles)
 }
 
-async fn load_user_by_session_hash(
+async fn load_session_by_hash(
     pool: &PgPool,
     token_hash: &[u8; 32],
-) -> Result<Option<AuthUserResponse>, AppError> {
+) -> Result<Option<ResolvedSession>, AppError> {
     let user_row = sqlx::query_as::<_, SessionUserRow>(
         "SELECT
             u.id,
@@ -165,7 +211,9 @@ async fn load_user_by_session_hash(
                 FROM user_roles ur
                 WHERE ur.user_id = u.id
                 ORDER BY ur.role ASC
-            ) AS roles
+            ) AS roles,
+            s.created_at AS session_created_at,
+            s.expires_at AS session_expires_at
          FROM user_sessions s
          INNER JOIN users u ON u.id = s.user_id
          WHERE s.token_hash = $1
@@ -184,19 +232,23 @@ async fn load_user_by_session_hash(
 
     let roles = parse_role_strings(user.roles)?;
 
-    Ok(Some(AuthUserResponse {
-        id: user.id.to_string(),
-        email: user.email,
-        display_name: user.display_name,
-        first_name: user.first_name,
-        last_name: user.last_name,
-        date_of_birth: user.date_of_birth.map(|d| d.format("%Y-%m-%d").to_string()),
-        phone: user.phone,
-        city: user.city,
-        marketing_consent: user.marketing_consent,
-        preferred_locale: user.preferred_locale,
-        roles,
-        avatar_url: user.avatar_url,
+    Ok(Some(ResolvedSession {
+        user: AuthUserResponse {
+            id: user.id.to_string(),
+            email: user.email,
+            display_name: user.display_name,
+            first_name: user.first_name,
+            last_name: user.last_name,
+            date_of_birth: user.date_of_birth.map(|d| d.format("%Y-%m-%d").to_string()),
+            phone: user.phone,
+            city: user.city,
+            marketing_consent: user.marketing_consent,
+            preferred_locale: user.preferred_locale,
+            roles,
+            avatar_url: user.avatar_url,
+        },
+        created_at: user.session_created_at,
+        expires_at: user.session_expires_at,
     }))
 }
 

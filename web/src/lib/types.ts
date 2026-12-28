@@ -757,7 +757,112 @@ export interface AdminOverviewResponse {
   failed_or_stale_orders_count: number;
   reviews_count: number;
   open_reports_count: number;
+  active_humans_now: number;
+  active_bots_now: number;
+  unique_human_visitors_in_range: number;
+  human_pageviews_in_range: number;
+  bot_hits_in_range: number;
   recent_audit: AdminAuditLogRow[];
+}
+
+export type AdminTrafficRange = '1h' | '24h' | '7d' | '30d';
+
+export interface TrafficActivePageRow {
+  path: string;
+  humans_count: number;
+  users_count: number;
+  guests_count: number;
+}
+
+export interface TrafficLiveStats {
+  active_humans_now: number;
+  active_users_now: number;
+  active_guests_now: number;
+  active_bots_now: number;
+  active_pages: TrafficActivePageRow[];
+}
+
+export interface TrafficSummaryStats {
+  total_hits: number;
+  human_pageviews: number;
+  prev_human_pageviews: number;
+  unique_human_visitors: number;
+  prev_unique_human_visitors: number;
+  unique_logged_in_users: number;
+  unique_guests: number;
+  logged_in_pageviews: number;
+  guest_pageviews: number;
+  bot_hits: number;
+  prev_bot_hits: number;
+  unique_bots: number;
+  bot_share_percent: number;
+  avg_pages_per_human: number;
+}
+
+export interface TrafficTimelinePoint {
+  bucket_start: string;
+  human_pageviews: number;
+  unique_humans: number;
+  logged_in_pageviews: number;
+  guest_pageviews: number;
+  bot_hits: number;
+}
+
+export interface TrafficTopPageRow {
+  path: string;
+  human_pageviews: number;
+  unique_humans: number;
+  logged_in_pageviews: number;
+  bot_hits: number;
+}
+
+export interface TrafficBotRow {
+  bot_name: string;
+  bot_category: string;
+  hits: number;
+  unique_sources: number;
+  last_seen_at: string;
+}
+
+export interface TrafficBreakdownItem {
+  label: string;
+  count: number;
+  share_percent: number;
+}
+
+export interface TrafficRecentEventRow {
+  id: number;
+  occurred_at: string;
+  visitor_kind: 'user' | 'guest' | 'bot' | string;
+  user_email: string | null;
+  user_display_name: string | null;
+  bot_name: string | null;
+  bot_category: string | null;
+  path: string;
+  referrer_host: string | null;
+  device_type: string;
+  browser_family: string;
+  os_family: string;
+  source: 'client' | 'server' | string;
+  user_agent_short: string | null;
+}
+
+export interface AdminTrafficResponse {
+  range: AdminTrafficRange | string;
+  range_hours: number;
+  active_window_minutes: number;
+  generated_at: string;
+  live: TrafficLiveStats;
+  summary: TrafficSummaryStats;
+  timeline: TrafficTimelinePoint[];
+  top_pages: TrafficTopPageRow[];
+  top_bots: TrafficBotRow[];
+  bot_categories: TrafficBreakdownItem[];
+  top_referrers: TrafficBreakdownItem[];
+  devices: TrafficBreakdownItem[];
+  browsers: TrafficBreakdownItem[];
+  operating_systems: TrafficBreakdownItem[];
+  recent_events: TrafficRecentEventRow[];
 }
 
 export interface AdminUserRow {

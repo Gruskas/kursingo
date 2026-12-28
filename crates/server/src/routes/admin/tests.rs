@@ -273,6 +273,7 @@ async fn admin_routes_reject_unauthenticated_forged_revoked_and_non_admin_reques
     let sample_id = Uuid::new_v4();
     let endpoints = [
         ("GET", "/api/v1/admin/overview".to_string()),
+        ("GET", "/api/v1/admin/traffic".to_string()),
         ("GET", "/api/v1/admin/users".to_string()),
         ("GET", format!("/api/v1/admin/users/{sample_id}")),
         ("PUT", format!("/api/v1/admin/users/{sample_id}/active")),
@@ -606,6 +607,100 @@ async fn admin_write_rate_limiter_enforces_429_with_retry_after() {
         }
     }
     assert!(hit_429, "expected admin write rate limiter to trigger 429");
+}
+
+#[tokio::test]
+async fn admin_session_enforces_12h_ttl_and_rejects_preexisting_14d_sessions() {
+    let store = Arc::new(DevStore::new());
+    let pw_hash = hash_password("SilneHaslo123!".to_string()).await.unwrap();
+    let admin = store
+        .register_user(
+            "ttl-admin@example.com".to_string(),
+            pw_hash,
+            "TTL Admin".to_string(),
+            "pl".to_string(),
+            AccountRole::Admin,
+        )
+        .unwrap();
+    let admin_uid = Uuid::parse_str(&admin.id).unwrap();
+
+    // 1. Pre-existing 14-day customer session that inherited admin role out-of-band -> must be 401.
+    let (long_tok, long_hash) = generate_session_token().unwrap();
+    store
+        .create_session_with_created_at(
+            admin_uid,
+            long_hash,
+            Utc::now(),
+            Utc::now() + chrono::Duration::seconds(SESSION_TTL_SECONDS),
+        )
+        .unwrap();
+
+    // 2. Aged 13-hour session -> must be 401 even if expires_at is still in the future.
+    let (aged_tok, aged_hash) = generate_session_token().unwrap();
+    let created_13h_ago = Utc::now() - chrono::Duration::hours(13);
+    store
+        .create_session_with_created_at(
+            admin_uid,
+            aged_hash,
+            created_13h_ago,
+            Utc::now() + chrono::Duration::hours(1),
+        )
+        .unwrap();
+
+    // 3. Fresh 12-hour admin session -> passes middleware (returns 503 on in-memory store for overview).
+    let (fresh_tok, fresh_hash) = generate_session_token().unwrap();
+    store
+        .create_session_with_created_at(
+            admin_uid,
+            fresh_hash,
+            Utc::now(),
+            Utc::now() + chrono::Duration::seconds(ADMIN_SESSION_TTL_SECONDS),
+        )
+        .unwrap();
+
+    let addr = spawn_test_server(make_state(AppEnv::Staging, None, Some(store))).await;
+
+    let r_long = send_http(
+        addr,
+        "GET",
+        "/api/v1/admin/overview",
+        &[("Cookie", &format!("{SESSION_COOKIE_NAME}={long_tok}"))],
+        None,
+    )
+    .await;
+    assert_eq!(r_long.status, 401, "14-day session must not access admin routes");
+
+    let r_aged = send_http(
+        addr,
+        "GET",
+        "/api/v1/admin/overview",
+        &[("Cookie", &format!("{SESSION_COOKIE_NAME}={aged_tok}"))],
+        None,
+    )
+    .await;
+    assert_eq!(r_aged.status, 401, "session older than 12h must not access admin routes");
+
+    let r_fresh = send_http(
+        addr,
+        "GET",
+        "/api/v1/admin/overview",
+        &[("Cookie", &format!("{SESSION_COOKIE_NAME}={fresh_tok}"))],
+        None,
+    )
+    .await;
+    assert_ne!(
+        r_fresh.status, 401,
+        "fresh 12h admin session must pass admin auth middleware"
+    );
+
+    // Staging /health must redact crate version just like prod.
+    let r_health = send_http(addr, "GET", "/health", &[], None).await;
+    assert_eq!(r_health.status, 200);
+    assert!(
+        r_health.body.contains("\"version\":\"redacted\""),
+        "staging /health should redact version: {}",
+        r_health.body
+    );
 }
 
 /// Full end-to-end PostgreSQL 17 security, immutability, transaction, concurrency, and workflow test.
@@ -1132,12 +1227,25 @@ async fn full_postgres_admin_security_and_workflow_suite() {
     assert_eq!(r_rep_detail.status, 200);
     assert!(r_rep_detail.body.contains("Spam na czacie"));
 
-    let r_revoke_sess = send_http(
+    // Revoking sessions without step-up password -> 400
+    let r_revoke_no_pw = send_http(
         addr,
         "POST",
         &format!("/api/v1/admin/users/{cust_id}/sessions/revoke"),
         &[("Cookie", &admin_cookie), ("Origin", &origin)],
         Some(r#"{"reason":"Wymuszenie wylogowania testowego"}"#),
+    )
+    .await;
+    assert_eq!(r_revoke_no_pw.status, 400);
+
+    let r_revoke_sess = send_http(
+        addr,
+        "POST",
+        &format!("/api/v1/admin/users/{cust_id}/sessions/revoke"),
+        &[("Cookie", &admin_cookie), ("Origin", &origin)],
+        Some(&format!(
+            r#"{{"reason":"Wymuszenie wylogowania testowego","current_password":"{admin1_pw}"}}"#
+        )),
     )
     .await;
     assert_eq!(r_revoke_sess.status, 204);
@@ -1218,13 +1326,26 @@ async fn full_postgres_admin_security_and_workflow_suite() {
     assert_eq!(r_cat_create.status, 201);
     assert!(r_cat_create.body.contains("\"name_en\":\"Photography\""));
 
+    // Deleting category without step-up password -> 400
+    let r_cat_no_pw = send_http(
+        addr,
+        "DELETE",
+        &format!("/api/v1/admin/categories/{sport_cat_id}"),
+        &[("Cookie", &admin_cookie), ("Origin", &origin)],
+        Some(r#"{"reason":"Porządkowanie kategorii"}"#),
+    )
+    .await;
+    assert_eq!(r_cat_no_pw.status, 400);
+
     // Deleting `sport` (which owns `activity_id`) without reassign_to_category_id -> 409
     let r_cat_block = send_http(
         addr,
         "DELETE",
         &format!("/api/v1/admin/categories/{sport_cat_id}"),
         &[("Cookie", &admin_cookie), ("Origin", &origin)],
-        Some(r#"{"reason":"Porządkowanie kategorii"}"#),
+        Some(&format!(
+            r#"{{"reason":"Porządkowanie kategorii","current_password":"{admin1_pw}"}}"#
+        )),
     )
     .await;
     assert_eq!(r_cat_block.status, 409);
@@ -1236,7 +1357,7 @@ async fn full_postgres_admin_security_and_workflow_suite() {
         &format!("/api/v1/admin/categories/{sport_cat_id}"),
         &[("Cookie", &admin_cookie), ("Origin", &origin)],
         Some(&format!(
-            r#"{{"reason":"Scalenie kategorii","reassign_to_category_id":"{art_cat_id}"}}"#
+            r#"{{"reason":"Scalenie kategorii","reassign_to_category_id":"{art_cat_id}","current_password":"{admin1_pw}"}}"#
         )),
     )
     .await;
@@ -1291,6 +1412,175 @@ async fn full_postgres_admin_security_and_workflow_suite() {
         .await
         .unwrap();
     assert!(outbox_count >= 4, "expected outbox notifications, got {outbox_count}");
+
+    // 13. Traffic monitoring: human users, anonymous guests, bot classification, dedup, and exclusions
+    let chrome_ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+    let safari_ios_ua = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
+
+    // 13a. Logged-in human visits `/` twice rapidly (deduplicated) and `/szukaj`
+    let r_t1 = send_http(
+        addr,
+        "POST",
+        "/api/v1/traffic/event",
+        &[
+            ("Cookie", &admin_cookie),
+            ("Origin", &origin),
+            ("User-Agent", chrome_ua),
+        ],
+        Some(r#"{"kind":"pageview","path":"/","referrer":"https://www.google.com/search?q=kursingo","visitor_id":"visitor_logged_123","source":"client","viewport_width":1440}"#),
+    )
+    .await;
+    assert_eq!(r_t1.status, 204);
+
+    let r_t1_dup = send_http(
+        addr,
+        "POST",
+        "/api/v1/traffic/event",
+        &[
+            ("Cookie", &admin_cookie),
+            ("Origin", &origin),
+            ("User-Agent", chrome_ua),
+        ],
+        Some(r#"{"kind":"pageview","path":"/","visitor_id":"visitor_logged_123","source":"client","viewport_width":1440}"#),
+    )
+    .await;
+    assert_eq!(r_t1_dup.status, 204);
+
+    let r_t2 = send_http(
+        addr,
+        "POST",
+        "/api/v1/traffic/event",
+        &[
+            ("Cookie", &admin_cookie),
+            ("Origin", &origin),
+            ("User-Agent", chrome_ua),
+        ],
+        Some(r#"{"kind":"pageview","path":"/szukaj?city=Warszawa","visitor_id":"visitor_logged_123","source":"client","viewport_width":1440}"#),
+    )
+    .await;
+    assert_eq!(r_t2.status, 204);
+
+    // 13b. Admin routes must be silently excluded from traffic stats
+    let r_t_admin = send_http(
+        addr,
+        "POST",
+        "/api/v1/traffic/event",
+        &[
+            ("Cookie", &admin_cookie),
+            ("Origin", &origin),
+            ("User-Agent", chrome_ua),
+        ],
+        Some(r#"{"kind":"pageview","path":"/admin/ruch","visitor_id":"visitor_logged_123","source":"client"}"#),
+    )
+    .await;
+    assert_eq!(r_t_admin.status, 204);
+
+    // 13c. Anonymous mobile guest visits `/zajecia/zajecia-testowe` + sends heartbeat
+    let r_t_guest = send_http(
+        addr,
+        "POST",
+        "/api/v1/traffic/event",
+        &[("Origin", &origin), ("User-Agent", safari_ios_ua)],
+        Some(r#"{"kind":"pageview","path":"/zajecia/zajecia-testowe","visitor_id":"visitor_guest_456","source":"client","viewport_width":390}"#),
+    )
+    .await;
+    assert_eq!(r_t_guest.status, 204);
+
+    let r_t_hb = send_http(
+        addr,
+        "POST",
+        "/api/v1/traffic/event",
+        &[("Origin", &origin), ("User-Agent", safari_ios_ua)],
+        Some(r#"{"kind":"heartbeat","path":"/zajecia/zajecia-testowe","visitor_id":"visitor_guest_456","source":"client","viewport_width":390}"#),
+    )
+    .await;
+    assert_eq!(r_t_hb.status, 204);
+
+    // 13d. Bots: Googlebot (server), GPTBot (server), and WebDriver automation (client)
+    for (ua, path, src, webdriver) in [
+        (
+            "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+            "/sitemap.xml",
+            "server",
+            false,
+        ),
+        (
+            "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; GPTBot/1.2",
+            "/",
+            "server",
+            false,
+        ),
+        (chrome_ua, "/szukaj", "client", true),
+    ] {
+        let body = format!(
+            r#"{{"kind":"pageview","path":"{path}","source":"{src}","is_webdriver":{webdriver}}}"#
+        );
+        let res = send_http(
+            addr,
+            "POST",
+            "/api/v1/traffic/event",
+            &[("User-Agent", ua)],
+            Some(&body),
+        )
+        .await;
+        assert_eq!(res.status, 204);
+    }
+
+    // 13e. Verify GET /api/v1/admin/traffic?range=24h aggregates live & historical traffic accurately
+    let r_traffic = send_http(
+        addr,
+        "GET",
+        "/api/v1/admin/traffic?range=24h",
+        &[("Cookie", &admin_cookie)],
+        None,
+    )
+    .await;
+    assert_eq!(r_traffic.status, 200, "traffic endpoint failed: {}", r_traffic.body);
+    assert_eq!(
+        r_traffic.header("cache-control"),
+        Some("no-store, max-age=0")
+    );
+    let traffic_json: kursingo_shared::traffic::AdminTrafficResponse =
+        serde_json::from_str(&r_traffic.body).expect("deserialize AdminTrafficResponse");
+    assert_eq!(traffic_json.range, "24h");
+    assert_eq!(traffic_json.timeline.len(), 24);
+    assert_eq!(traffic_json.live.active_humans_now, 2);
+    assert_eq!(traffic_json.live.active_users_now, 1);
+    assert_eq!(traffic_json.live.active_guests_now, 1);
+    assert_eq!(traffic_json.live.active_bots_now, 3);
+    assert_eq!(traffic_json.summary.human_pageviews, 3); // `/` (deduped) + `/szukaj` + `/zajecia/zajecia-testowe`
+    assert_eq!(traffic_json.summary.unique_human_visitors, 2);
+    assert_eq!(traffic_json.summary.unique_logged_in_users, 1);
+    assert_eq!(traffic_json.summary.unique_guests, 1);
+    assert_eq!(traffic_json.summary.logged_in_pageviews, 2);
+    assert_eq!(traffic_json.summary.guest_pageviews, 1);
+    assert_eq!(traffic_json.summary.bot_hits, 3);
+    assert_eq!(traffic_json.summary.unique_bots, 3);
+    assert!(
+        !traffic_json.top_pages.iter().any(|p| p.path.starts_with("/admin")),
+        "admin paths must never appear in traffic top_pages"
+    );
+    assert!(traffic_json.top_bots.iter().any(|b| b.bot_name == "Googlebot"));
+    assert!(traffic_json.top_bots.iter().any(|b| b.bot_name == "GPTBot"));
+    assert!(traffic_json.top_referrers.iter().any(|r| r.label == "google.com"));
+
+    // 13f. Verify GET /api/v1/admin/overview includes live & range traffic KPIs
+    let r_ov_after = send_http(
+        addr,
+        "GET",
+        "/api/v1/admin/overview?range=7d",
+        &[("Cookie", &admin_cookie)],
+        None,
+    )
+    .await;
+    assert_eq!(r_ov_after.status, 200);
+    let ov_json: kursingo_shared::admin::AdminOverviewResponse =
+        serde_json::from_str(&r_ov_after.body).expect("deserialize AdminOverviewResponse");
+    assert_eq!(ov_json.active_humans_now, 2);
+    assert_eq!(ov_json.active_bots_now, 3);
+    assert_eq!(ov_json.unique_human_visitors_in_range, 2);
+    assert_eq!(ov_json.human_pageviews_in_range, 3);
+    assert_eq!(ov_json.bot_hits_in_range, 3);
 
     pool.close().await;
     let _ = pg.stop().await;

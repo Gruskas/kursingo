@@ -8,6 +8,7 @@ pub mod cities;
 pub mod marketplace;
 pub mod organizer;
 pub mod participants;
+pub mod traffic;
 
 use serde::{Deserialize, Serialize};
 

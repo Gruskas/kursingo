@@ -15,6 +15,7 @@ pub mod organizers;
 pub mod overview;
 pub mod reports;
 pub mod reviews;
+pub mod traffic;
 pub mod users;
 
 #[cfg(test)]
@@ -42,6 +43,7 @@ pub fn router(
 ) -> Router<AppState> {
     let read_routes = Router::new()
         .route("/overview", get(overview::overview))
+        .route("/traffic", get(traffic::get_traffic))
         .route("/users", get(users::list_users))
         .route("/users/{id}", get(users::get_user_detail))
         .route("/organizers", get(organizers::list_organizers))

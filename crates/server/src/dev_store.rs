@@ -112,6 +112,7 @@ impl DevUser {
 
 struct DevSession {
     user_id: Uuid,
+    created_at: DateTime<Utc>,
     expires_at: DateTime<Utc>,
     revoked_at: Option<DateTime<Utc>>,
 }
@@ -267,6 +268,16 @@ impl DevStore {
         _user_agent: Option<String>,
         expires_at: DateTime<Utc>,
     ) -> Result<(), AppError> {
+        self.create_session_with_created_at(user_id, token_hash, Utc::now(), expires_at)
+    }
+
+    pub fn create_session_with_created_at(
+        &self,
+        user_id: Uuid,
+        token_hash: [u8; 32],
+        created_at: DateTime<Utc>,
+        expires_at: DateTime<Utc>,
+    ) -> Result<(), AppError> {
         let mut inner = self
             .inner
             .write()
@@ -276,6 +287,7 @@ impl DevStore {
             token_hash,
             DevSession {
                 user_id,
+                created_at,
                 expires_at,
                 revoked_at: None,
             },
@@ -283,10 +295,10 @@ impl DevStore {
         Ok(())
     }
 
-    pub fn get_user_by_session_hash(
+    pub fn get_session_auth_by_hash(
         &self,
         token_hash: &[u8; 32],
-    ) -> Result<Option<AuthUserResponse>, AppError> {
+    ) -> Result<Option<(AuthUserResponse, DateTime<Utc>, DateTime<Utc>)>, AppError> {
         let inner = self
             .inner
             .read()
@@ -305,7 +317,20 @@ impl DevStore {
             return Ok(None);
         }
 
-        Ok(Some(user.to_response()))
+        Ok(Some((
+            user.to_response(),
+            session.created_at,
+            session.expires_at,
+        )))
+    }
+
+    pub fn get_user_by_session_hash(
+        &self,
+        token_hash: &[u8; 32],
+    ) -> Result<Option<AuthUserResponse>, AppError> {
+        Ok(self
+            .get_session_auth_by_hash(token_hash)?
+            .map(|(user, _, _)| user))
     }
 
     pub fn revoke_session_hash(&self, token_hash: &[u8; 32]) -> Result<(), AppError> {

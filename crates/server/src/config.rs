@@ -240,6 +240,8 @@ impl AppConfig {
             });
         }
 
+        validate_public_origins(env, &public_origins)?;
+
         let db_max_connections = match env::var("DB_MAX_CONNECTIONS") {
             Ok(v) if !v.trim().is_empty() => {
                 let parsed: u32 = v.trim().parse().map_err(|_| ConfigError::InvalidValue {
@@ -327,6 +329,29 @@ impl AppConfig {
     }
 }
 
+fn validate_public_origins(env: AppEnv, public_origins: &[String]) -> Result<(), ConfigError> {
+    if matches!(env, AppEnv::Staging | AppEnv::Prod) && public_origins.is_empty() {
+        return Err(ConfigError::MissingVar {
+            var: "PUBLIC_APP_ORIGINS",
+        });
+    }
+
+    for origin in public_origins {
+        let valid = origin
+            .strip_prefix("https://")
+            .or_else(|| origin.strip_prefix("http://"))
+            .is_some_and(|rest| !rest.is_empty() && !rest.contains('/'));
+        if !valid {
+            return Err(ConfigError::InvalidValue {
+                var: "PUBLIC_APP_ORIGINS",
+                value: origin.clone(),
+            });
+        }
+    }
+
+    Ok(())
+}
+
 fn parse_port_env(var: &'static str, default: u16) -> Result<u16, ConfigError> {
     match env::var(var) {
         Ok(raw) if !raw.trim().is_empty() => {
@@ -385,5 +410,41 @@ mod tests {
         assert_eq!(AppEnv::parse("Production").unwrap(), AppEnv::Prod);
         assert_eq!(AppEnv::parse("staging").unwrap(), AppEnv::Staging);
         assert!(AppEnv::parse("unknown").is_err());
+    }
+
+    #[test]
+    fn requires_valid_public_app_origins_in_staging_and_prod() {
+        assert!(validate_public_origins(AppEnv::Dev, &[]).is_ok());
+        assert!(matches!(
+            validate_public_origins(AppEnv::Staging, &[]),
+            Err(ConfigError::MissingVar {
+                var: "PUBLIC_APP_ORIGINS"
+            })
+        ));
+        assert!(matches!(
+            validate_public_origins(AppEnv::Prod, &[]),
+            Err(ConfigError::MissingVar {
+                var: "PUBLIC_APP_ORIGINS"
+            })
+        ));
+        assert!(validate_public_origins(
+            AppEnv::Prod,
+            &["https://kursingo.pl".to_string()]
+        )
+        .is_ok());
+        assert!(matches!(
+            validate_public_origins(AppEnv::Prod, &["kursingo.pl".to_string()]),
+            Err(ConfigError::InvalidValue {
+                var: "PUBLIC_APP_ORIGINS",
+                ..
+            })
+        ));
+        assert!(matches!(
+            validate_public_origins(AppEnv::Staging, &["https://kursingo.pl/path".to_string()]),
+            Err(ConfigError::InvalidValue {
+                var: "PUBLIC_APP_ORIGINS",
+                ..
+            })
+        ));
     }
 }

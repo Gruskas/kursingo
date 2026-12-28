@@ -55,6 +55,11 @@ pub async fn overview(
         failed_or_stale_orders_count: i64,
         reviews_count: i64,
         open_reports_count: i64,
+        active_humans_now: i64,
+        active_bots_now: i64,
+        unique_human_visitors_in_range: i64,
+        human_pageviews_in_range: i64,
+        bot_hits_in_range: i64,
     }
 
     let row = sqlx::query_as::<_, CountsRow>(
@@ -85,7 +90,35 @@ pub async fn overview(
              WHERE payment_status = 'failed'
                 OR (payment_status = 'pending' AND created_at < NOW() - INTERVAL '24 hours')) AS failed_or_stale_orders_count,
             (SELECT (SELECT COUNT(*) FROM activity_reviews) + (SELECT COUNT(*) FROM organizer_reviews))::BIGINT AS reviews_count,
-            (SELECT COUNT(*)::BIGINT FROM moderation_reports WHERE status = 'open') AS open_reports_count",
+            (SELECT COUNT(*)::BIGINT FROM moderation_reports WHERE status = 'open') AS open_reports_count,
+            (SELECT (
+                (SELECT COUNT(DISTINCT user_id)::BIGINT FROM traffic_active_sessions
+                 WHERE NOT is_bot AND user_id IS NOT NULL AND last_seen_at >= NOW() - INTERVAL '5 minutes')
+                +
+                (SELECT COUNT(DISTINCT visitor_hash)::BIGINT FROM traffic_active_sessions
+                 WHERE NOT is_bot AND user_id IS NULL AND last_seen_at >= NOW() - INTERVAL '5 minutes'
+                   AND visitor_hash NOT IN (
+                       SELECT DISTINCT visitor_hash FROM traffic_active_sessions
+                       WHERE NOT is_bot AND user_id IS NOT NULL AND last_seen_at >= NOW() - INTERVAL '5 minutes'
+                   ))
+            ))::BIGINT AS active_humans_now,
+            (SELECT COUNT(DISTINCT visitor_hash)::BIGINT FROM traffic_active_sessions
+             WHERE is_bot AND last_seen_at >= NOW() - INTERVAL '5 minutes') AS active_bots_now,
+            (SELECT (
+                (SELECT COUNT(DISTINCT user_id)::BIGINT FROM traffic_events
+                 WHERE NOT is_bot AND user_id IS NOT NULL AND occurred_at >= NOW() - make_interval(days => $1))
+                +
+                (SELECT COUNT(DISTINCT visitor_hash)::BIGINT FROM traffic_events
+                 WHERE NOT is_bot AND user_id IS NULL AND occurred_at >= NOW() - make_interval(days => $1)
+                   AND visitor_hash NOT IN (
+                       SELECT DISTINCT visitor_hash FROM traffic_events
+                       WHERE NOT is_bot AND user_id IS NOT NULL AND occurred_at >= NOW() - make_interval(days => $1)
+                   ))
+            ))::BIGINT AS unique_human_visitors_in_range,
+            (SELECT COUNT(*)::BIGINT FROM traffic_events
+             WHERE NOT is_bot AND occurred_at >= NOW() - make_interval(days => $1)) AS human_pageviews_in_range,
+            (SELECT COUNT(*)::BIGINT FROM traffic_events
+             WHERE is_bot AND occurred_at >= NOW() - make_interval(days => $1)) AS bot_hits_in_range",
     )
     .bind(range_days as i32)
     .fetch_one(pool)
@@ -127,6 +160,11 @@ pub async fn overview(
         failed_or_stale_orders_count: row.failed_or_stale_orders_count,
         reviews_count: row.reviews_count,
         open_reports_count: row.open_reports_count,
+        active_humans_now: row.active_humans_now,
+        active_bots_now: row.active_bots_now,
+        unique_human_visitors_in_range: row.unique_human_visitors_in_range,
+        human_pageviews_in_range: row.human_pageviews_in_range,
+        bot_hits_in_range: row.bot_hits_in_range,
         recent_audit,
     }))
 }

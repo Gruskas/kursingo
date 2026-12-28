@@ -13,6 +13,7 @@ mod security;
 #[cfg(all(test, feature = "embedded-db"))]
 mod security_qa_tests;
 mod state;
+mod traffic;
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -44,6 +45,7 @@ use crate::routes::engagement as engagement_routes;
 use crate::routes::health::{health_check, readiness_check};
 use crate::routes::marketplace as marketplace_routes;
 use crate::routes::organizer as organizer_routes;
+use crate::routes::traffic as traffic_routes;
 use crate::routes::uploads as upload_routes;
 use crate::state::AppState;
 
@@ -219,6 +221,12 @@ pub(crate) fn build_router(state: AppState) -> Router {
         proxy_hops,
         proxy_cidrs.clone(),
     );
+    let traffic_ingest_limiter = rate_limit::RateLimiter::with_trusted_proxies(
+        if is_dev { 1200 } else { 180 },
+        Duration::from_secs(60),
+        proxy_hops,
+        proxy_cidrs.clone(),
+    );
     let admin_read_limiter = rate_limit::RateLimiter::with_trusted_proxies(
         120,
         Duration::from_secs(60),
@@ -235,6 +243,15 @@ pub(crate) fn build_router(state: AppState) -> Router {
     let router = Router::new()
         .route("/health", get(health_check))
         .route("/health/ready", get(readiness_check))
+        .route(
+            "/api/v1/traffic/event",
+            post(traffic_routes::ingest_event)
+                .route_layer(middleware::from_fn_with_state(
+                    traffic_ingest_limiter,
+                    rate_limit::rate_limit_middleware,
+                ))
+                .layer(DefaultBodyLimit::max(4096)),
+        )
         .route(
             "/api/v1/auth/register",
             post(auth_routes::register).route_layer(middleware::from_fn_with_state(
@@ -717,6 +734,42 @@ fn spawn_expired_token_cleanup(pool: sqlx::PgPool) {
             }
 
             upload_routes::purge_orphan_uploads(&pool).await;
+
+            match sqlx::query(
+                "DELETE FROM traffic_active_sessions WHERE last_seen_at < NOW() - INTERVAL '1 hour'",
+            )
+            .execute(&pool)
+            .await
+            {
+                Ok(res) if res.rows_affected() > 0 => {
+                    tracing::debug!(
+                        deleted = res.rows_affected(),
+                        "purged stale traffic active sessions"
+                    );
+                }
+                Ok(_) => {}
+                Err(err) => {
+                    tracing::warn!(error = ?err, "failed to purge stale traffic active sessions");
+                }
+            }
+
+            match sqlx::query(
+                "DELETE FROM traffic_events WHERE occurred_at < NOW() - INTERVAL '90 days'",
+            )
+            .execute(&pool)
+            .await
+            {
+                Ok(res) if res.rows_affected() > 0 => {
+                    tracing::info!(
+                        deleted = res.rows_affected(),
+                        "purged expired traffic events (>90d)"
+                    );
+                }
+                Ok(_) => {}
+                Err(err) => {
+                    tracing::warn!(error = ?err, "failed to purge expired traffic events");
+                }
+            }
         }
     });
 }

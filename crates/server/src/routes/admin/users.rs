@@ -617,7 +617,8 @@ pub async fn set_user_roles(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// `POST /api/v1/admin/users/{id}/sessions/revoke` — forcefully sign out all active sessions for a user.
+/// `POST /api/v1/admin/users/{id}/sessions/revoke` — forcefully sign out all active sessions for a user
+/// (requires step-up password confirmation).
 pub async fn revoke_user_sessions(
     ctx: AuditContext,
     State(state): State<AppState>,
@@ -627,6 +628,7 @@ pub async fn revoke_user_sessions(
     let pool = require_pg(&state)?;
     let target_id = parse_uuid(&target_id, "użytkownika")?;
     let reason = validate_reason(&payload.reason)?;
+    verify_admin_step_up_password(pool, &state, ctx.actor_id, &payload.current_password).await?;
 
     let mut tx = pool
         .begin()

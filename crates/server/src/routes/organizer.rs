@@ -12,8 +12,8 @@ use axum::{
 use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveDateTime, NaiveTime, Utc};
 use kursingo_shared::{
     auth::{
-        AccountRole, AuthUserResponse, normalize_and_validate_email,
-        normalize_and_validate_optional_phone,
+        AccountRole, AuthUserResponse, contains_forbidden_invisible_chars,
+        normalize_and_validate_email, normalize_and_validate_optional_phone,
     },
     booking::BookingStatus,
     marketplace::{DeliveryModeDto, PriceUnitDto, is_valid_slug},
@@ -384,6 +384,11 @@ fn normalize_profile_update(
     if !(2..=100).contains(&display_name.chars().count()) {
         return Err(AppError::BadRequest(
             "Nazwa organizatora musi mieć od 2 do 100 znaków.".to_string(),
+        ));
+    }
+    if contains_forbidden_invisible_chars(&display_name) {
+        return Err(AppError::BadRequest(
+            "Nazwa organizatora zawiera niedozwolone znaki sterujące.".to_string(),
         ));
     }
 
