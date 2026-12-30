@@ -87,7 +87,7 @@ async function main() {
   const psqlExe = findPsqlExecutable();
   if (!psqlExe) {
     throw new Error(
-      "Nie znaleziono psql (ani w .data/pg-cache, ani w PATH). Uruchom najpierw `just` lub zainstaluj klienta PostgreSQL."
+      "Nie znaleziono psql (ani w .data/pg-cache, ani w PATH). Uruchom najpierw `just dev` lub zainstaluj klienta PostgreSQL."
     );
   }
 

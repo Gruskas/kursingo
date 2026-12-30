@@ -82,6 +82,21 @@ pub struct RegisterRequest {
     /// Optional organizer brand/school name when registering directly as an organizer.
     #[serde(default)]
     pub organization_name: Option<String>,
+    /// Optional organizer activity description (`organizer_profiles.bio`) when registering as an organizer.
+    #[serde(default)]
+    pub organizer_bio: Option<String>,
+    /// Optional public website URL (`organizer_profiles.website_url`) when registering as an organizer.
+    #[serde(default)]
+    pub organizer_website_url: Option<String>,
+    /// Optional public contact email (`organizer_profiles.contact_email`) shown on the organizer profile.
+    #[serde(default)]
+    pub organizer_contact_email: Option<String>,
+    /// Optional Instagram profile URL (`organizer_profiles.instagram_url`) for organizers.
+    #[serde(default)]
+    pub organizer_instagram_url: Option<String>,
+    /// Optional Facebook page URL (`organizer_profiles.facebook_url`) for organizers.
+    #[serde(default)]
+    pub organizer_facebook_url: Option<String>,
     /// Explicit terms & privacy acceptance (`Some(false)` is rejected; `Some(true)` records timestamp).
     #[serde(default)]
     pub accepted_terms: Option<bool>,

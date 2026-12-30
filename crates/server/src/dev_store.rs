@@ -11,10 +11,11 @@ use std::sync::RwLock;
 use chrono::{DateTime, Duration, Utc};
 use kursingo_shared::auth::{AccountRole, AuthUserResponse};
 use kursingo_shared::cities::{find_city_coords, haversine_km, normalize_pl, search_polish_cities};
+use kursingo_shared::commerce::{CancellationPolicyDto, OrganizerAccountType};
 use kursingo_shared::marketplace::{
-    ActivityDetail, ActivityGroupDto, ActivityListResponse, ActivitySessionDto, ActivitySort,
-    ActivitySummary, CategorySummary, CitySuggestion, DeliveryModeDto, NormalizedActivityQuery,
-    OrganizerSummary, PriceUnitDto,
+    ActivityDetail, ActivityGroupDto, ActivityListResponse, ActivityScheduleType,
+    ActivitySessionDto, ActivitySort, ActivitySummary, CategorySummary, CitySuggestion,
+    DeliveryModeDto, NormalizedActivityQuery, OrganizerSummary, PriceUnitDto,
 };
 use uuid::Uuid;
 
@@ -448,6 +449,11 @@ impl DevStore {
                 {
                     return None;
                 }
+                if let Some(stype) = filter.schedule_type
+                    && d.schedule_type != stype
+                {
+                    return None;
+                }
 
                 let distance_km = proximity_origin.and_then(|(olat, olon)| {
                     d.city
@@ -582,20 +588,31 @@ impl DevStore {
                     organizer_slug: d.organizer.slug.clone(),
                     organizer_name: d.organizer.display_name.clone(),
                     organizer_verified: d.organizer.verified,
+                    organizer_account_type: d.organizer.account_type,
                     organizer_average_rating: d.organizer.average_rating,
                     organizer_reviews_count: d.organizer.reviews_count,
                     delivery_mode: d.delivery_mode,
+                    schedule_type: d.schedule_type,
+                    schedule_ends_at: d.schedule_ends_at.clone(),
                     currency: d.currency.clone(),
                     price_minor: d.price_minor,
                     price_unit: d.price_unit,
                     min_age_years: d.min_age_years,
                     max_age_years: d.max_age_years,
                     city: d.city.clone(),
+                    address_line: d.address_line.clone(),
+                    latitude: d.latitude,
+                    longitude: d.longitude,
                     cover_image_url: d.cover_image_url.clone(),
                     is_featured: d.is_featured,
                     next_schedule_label: Some(rec.schedule_label.clone()),
                     active_group_count: d.groups.len() as i64,
                     total_capacity: rec.total_capacity,
+                    cancellation_policy: d.cancellation_policy,
+                    free_cancellation_hours: d.free_cancellation_hours,
+                    sibling_discount_percent: d.sibling_discount_percent,
+                    has_passes: !d.pass_offers.is_empty(),
+                    has_series_enrollment: d.groups.iter().any(|g| g.allow_series_enrollment),
                     average_rating: d.average_rating,
                     reviews_count: d.reviews_count,
                     distance_km,
@@ -659,6 +676,8 @@ fn build_seed_catalog(now: DateTime<Utc>) -> Vec<DevCatalogRecord> {
                         booked_count: 0,
                         seats_left: act.capacity,
                         status: "scheduled".to_string(),
+                        instructor: None,
+                        rescheduled_from_starts_at: None,
                     }
                 })
                 .collect();
@@ -670,8 +689,17 @@ fn build_seed_catalog(now: DateTime<Utc>) -> Vec<DevCatalogRecord> {
                 capacity: act.capacity,
                 starts_on: Some(now.date_naive().to_string()),
                 ends_on: None,
+                instructor: None,
+                allow_single_session_booking: true,
+                allow_series_enrollment: false,
+                series_price_minor: None,
+                series_discount_percent: 0,
+                computed_series_total_minor: None,
+                computed_series_sessions_count: MAX_UPCOMING_SESSIONS as i32,
                 upcoming_sessions,
             };
+
+            let coords = act.city.and_then(find_city_coords);
 
             DevCatalogRecord {
                 detail: ActivityDetail {
@@ -686,14 +714,22 @@ fn build_seed_catalog(now: DateTime<Utc>) -> Vec<DevCatalogRecord> {
                         user_id: None,
                         slug: org.slug.to_string(),
                         display_name: org.display_name.to_string(),
+                        account_type: OrganizerAccountType::Individual,
                         bio: Some(org.bio.to_string()),
                         website_url: None,
                         city: Some(org.city.to_string()),
                         verified: org.verified,
+                        sibling_discount_percent: 0,
                         average_rating: None,
                         reviews_count: 0,
                     },
                     delivery_mode,
+                    schedule_type: match price_unit {
+                        PriceUnitDto::Workshop => ActivityScheduleType::OneTime,
+                        PriceUnitDto::Course => ActivityScheduleType::FixedTerm,
+                        _ => ActivityScheduleType::Recurring,
+                    },
+                    schedule_ends_at: None,
                     locale: "pl".to_string(),
                     available_locales: vec!["pl".to_string()],
                     currency: "PLN".to_string(),
@@ -704,10 +740,19 @@ fn build_seed_catalog(now: DateTime<Utc>) -> Vec<DevCatalogRecord> {
                     country_code: "PL".to_string(),
                     city: act.city.map(str::to_string),
                     address_line: act.address_line.map(str::to_string),
+                    latitude: coords.map(|(lat, _)| lat),
+                    longitude: coords.map(|(_, lon)| lon),
                     timezone: "Europe/Warsaw".to_string(),
                     cover_image_url: act.cover_image_url.map(str::to_string),
                     gallery_images: Vec::new(),
                     is_featured: act.is_featured,
+                    cancellation_policy: CancellationPolicyDto::Standard24h,
+                    free_cancellation_hours: 24,
+                    cancellation_note: None,
+                    sibling_discount_percent: 0,
+                    has_online_meeting_info: false,
+                    online_link_reveal_minutes: 30,
+                    pass_offers: Vec::new(),
                     average_rating: None,
                     reviews_count: 0,
                     groups: vec![group],

@@ -11,6 +11,12 @@ import { Navbar } from '@/components/Navbar';
 import { AccountBookingsTab } from '@/components/account/AccountBookingsTab';
 import { LinkButton, composeButtonClasses } from '@/components/design-system/Button';
 
+const AccountPassesTab = dynamic(
+  () =>
+    import('@/components/account/AccountPassesTab').then(
+      (mod) => mod.AccountPassesTab,
+    ),
+);
 const AccountFavoritesTab = dynamic(
   () =>
     import('@/components/account/AccountFavoritesTab').then(
@@ -59,7 +65,7 @@ import {
 } from '@/providers/AuthProvider';
 import { useLocale } from '@/providers/LocaleProvider';
 
-type AccountTab = 'bookings' | 'favorites' | 'participants' | 'profile';
+type AccountTab = 'bookings' | 'passes' | 'favorites' | 'participants' | 'profile';
 
 interface AccountCacheEntry {
   userId: string;
@@ -78,6 +84,7 @@ if (typeof window !== 'undefined') {
 function tabFromHash(): AccountTab {
   if (typeof window === 'undefined') return 'bookings';
   const hash = window.location.hash.replace(/^#/, '').toLowerCase();
+  if (hash === 'karnety' || hash === 'passes' || hash === 'faktury') return 'passes';
   if (hash === 'ulubione' || hash === 'favorites') return 'favorites';
   if (hash === 'uczestnicy' || hash === 'participants') return 'participants';
   if (hash === 'profil' || hash === 'profile') return 'profile';
@@ -85,6 +92,7 @@ function tabFromHash(): AccountTab {
 }
 
 function hashForTab(tab: AccountTab): string {
+  if (tab === 'passes') return '#karnety';
   if (tab === 'favorites') return '#ulubione';
   if (tab === 'participants') return '#uczestnicy';
   if (tab === 'profile') return '#profil';
@@ -264,7 +272,9 @@ export default function AccountPage() {
     router.push('/');
   };
 
-  const activeBookingsCount = bookings.filter((b) => b.status === 'confirmed').length;
+  const activeBookingsCount = bookings.filter(
+    (b) => b.status === 'confirmed' && !b.archived_at,
+  ).length;
 
   const navItems: Array<{
     id: AccountTab;
@@ -279,6 +289,12 @@ export default function AccountPage() {
       shortLabel: tr('Rezerwacje', 'Bookings'),
       icon: <IconCalendar className="h-4 w-4" />,
       badge: activeBookingsCount,
+    },
+    {
+      id: 'passes',
+      label: tr('Karnety i faktury', 'Passes & invoices'),
+      shortLabel: tr('Karnety', 'Passes'),
+      icon: <IconSparkles className="h-4 w-4" />,
     },
     {
       id: 'favorites',
@@ -467,7 +483,7 @@ export default function AccountPage() {
               {/* Main Workspace */}
               <div className={`min-w-0 space-y-5 ${modeStageClass(auth.modeMotion, '/konto')}`}>
                 {/* Mobile horizontal tab bar */}
-                <div className="grid grid-cols-4 gap-1 rounded-[var(--radius-control)] border border-line bg-surface p-1 shadow-xs lg:hidden">
+                <div className="grid grid-cols-5 gap-1 rounded-[var(--radius-control)] border border-line bg-surface p-1 shadow-xs lg:hidden">
                   {navItems.map((item) => {
                     const active = activeTab === item.id;
                     return (
@@ -522,12 +538,29 @@ export default function AccountPage() {
                     participantCount={participants.length}
                     onReload={() => setReloadTick((v) => v + 1)}
                     onBookingUpdated={(updated) =>
-                      setBookings((prev) =>
-                        prev.map((item) => (item.id === updated.id ? updated : item)),
-                      )
+                      setBookings((prev) => {
+                        const next = prev.map((item) =>
+                          item.id === updated.id ? updated : item,
+                        );
+                        if (accountCache && accountCache.userId === authUserId) {
+                          accountCache = { ...accountCache, bookings: next };
+                        }
+                        return next;
+                      })
+                    }
+                    onBookingRemoved={(removedId) =>
+                      setBookings((prev) => {
+                        const next = prev.filter((item) => item.id !== removedId);
+                        if (accountCache && accountCache.userId === authUserId) {
+                          accountCache = { ...accountCache, bookings: next };
+                        }
+                        return next;
+                      })
                     }
                     onNotify={setNotice}
                   />
+                ) : activeTab === 'passes' ? (
+                  <AccountPassesTab />
                 ) : activeTab === 'favorites' ? (
                   <AccountFavoritesTab onNotify={setNotice} />
                 ) : activeTab === 'participants' ? (

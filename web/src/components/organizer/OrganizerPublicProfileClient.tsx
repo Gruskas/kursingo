@@ -23,16 +23,22 @@ import {
   IconMessage,
   IconPhone,
   IconShieldCheck,
+  IconShoppingCart,
   IconStar,
+  IconUsers,
 } from '@/components/design-system/icons';
 import { Container } from '@/components/design-system/Layout';
 import { errorMessage, getJson, postJson } from '@/lib/api';
+import { useCart } from '@/lib/cart';
 import {
+  accountTypeLabel,
   formatDatePl,
   formatDatetimeLocalPl,
+  formatPriceMinor,
   formatTimeLocalPl,
   initialOf,
   isValidSlug,
+  memberRoleLabel,
   safeWebsiteUrl,
 } from '@/lib/format';
 import { trCurrent } from '@/lib/i18n';
@@ -51,6 +57,7 @@ export default function OrganizerPublicProfileClient({
 }) {
   const auth = useAuth();
   const router = useRouter();
+  const cart = useCart();
   const { locale, tr } = useLocale();
   const params = useParams<{ slug: string }>();
   const slug = params?.slug ?? initialProfile?.slug ?? '';
@@ -312,10 +319,24 @@ export default function OrganizerPublicProfileClient({
                           <h1 className="font-display text-2xl font-bold tracking-[-0.02em] text-ink sm:text-3xl">
                             {profile.display_name}
                           </h1>
+                          {profile.account_type === 'organization' ? (
+                            <Badge tone="brand">
+                              <IconUsers className="h-3.5 w-3.5" />
+                              {accountTypeLabel(profile.account_type, locale)}
+                            </Badge>
+                          ) : null}
                           {profile.verified ? (
                             <Badge tone="success">
                               <IconShieldCheck className="h-3.5 w-3.5" />
                               {tr('Zweryfikowany organizator', 'Verified organizer')}
+                            </Badge>
+                          ) : null}
+                          {(profile.sibling_discount_percent ?? 0) > 0 ? (
+                            <Badge tone="brand">
+                              {tr(
+                                `Zniżka rodzinna -${profile.sibling_discount_percent}%`,
+                                `Sibling discount -${profile.sibling_discount_percent}%`,
+                              )}
                             </Badge>
                           ) : null}
                         </div>
@@ -557,6 +578,130 @@ export default function OrganizerPublicProfileClient({
                       </div>
                     ) : null}
                   </Card>
+
+                  {(profile.team_members?.length ?? 0) > 0 &&
+                  (profile.account_type === 'organization' ||
+                    (profile.team_members?.length ?? 0) > 1) ? (
+                    <Card padding="md" className="space-y-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <h2 className="font-display text-lg font-bold text-ink">
+                          {tr('Zespół i prowadzący', 'Team & instructors')}
+                        </h2>
+                        <Badge tone="outline">
+                          {profile.team_members?.length ?? 0}
+                        </Badge>
+                      </div>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        {(profile.team_members ?? []).map((member) => (
+                          <div
+                            key={member.id}
+                            className="flex items-start gap-3 rounded-xl border border-line bg-canvas p-3.5"
+                          >
+                            {member.avatar_url ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                src={member.avatar_url}
+                                alt={member.display_name}
+                                className="h-11 w-11 shrink-0 rounded-full object-cover"
+                              />
+                            ) : (
+                              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-brand-100 font-display text-sm font-bold text-brand-700">
+                                {initialOf(member.display_name)}
+                              </div>
+                            )}
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <p className="text-sm font-semibold text-ink">
+                                  {member.display_name}
+                                </p>
+                                <Badge tone="neutral" className="text-[10px]">
+                                  {memberRoleLabel(member.role, locale)}
+                                </Badge>
+                              </div>
+                              {member.title ? (
+                                <p className="mt-0.5 text-xs font-medium text-brand-600">
+                                  {member.title}
+                                </p>
+                              ) : null}
+                              {member.bio ? (
+                                <p className="mt-1.5 text-xs leading-relaxed text-ink-secondary">
+                                  {member.bio}
+                                </p>
+                              ) : null}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </Card>
+                  ) : null}
+
+                  {(profile.pass_offers?.length ?? 0) > 0 ? (
+                    <Card padding="md" className="space-y-4">
+                      <h2 className="font-display text-lg font-bold text-ink">
+                        {tr('Karnety i pakiety', 'Activity passes & packs')}
+                      </h2>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        {(profile.pass_offers ?? []).map((offer) => {
+                          const creditsText =
+                            offer.pass_kind === 'unlimited'
+                              ? tr('Bez limitu (OPEN)', 'Unlimited (OPEN)')
+                              : tr(`${offer.total_credits ?? 0} wejść`, `${offer.total_credits ?? 0} credits`);
+                          const inCart = cart.hasPass(offer.id, null);
+                          return (
+                            <div
+                              key={offer.id}
+                              className="flex flex-col justify-between gap-3 rounded-xl border border-line bg-canvas p-4"
+                            >
+                              <div>
+                                <div className="flex items-start justify-between gap-2">
+                                  <p className="font-display text-sm font-semibold text-ink">
+                                    {offer.name}
+                                  </p>
+                                  <span className="shrink-0 font-display text-sm font-bold tabular-nums text-brand-600">
+                                    {formatPriceMinor(offer.price_minor, offer.currency, locale)}
+                                  </span>
+                                </div>
+                                <p className="mt-1 text-xs text-ink-secondary">
+                                  {creditsText} · {offer.validity_days} {tr('dni', 'days')}
+                                  {offer.activity_title ? ` · ${offer.activity_title}` : ''}
+                                </p>
+                                {offer.description ? (
+                                  <p className="mt-1.5 text-xs text-ink-muted">{offer.description}</p>
+                                ) : null}
+                              </div>
+                              {inCart ? (
+                                <LinkButton href="/koszyk" variant="primary" size="sm" fullWidth>
+                                  <IconShoppingCart className="h-3.5 w-3.5" />
+                                  {tr('W koszyku', 'In cart')}
+                                </LinkButton>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    cart.addPass({
+                                      passOfferId: offer.id,
+                                      passTitle: offer.name,
+                                      passSummary: `${creditsText} · ${offer.validity_days} ${tr('dni', 'days')}`,
+                                      activityId: offer.activity_id,
+                                      activitySlug: offer.activity_slug,
+                                      organizerName: profile.display_name,
+                                      organizerSlug: profile.slug,
+                                      priceMinor: offer.price_minor,
+                                      currency: offer.currency,
+                                    })
+                                  }
+                                  className={composeButtonClasses('soft', 'sm', true)}
+                                >
+                                  <IconShoppingCart className="h-3.5 w-3.5" />
+                                  {tr('Dodaj karnet do koszyka', 'Add pass to cart')}
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </Card>
+                  ) : null}
 
                   <OrganizerReviewsSection
                     slug={profile.slug}

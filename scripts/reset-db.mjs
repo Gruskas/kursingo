@@ -82,7 +82,7 @@ async function main() {
   const psqlExe = findPsqlExecutable();
   if (!psqlExe) {
     throw new Error(
-      "Nie znaleziono psql (ani w .data/pg-cache, ani w PATH). Uruchom najpierw `just` lub zainstaluj klienta PostgreSQL."
+      "Nie znaleziono psql (ani w .data/pg-cache, ani w PATH). Uruchom najpierw `just dev` lub zainstaluj klienta PostgreSQL."
     );
   }
 
@@ -116,12 +116,19 @@ TRUNCATE TABLE
     chat_messages,
     chat_thread_members,
     chat_threads,
+    promo_code_redemptions,
+    promo_codes,
+    pass_ledger,
     bookings,
+    series_enrollments,
+    user_passes,
+    pass_offers,
     orders,
     activity_sessions,
     activity_groups,
     activity_images,
     activities,
+    organizer_members,
     organizer_profiles,
     participants,
     password_reset_tokens,
@@ -139,7 +146,7 @@ COMMIT;
   }
   if (result.status !== 0) {
     throw new Error(
-      `Czyszczenie bazy nie powiodlo sie (kod wyjscia psql: ${result.status ?? "unknown"}). Upewnij sie, ze PostgreSQL / \`just\` dziala.`
+      `Czyszczenie bazy nie powiodlo sie (kod wyjscia psql: ${result.status ?? "unknown"}). Upewnij sie, ze PostgreSQL / \`just dev\` dziala.`
     );
   }
 

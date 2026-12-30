@@ -5,7 +5,7 @@
  * bookings, favorites, chats, and verified reviews via the live Kursingo API
  * (`scripts/seed-catalog.json`).
  *
- * Requires the Kursingo API server to be running (e.g. via `just` or `just api`).
+ * Requires the Kursingo API server to be running (e.g. via `just dev` or `just api`).
  *
  * Usage:
  *   node scripts/seed-db.mjs [--api-origin <url>] [--password <pass>] [--catalog <path>] [--docker] [--database-url <url>] [--keep-legacy-locked-seed]
@@ -274,7 +274,7 @@ async function main() {
     health = await invokeApiJson("GET", "/health");
     console.log(`[seed] API gotowe (status: ${health.status}, env: ${health.environment})`);
   } catch {
-    throw new Error(`API nie odpowiada pod ${apiOrigin}. Uruchom najpierw \`just\` lub \`just api\`.`);
+    throw new Error(`API nie odpowiada pod ${apiOrigin}. Uruchom najpierw \`just dev\` lub \`just api\`.`);
   }
   if (health?.environment && health.environment !== "dev") {
     throw new Error(

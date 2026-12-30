@@ -11,6 +11,8 @@ mod rate_limit;
 mod routes;
 mod security;
 #[cfg(all(test, feature = "embedded-db"))]
+mod commerce_org_qa_tests;
+#[cfg(all(test, feature = "embedded-db"))]
 mod security_qa_tests;
 mod state;
 mod traffic;
@@ -41,10 +43,13 @@ use crate::routes::auth as auth_routes;
 use crate::routes::avatar as avatar_routes;
 use crate::routes::bookings as booking_routes;
 use crate::routes::chat as chat_routes;
+use crate::routes::commerce as commerce_routes;
 use crate::routes::engagement as engagement_routes;
 use crate::routes::health::{health_check, readiness_check};
 use crate::routes::marketplace as marketplace_routes;
+use crate::routes::org_team as org_team_routes;
 use crate::routes::organizer as organizer_routes;
+use crate::routes::schedule as schedule_routes;
 use crate::routes::traffic as traffic_routes;
 use crate::routes::uploads as upload_routes;
 use crate::state::AppState;
@@ -123,7 +128,7 @@ async fn main() -> anyhow::Result<()> {
             {
                 anyhow::bail!(
                     "Brak DATABASE_URL w trybie dev, a ta binarka została zbudowana bez feature 'embedded-db'. \
-                     Uruchom aplikację przez `just` (lub `node scripts/dev.mjs`) albo `cargo run -p kursingo-server --features embedded-db`, \
+                     Uruchom aplikację przez `just dev` (lub `node scripts/dev.mjs`) albo `cargo run -p kursingo-server --features embedded-db`, \
                      ustaw DATABASE_URL w .env, albo jawnie włącz ALLOW_IN_MEMORY_DB=1 (tylko do testów)."
                 );
             }
@@ -132,8 +137,11 @@ async fn main() -> anyhow::Result<()> {
 
     let pool_for_shutdown = pool.clone();
 
+    let cities_cache = Arc::new(tokio::sync::RwLock::new(None));
+
     if let Some(cleanup_pool) = pool.clone() {
-        spawn_expired_token_cleanup(cleanup_pool);
+        spawn_expired_token_cleanup(cleanup_pool.clone());
+        spawn_expired_activity_archiver(cleanup_pool, cities_cache.clone());
     }
 
     let (chat_events, _) = tokio::sync::broadcast::channel(512);
@@ -147,7 +155,7 @@ async fn main() -> anyhow::Result<()> {
         account_auth_limiter: rate_limit::RateLimiter::new(8, Duration::from_secs(900)),
         sse_connections: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
         session_revocations,
-        cities_cache: Arc::new(tokio::sync::RwLock::new(None)),
+        cities_cache,
     };
 
     let router = build_router(app_state);
@@ -409,6 +417,13 @@ pub(crate) fn build_router(state: AppState) -> Router {
             )),
         )
         .route(
+            "/api/v1/bookings/quote",
+            post(commerce_routes::quote_checkout).route_layer(middleware::from_fn_with_state(
+                action_limiter.clone(),
+                rate_limit::rate_limit_middleware,
+            )),
+        )
+        .route(
             "/api/v1/bookings/checkout",
             post(booking_routes::checkout_cart).route_layer(middleware::from_fn_with_state(
                 action_limiter.clone(),
@@ -422,7 +437,30 @@ pub(crate) fn build_router(state: AppState) -> Router {
                 rate_limit::rate_limit_middleware,
             )),
         )
+        .route(
+            "/api/v1/bookings/{id}/archive",
+            post(booking_routes::archive_booking).route_layer(middleware::from_fn_with_state(
+                action_limiter.clone(),
+                rate_limit::rate_limit_middleware,
+            )),
+        )
+        .route(
+            "/api/v1/bookings/{id}/unarchive",
+            post(booking_routes::unarchive_booking).route_layer(middleware::from_fn_with_state(
+                action_limiter.clone(),
+                rate_limit::rate_limit_middleware,
+            )),
+        )
+        .route(
+            "/api/v1/bookings/{id}",
+            delete(booking_routes::delete_booking).route_layer(middleware::from_fn_with_state(
+                action_limiter.clone(),
+                rate_limit::rate_limit_middleware,
+            )),
+        )
         .route("/api/v1/orders", get(booking_routes::list_orders))
+        .route("/api/v1/orders/{id}", get(commerce_routes::get_order_detail))
+        .route("/api/v1/passes", get(commerce_routes::list_user_passes))
         .route("/api/v1/chat/events", get(chat_routes::chat_events_stream))
         .route("/api/v1/chat/threads", get(chat_routes::list_threads))
         .route("/api/v1/chat/unread", get(chat_routes::unread_count))
@@ -523,6 +561,90 @@ pub(crate) fn build_router(state: AppState) -> Router {
             "/api/v1/participants/{id}",
             put(account_routes::update_participant)
                 .delete(account_routes::delete_participant)
+                .route_layer(middleware::from_fn_with_state(
+                    action_limiter.clone(),
+                    rate_limit::rate_limit_middleware,
+                )),
+        )
+        .route(
+            "/api/v1/organizer/workspaces",
+            get(org_team_routes::list_workspaces),
+        )
+        .route(
+            "/api/v1/organizer/team",
+            get(org_team_routes::list_team),
+        )
+        .route(
+            "/api/v1/organizer/team",
+            post(org_team_routes::add_team_member).route_layer(middleware::from_fn_with_state(
+                action_limiter.clone(),
+                rate_limit::rate_limit_middleware,
+            )),
+        )
+        .route(
+            "/api/v1/organizer/team/{member_id}",
+            put(org_team_routes::update_team_member)
+                .delete(org_team_routes::remove_team_member)
+                .route_layer(middleware::from_fn_with_state(
+                    action_limiter.clone(),
+                    rate_limit::rate_limit_middleware,
+                )),
+        )
+        .route(
+            "/api/v1/organizer/schedule",
+            get(schedule_routes::get_schedule),
+        )
+        .route(
+            "/api/v1/organizer/sessions/{session_id}/reschedule",
+            post(schedule_routes::reschedule_session).route_layer(
+                middleware::from_fn_with_state(
+                    action_limiter.clone(),
+                    rate_limit::rate_limit_middleware,
+                ),
+            ),
+        )
+        .route(
+            "/api/v1/organizer/sessions/{session_id}/cancel",
+            post(schedule_routes::cancel_session).route_layer(middleware::from_fn_with_state(
+                action_limiter.clone(),
+                rate_limit::rate_limit_middleware,
+            )),
+        )
+        .route(
+            "/api/v1/organizer/passes",
+            get(commerce_routes::list_organizer_passes),
+        )
+        .route(
+            "/api/v1/organizer/passes",
+            post(commerce_routes::create_pass_offer).route_layer(middleware::from_fn_with_state(
+                action_limiter.clone(),
+                rate_limit::rate_limit_middleware,
+            )),
+        )
+        .route(
+            "/api/v1/organizer/passes/{id}",
+            put(commerce_routes::update_pass_offer)
+                .delete(commerce_routes::delete_pass_offer)
+                .route_layer(middleware::from_fn_with_state(
+                    action_limiter.clone(),
+                    rate_limit::rate_limit_middleware,
+                )),
+        )
+        .route(
+            "/api/v1/organizer/promos",
+            get(commerce_routes::list_organizer_promos),
+        )
+        .route(
+            "/api/v1/organizer/promos",
+            post(commerce_routes::create_promo_code).route_layer(middleware::from_fn_with_state(
+                action_limiter.clone(),
+                rate_limit::rate_limit_middleware,
+            )),
+        )
+        .route(
+            "/api/v1/organizer/promos/{id}",
+            put(commerce_routes::update_promo_code)
+                .delete(commerce_routes::delete_promo_code)
                 .route_layer(middleware::from_fn_with_state(
                     action_limiter.clone(),
                     rate_limit::rate_limit_middleware,
@@ -692,6 +814,33 @@ pub(crate) fn build_router(state: AppState) -> Router {
                 HeaderValue::from_static("max-age=31536000; includeSubDomains"),
             ))
     }
+}
+
+/// Periodically auto-archives expired `one_time` and `fixed_term` published activities.
+fn spawn_expired_activity_archiver(
+    pool: sqlx::PgPool,
+    cities_cache: Arc<tokio::sync::RwLock<Option<state::CitiesCacheEntry>>>,
+) {
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        let mut interval = tokio::time::interval(Duration::from_secs(60));
+        loop {
+            interval.tick().await;
+            match marketplace_routes::archive_expired_activities(&pool).await {
+                Ok(archived) if archived > 0 => {
+                    tracing::info!(
+                        archived,
+                        "auto-archived expired one-time and fixed-term activities"
+                    );
+                    *cities_cache.write().await = None;
+                }
+                Ok(_) => {}
+                Err(err) => {
+                    tracing::warn!(error = ?err, "failed to auto-archive expired activities");
+                }
+            }
+        }
+    });
 }
 
 /// Periodically purges expired sessions and password reset tokens from PostgreSQL.

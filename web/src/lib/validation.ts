@@ -405,6 +405,121 @@ export function normalizeAndValidateOptionalOrganizationName(
   return { ok: true, value: trimmed };
 }
 
+export const MAX_ORGANIZER_BIO_CHARS = 5000;
+
+export function normalizeAndValidateOrganizerBio(
+  raw: string,
+  required = true,
+): ValidationResult<string | null> {
+  const trimmed = raw.trim();
+  if (trimmed === '') {
+    if (!required) return { ok: true, value: null };
+    return {
+      ok: false,
+      error: trCurrent(
+        'Opisz krótko swoją działalność (co prowadzisz i dla kogo).',
+        'Briefly describe your classes and activities.',
+      ),
+    };
+  }
+  const length = Array.from(trimmed).length;
+  if (required && length < 10) {
+    return {
+      ok: false,
+      error: trCurrent(
+        'Opis działalności powinien mieć co najmniej 10 znaków.',
+        'Description must be at least 10 characters long.',
+      ),
+    };
+  }
+  if (length > MAX_ORGANIZER_BIO_CHARS) {
+    return {
+      ok: false,
+      error: trCurrent(
+        'Opis działalności może mieć maksymalnie 5 000 znaków.',
+        'Description can be at most 5,000 characters long.',
+      ),
+    };
+  }
+  return { ok: true, value: trimmed };
+}
+
+export function normalizeAndValidateOptionalHttpUrl(
+  raw: string,
+  fieldLabelPl: string,
+  fieldLabelEn: string,
+  allowedDomains?: readonly string[],
+): ValidationResult<string | null> {
+  const trimmed = raw.trim();
+  if (trimmed === '') return { ok: true, value: null };
+  if (/\s/.test(trimmed)) {
+    return {
+      ok: false,
+      error: trCurrent(
+        `Adres ${fieldLabelPl} nie może zawierać spacji.`,
+        `${fieldLabelEn} URL cannot contain spaces.`,
+      ),
+    };
+  }
+  const hasExplicitScheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed);
+  const candidate = hasExplicitScheme ? trimmed : `https://${trimmed}`;
+  if (Array.from(candidate).length > 300) {
+    return {
+      ok: false,
+      error: trCurrent(
+        `Adres ${fieldLabelPl} jest za długi (maks. 300 znaków).`,
+        `${fieldLabelEn} URL is too long (max 300 characters).`,
+      ),
+    };
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(candidate);
+  } catch {
+    return {
+      ok: false,
+      error: trCurrent(
+        `Podaj poprawny adres ${fieldLabelPl} (np. https://...).`,
+        `Enter a valid ${fieldLabelEn} URL (e.g. https://...).`,
+      ),
+    };
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return {
+      ok: false,
+      error: trCurrent(
+        `Adres ${fieldLabelPl} musi zaczynać się od http:// lub https://.`,
+        `${fieldLabelEn} URL must start with http:// or https://.`,
+      ),
+    };
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (!host || !host.includes('.') || host.startsWith('.') || host.endsWith('.')) {
+    return {
+      ok: false,
+      error: trCurrent(
+        `Podaj poprawny adres ${fieldLabelPl}.`,
+        `Enter a valid ${fieldLabelEn} URL.`,
+      ),
+    };
+  }
+  if (allowedDomains && allowedDomains.length > 0) {
+    const matches = allowedDomains.some(
+      (domain) => host === domain || host.endsWith(`.${domain}`),
+    );
+    if (!matches) {
+      return {
+        ok: false,
+        error: trCurrent(
+          `Adres ${fieldLabelPl} musi wskazywać oficjalną domenę serwisu.`,
+          `${fieldLabelEn} URL must point to the official domain.`,
+        ),
+      };
+    }
+  }
+  return { ok: true, value: candidate };
+}
+
 export function normalizeChatMessage(raw: string): ValidationResult<string> {
   const trimmed = raw.trim();
   if (trimmed === '') {

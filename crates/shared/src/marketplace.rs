@@ -3,6 +3,10 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::commerce::{
+    CancellationPolicyDto, OrganizerAccountType, PassOfferDto, PublicInstructorDto,
+};
+
 pub const DEFAULT_PAGE: u32 = 1;
 pub const DEFAULT_PER_PAGE: u32 = 12;
 pub const MAX_PER_PAGE: u32 = 48;
@@ -32,6 +36,38 @@ impl DeliveryModeDto {
             "in_person" => Some(Self::InPerson),
             "online" => Some(Self::Online),
             "hybrid" => Some(Self::Hybrid),
+            _ => None,
+        }
+    }
+}
+
+/// Schedule lifecycle type exposed by public marketplace and organizer endpoints.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ActivityScheduleType {
+    /// Single-date event/workshop that auto-archives after it ends.
+    OneTime,
+    /// Ongoing recurring classes (tutoring, dance, sports, etc.) without a fixed end date.
+    #[default]
+    Recurring,
+    /// Fixed-term course/program that auto-archives after finishing.
+    FixedTerm,
+}
+
+impl ActivityScheduleType {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::OneTime => "one_time",
+            Self::Recurring => "recurring",
+            Self::FixedTerm => "fixed_term",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "one_time" => Some(Self::OneTime),
+            "recurring" => Some(Self::Recurring),
+            "fixed_term" => Some(Self::FixedTerm),
             _ => None,
         }
     }
@@ -113,10 +149,14 @@ pub struct OrganizerSummary {
     pub user_id: Option<String>,
     pub slug: String,
     pub display_name: String,
+    #[serde(default)]
+    pub account_type: OrganizerAccountType,
     pub bio: Option<String>,
     pub website_url: Option<String>,
     pub city: Option<String>,
     pub verified: bool,
+    #[serde(default)]
+    pub sibling_discount_percent: i16,
     #[serde(default)]
     pub average_rating: Option<f64>,
     #[serde(default)]
@@ -136,21 +176,43 @@ pub struct ActivitySummary {
     pub organizer_name: String,
     pub organizer_verified: bool,
     #[serde(default)]
+    pub organizer_account_type: OrganizerAccountType,
+    #[serde(default)]
     pub organizer_average_rating: Option<f64>,
     #[serde(default)]
     pub organizer_reviews_count: i64,
     pub delivery_mode: DeliveryModeDto,
+    #[serde(default)]
+    pub schedule_type: ActivityScheduleType,
+    #[serde(default)]
+    pub schedule_ends_at: Option<String>,
     pub currency: String,
     pub price_minor: i64,
     pub price_unit: PriceUnitDto,
     pub min_age_years: Option<i16>,
     pub max_age_years: Option<i16>,
     pub city: Option<String>,
+    #[serde(default)]
+    pub address_line: Option<String>,
+    #[serde(default)]
+    pub latitude: Option<f64>,
+    #[serde(default)]
+    pub longitude: Option<f64>,
     pub cover_image_url: Option<String>,
     pub is_featured: bool,
     pub next_schedule_label: Option<String>,
     pub active_group_count: i64,
     pub total_capacity: i64,
+    #[serde(default)]
+    pub cancellation_policy: CancellationPolicyDto,
+    #[serde(default)]
+    pub free_cancellation_hours: i32,
+    #[serde(default)]
+    pub sibling_discount_percent: i16,
+    #[serde(default)]
+    pub has_passes: bool,
+    #[serde(default)]
+    pub has_series_enrollment: bool,
     #[serde(default)]
     pub average_rating: Option<f64>,
     #[serde(default)]
@@ -171,6 +233,10 @@ pub struct ActivitySessionDto {
     /// Remaining seats (`capacity - booked_count`, clamped at zero).
     pub seats_left: i32,
     pub status: String,
+    #[serde(default)]
+    pub instructor: Option<PublicInstructorDto>,
+    #[serde(default)]
+    pub rescheduled_from_starts_at: Option<String>,
 }
 
 /// Active group offered under an activity.
@@ -182,7 +248,25 @@ pub struct ActivityGroupDto {
     pub capacity: i32,
     pub starts_on: Option<String>,
     pub ends_on: Option<String>,
+    #[serde(default)]
+    pub instructor: Option<PublicInstructorDto>,
+    #[serde(default = "default_true_mp")]
+    pub allow_single_session_booking: bool,
+    #[serde(default)]
+    pub allow_series_enrollment: bool,
+    #[serde(default)]
+    pub series_price_minor: Option<i64>,
+    #[serde(default)]
+    pub series_discount_percent: i16,
+    #[serde(default)]
+    pub computed_series_total_minor: Option<i64>,
+    #[serde(default)]
+    pub computed_series_sessions_count: i32,
     pub upcoming_sessions: Vec<ActivitySessionDto>,
+}
+
+const fn default_true_mp() -> bool {
+    true
 }
 
 /// Full activity detail returned by `GET /api/v1/activities/{slug}`.
@@ -197,6 +281,10 @@ pub struct ActivityDetail {
     pub category_name: String,
     pub organizer: OrganizerSummary,
     pub delivery_mode: DeliveryModeDto,
+    #[serde(default)]
+    pub schedule_type: ActivityScheduleType,
+    #[serde(default)]
+    pub schedule_ends_at: Option<String>,
     pub locale: String,
     #[serde(default)]
     pub available_locales: Vec<String>,
@@ -208,11 +296,29 @@ pub struct ActivityDetail {
     pub country_code: String,
     pub city: Option<String>,
     pub address_line: Option<String>,
+    #[serde(default)]
+    pub latitude: Option<f64>,
+    #[serde(default)]
+    pub longitude: Option<f64>,
     pub timezone: String,
     pub cover_image_url: Option<String>,
     #[serde(default)]
     pub gallery_images: Vec<String>,
     pub is_featured: bool,
+    #[serde(default)]
+    pub cancellation_policy: CancellationPolicyDto,
+    #[serde(default)]
+    pub free_cancellation_hours: i32,
+    #[serde(default)]
+    pub cancellation_note: Option<String>,
+    #[serde(default)]
+    pub sibling_discount_percent: i16,
+    #[serde(default)]
+    pub has_online_meeting_info: bool,
+    #[serde(default)]
+    pub online_link_reveal_minutes: i32,
+    #[serde(default)]
+    pub pass_offers: Vec<PassOfferDto>,
     #[serde(default)]
     pub average_rating: Option<f64>,
     #[serde(default)]
@@ -251,6 +357,8 @@ pub struct PublicOrganizerProfile {
     pub slug: String,
     pub display_name: String,
     #[serde(default)]
+    pub account_type: OrganizerAccountType,
+    #[serde(default)]
     pub tagline: Option<String>,
     pub bio: Option<String>,
     pub website_url: Option<String>,
@@ -266,10 +374,16 @@ pub struct PublicOrganizerProfile {
     #[serde(default)]
     pub facebook_url: Option<String>,
     pub verified: bool,
+    #[serde(default)]
+    pub sibling_discount_percent: i16,
     pub avatar_url: Option<String>,
     pub average_rating: Option<f64>,
     pub reviews_count: i64,
     pub activities: Vec<ActivitySummary>,
+    #[serde(default)]
+    pub team_members: Vec<PublicInstructorDto>,
+    #[serde(default)]
+    pub pass_offers: Vec<PassOfferDto>,
     #[serde(default)]
     pub user_id: Option<String>,
     #[serde(default)]
@@ -445,6 +559,7 @@ pub struct ActivityListQuery {
     pub lon: Option<f64>,
     pub radius_km: Option<u16>,
     pub delivery_mode: Option<DeliveryModeDto>,
+    pub schedule_type: Option<ActivityScheduleType>,
     pub min_price_minor: Option<i64>,
     pub max_price_minor: Option<i64>,
     pub age: Option<i16>,
@@ -471,6 +586,7 @@ pub struct NormalizedActivityQuery {
     pub origin_coords: Option<(f64, f64)>,
     pub radius_km: Option<u16>,
     pub delivery_mode: Option<DeliveryModeDto>,
+    pub schedule_type: Option<ActivityScheduleType>,
     pub min_price_minor: Option<i64>,
     pub max_price_minor: Option<i64>,
     pub age: Option<i16>,
@@ -603,6 +719,7 @@ impl ActivityListQuery {
             origin_coords,
             radius_km: self.radius_km,
             delivery_mode,
+            schedule_type: self.schedule_type,
             min_price_minor: self.min_price_minor,
             max_price_minor: self.max_price_minor,
             age: self.age,
@@ -697,6 +814,7 @@ mod tests {
             q: Some("  tenis  ".to_string()),
             category: Some(" SPORT ".to_string()),
             city: Some(" Online ".to_string()),
+            schedule_type: Some(ActivityScheduleType::OneTime),
             per_page: Some(200),
             page: Some(0),
             ..Default::default()
@@ -707,6 +825,11 @@ mod tests {
         assert_eq!(normalized.category_slug.as_deref(), Some("sport"));
         assert_eq!(normalized.city, None);
         assert_eq!(normalized.delivery_mode, Some(DeliveryModeDto::Online));
+        assert_eq!(normalized.schedule_type, Some(ActivityScheduleType::OneTime));
+        assert_eq!(ActivityScheduleType::parse("fixed_term"), Some(ActivityScheduleType::FixedTerm));
+        assert_eq!(ActivityScheduleType::parse("recurring"), Some(ActivityScheduleType::Recurring));
+        assert_eq!(ActivityScheduleType::parse("one_time"), Some(ActivityScheduleType::OneTime));
+        assert_eq!(ActivityScheduleType::parse("unknown"), None);
         assert_eq!(normalized.page, 1);
         assert_eq!(normalized.per_page, MAX_PER_PAGE);
         assert_eq!(normalized.sort, ActivitySort::Featured);

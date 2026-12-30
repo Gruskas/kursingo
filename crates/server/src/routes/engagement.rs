@@ -16,12 +16,15 @@ use chrono::{DateTime, Utc};
 use kursingo_shared::{
     admin::CreateModerationReportRequest,
     auth::AccountRole,
+    commerce::{
+        CancellationPolicyDto, OrganizationMemberRole, OrganizerAccountType, PublicInstructorDto,
+    },
     marketplace::{
-        ActivityReviewDto, ActivityReviewsResponse, ActivitySummary, DeliveryModeDto,
-        FavoriteIdsResponse, FavoriteListResponse, OrganizerReviewDto, OrganizerReviewsResponse,
-        PriceUnitDto, PublicOrganizerProfile, PublicOrganizerReview, PublicOrganizerSession,
-        ReplyReviewRequest, UpsertReviewRequest, WaitlistEntryDto, WaitlistJoinRequest,
-        WaitlistListResponse, is_valid_slug,
+        ActivityReviewDto, ActivityReviewsResponse, ActivityScheduleType, ActivitySummary,
+        DeliveryModeDto, FavoriteIdsResponse, FavoriteListResponse, OrganizerReviewDto,
+        OrganizerReviewsResponse, PriceUnitDto, PublicOrganizerProfile, PublicOrganizerReview,
+        PublicOrganizerSession, ReplyReviewRequest, UpsertReviewRequest, WaitlistEntryDto,
+        WaitlistJoinRequest, WaitlistListResponse, is_valid_slug,
     },
 };
 use serde_json::json;
@@ -32,7 +35,8 @@ use crate::{
     auth::extractors::{AuthenticatedUser, resolve_optional_user},
     config::AppEnv,
     error::AppError,
-    routes::marketplace::{LocaleQuery, resolve_locale},
+    routes::commerce::load_public_pass_offers_for_organizer,
+    routes::marketplace::{ACTIVE_SCHEDULE_SQL, LocaleQuery, resolve_locale},
     state::AppState,
 };
 
@@ -67,18 +71,29 @@ struct ActivityCardRow {
     organizer_slug: String,
     organizer_name: String,
     organizer_verified: bool,
+    organizer_account_type: String,
     delivery_mode: String,
+    schedule_type: String,
+    schedule_ends_at: Option<DateTime<Utc>>,
     currency: String,
     price_minor: i64,
     price_unit: String,
     min_age_years: Option<i16>,
     max_age_years: Option<i16>,
     city: Option<String>,
+    address_line: Option<String>,
+    latitude: Option<f64>,
+    longitude: Option<f64>,
     cover_image_url: Option<String>,
     is_featured: bool,
     next_schedule_label: Option<String>,
     active_group_count: i64,
     total_capacity: i64,
+    cancellation_policy: String,
+    free_cancellation_hours: i32,
+    sibling_discount_percent: i16,
+    has_passes: bool,
+    has_series_enrollment: bool,
     average_rating: Option<f64>,
     reviews_count: i64,
     organizer_average_rating: Option<f64>,
@@ -100,20 +115,33 @@ fn map_card_row(row: ActivityCardRow) -> Result<ActivitySummary, AppError> {
         organizer_slug: row.organizer_slug,
         organizer_name: row.organizer_name,
         organizer_verified: row.organizer_verified,
+        organizer_account_type: OrganizerAccountType::parse(&row.organizer_account_type)
+            .unwrap_or(OrganizerAccountType::Individual),
         organizer_average_rating: row.organizer_average_rating,
         organizer_reviews_count: row.organizer_reviews_count,
         delivery_mode,
+        schedule_type: ActivityScheduleType::parse(&row.schedule_type).unwrap_or_default(),
+        schedule_ends_at: row.schedule_ends_at.map(|ts| ts.to_rfc3339()),
         currency: row.currency,
         price_minor: row.price_minor,
         price_unit,
         min_age_years: row.min_age_years,
         max_age_years: row.max_age_years,
         city: row.city,
+        address_line: row.address_line,
+        latitude: row.latitude,
+        longitude: row.longitude,
         cover_image_url: row.cover_image_url,
         is_featured: row.is_featured,
         next_schedule_label: row.next_schedule_label,
         active_group_count: row.active_group_count,
         total_capacity: row.total_capacity,
+        cancellation_policy: CancellationPolicyDto::parse(&row.cancellation_policy)
+            .unwrap_or(CancellationPolicyDto::Standard24h),
+        free_cancellation_hours: row.free_cancellation_hours,
+        sibling_discount_percent: row.sibling_discount_percent,
+        has_passes: row.has_passes,
+        has_series_enrollment: row.has_series_enrollment,
         average_rating: row.average_rating,
         reviews_count: row.reviews_count,
         distance_km: None,
@@ -131,18 +159,34 @@ SELECT
     o.slug AS organizer_slug,
     o.display_name AS organizer_name,
     (o.verified_at IS NOT NULL) AS organizer_verified,
+    o.account_type AS organizer_account_type,
     a.delivery_mode,
+    a.schedule_type,
+    a.schedule_ends_at,
     a.currency,
     a.price_minor,
     a.price_unit,
     a.min_age_years,
     a.max_age_years,
     a.city,
+    a.address_line,
+    COALESCE(a.latitude, cc.latitude) AS latitude,
+    COALESCE(a.longitude, cc.longitude) AS longitude,
     a.cover_image_url,
     a.is_featured,
     COALESCE(g_agg.next_schedule_label, NULL) AS next_schedule_label,
     COALESCE(g_agg.active_group_count, 0)::BIGINT AS active_group_count,
     COALESCE(g_agg.total_capacity, 0)::BIGINT AS total_capacity,
+    a.cancellation_policy,
+    a.free_cancellation_hours,
+    GREATEST(a.sibling_discount_percent, o.sibling_discount_percent) AS sibling_discount_percent,
+    EXISTS(
+        SELECT 1 FROM pass_offers po
+        WHERE po.organizer_id = o.id
+          AND po.is_active = TRUE
+          AND (po.activity_id IS NULL OR po.activity_id = a.id)
+    ) AS has_passes,
+    COALESCE(g_agg.has_series_enrollment, FALSE) AS has_series_enrollment,
     r_agg.average_rating,
     COALESCE(r_agg.reviews_count, 0)::BIGINT AS reviews_count,
     org_r_agg.organizer_average_rating,
@@ -150,6 +194,8 @@ SELECT
 FROM activities a
 INNER JOIN categories c ON c.id = a.category_id
 INNER JOIN organizer_profiles o ON o.id = a.organizer_id
+LEFT JOIN city_coordinates cc
+    ON cc.normalized_name = normalize_pl_search(COALESCE(a.city, ''))
 LEFT JOIN activity_translations at_req
     ON at_req.activity_id = a.id AND at_req.locale = $2
 LEFT JOIN category_translations t_req
@@ -160,6 +206,7 @@ LEFT JOIN LATERAL (
     SELECT
         COUNT(*)::BIGINT AS active_group_count,
         COALESCE(SUM(g.capacity), 0)::BIGINT AS total_capacity,
+        BOOL_OR(g.allow_series_enrollment) AS has_series_enrollment,
         (
             SELECT g2.schedule_label
             FROM activity_groups g2
@@ -205,6 +252,7 @@ struct PublicOrganizerRow {
     user_id: Uuid,
     slug: String,
     display_name: String,
+    account_type: String,
     tagline: Option<String>,
     bio: Option<String>,
     website_url: Option<String>,
@@ -215,10 +263,21 @@ struct PublicOrganizerRow {
     instagram_url: Option<String>,
     facebook_url: Option<String>,
     verified: bool,
+    sibling_discount_percent: i16,
     avatar_url: Option<String>,
     average_rating: Option<f64>,
     reviews_count: i64,
     created_at: DateTime<Utc>,
+}
+
+#[derive(sqlx::FromRow)]
+struct PublicTeamMemberRow {
+    id: Uuid,
+    display_name: String,
+    title: Option<String>,
+    bio: Option<String>,
+    avatar_url: Option<String>,
+    role: String,
 }
 
 #[derive(sqlx::FromRow)]
@@ -262,6 +321,7 @@ pub async fn get_public_organizer(
             o.user_id,
             o.slug,
             o.display_name,
+            o.account_type,
             o.tagline,
             o.bio,
             o.website_url,
@@ -272,6 +332,7 @@ pub async fn get_public_organizer(
             o.instagram_url,
             o.facebook_url,
             (o.verified_at IS NOT NULL) AS verified,
+            o.sibling_discount_percent,
             u.avatar_url,
             r_agg.average_rating,
             COALESCE(r_agg.reviews_count, 0)::BIGINT AS reviews_count,
@@ -305,11 +366,11 @@ pub async fn get_public_organizer(
 
     let sql = format!(
         "{CARD_SELECT_PREFIX}
-         WHERE a.organizer_id = $1 AND a.status = 'published'
+         WHERE a.organizer_id = $1 AND a.status = 'published' AND {ACTIVE_SCHEDULE_SQL}
          ORDER BY a.is_featured DESC, a.published_at DESC NULLS LAST, a.created_at DESC"
     );
 
-    let (rows, participants_count, session_rows, review_rows) = tokio::try_join!(
+    let (rows, participants_count, session_rows, review_rows, team_rows, pass_offers) = tokio::try_join!(
         async {
             sqlx::query_as::<_, ActivityCardRow>(sqlx::AssertSqlSafe(sql))
                 .bind(org.id)
@@ -392,7 +453,45 @@ pub async fn get_public_organizer(
             .await
             .map_err(|err| AppError::Internal(err.into()))
         },
+        async {
+            sqlx::query_as::<_, PublicTeamMemberRow>(
+                "SELECT
+                    om.id,
+                    om.display_name,
+                    om.title,
+                    om.bio,
+                    COALESCE(om.avatar_url, u.avatar_url) AS avatar_url,
+                    om.role
+                 FROM organizer_members om
+                 LEFT JOIN users u ON u.id = om.user_id
+                 WHERE om.organizer_id = $1
+                   AND om.status = 'active'
+                   AND om.is_public = TRUE
+                 ORDER BY
+                    CASE om.role WHEN 'owner' THEN 0 WHEN 'manager' THEN 1 ELSE 2 END ASC,
+                    om.created_at ASC
+                 LIMIT 30",
+            )
+            .bind(org.id)
+            .fetch_all(pool)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))
+        },
+        load_public_pass_offers_for_organizer(pool, org.id),
     )?;
+
+    let team_members = team_rows
+        .into_iter()
+        .map(|row| PublicInstructorDto {
+            id: row.id.to_string(),
+            display_name: row.display_name,
+            title: row.title,
+            bio: row.bio,
+            avatar_url: row.avatar_url,
+            role: OrganizationMemberRole::parse(&row.role)
+                .unwrap_or(OrganizationMemberRole::Instructor),
+        })
+        .collect();
 
     let mut activities = Vec::with_capacity(rows.len());
     for row in rows {
@@ -429,6 +528,8 @@ pub async fn get_public_organizer(
     let mut resp = Json(PublicOrganizerProfile {
         slug: org.slug,
         display_name: org.display_name,
+        account_type: OrganizerAccountType::parse(&org.account_type)
+            .unwrap_or(OrganizerAccountType::Individual),
         tagline: org.tagline,
         bio: org.bio,
         website_url: org.website_url,
@@ -439,10 +540,13 @@ pub async fn get_public_organizer(
         instagram_url: org.instagram_url,
         facebook_url: org.facebook_url,
         verified: org.verified,
+        sibling_discount_percent: org.sibling_discount_percent,
         avatar_url: org.avatar_url,
         average_rating: org.average_rating,
         reviews_count: org.reviews_count,
         activities,
+        team_members,
+        pass_offers,
         user_id: Some(org.user_id.to_string()),
         member_since: Some(org.created_at.to_rfc3339()),
         participants_count,
@@ -1218,7 +1322,7 @@ pub async fn list_favorite_ids(
     let pool = require_pg(&state)?;
     let user_id = Uuid::parse_str(&user.id).map_err(|err| AppError::Internal(err.into()))?;
 
-    let ids: Vec<Uuid> = sqlx::query_scalar(
+    let fav_ids_sql = format!(
         "SELECT f.activity_id
          FROM user_favorites f
          INNER JOIN activities a ON a.id = f.activity_id
@@ -1226,13 +1330,15 @@ pub async fn list_favorite_ids(
          INNER JOIN users ou ON ou.id = o.user_id AND ou.is_active = TRUE
          WHERE f.user_id = $1
            AND a.status = 'published'
+           AND {ACTIVE_SCHEDULE_SQL}
            AND o.verification_status NOT IN ('suspended', 'rejected')
-         ORDER BY f.created_at DESC",
-    )
-    .bind(user_id)
-    .fetch_all(pool)
-    .await
-    .map_err(|err| AppError::Internal(err.into()))?;
+         ORDER BY f.created_at DESC"
+    );
+    let ids: Vec<Uuid> = sqlx::query_scalar(sqlx::AssertSqlSafe(fav_ids_sql))
+        .bind(user_id)
+        .fetch_all(pool)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
 
     Ok(Json(FavoriteIdsResponse {
         activity_ids: ids.into_iter().map(|id| id.to_string()).collect(),
@@ -1255,6 +1361,7 @@ pub async fn list_favorites(
          INNER JOIN users ou ON ou.id = o.user_id AND ou.is_active = TRUE
          WHERE uf.user_id = $1
            AND a.status = 'published'
+           AND {ACTIVE_SCHEDULE_SQL}
            AND o.verification_status NOT IN ('suspended', 'rejected')
          ORDER BY uf.created_at DESC
          LIMIT 200"

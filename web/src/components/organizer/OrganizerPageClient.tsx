@@ -15,10 +15,13 @@ import { Container } from '@/components/design-system/Layout';
 import {
   IconActivity,
   IconBriefcase,
+  IconCalendar,
   IconCheck,
   IconCheckCircle,
+  IconChevronDown,
   IconChevronRight,
   IconCopy,
+  IconCreditCard,
   IconExternalLink,
   IconLayers,
   IconMessage,
@@ -34,8 +37,11 @@ import {
   ActivitiesCatalogView,
   ActivityWorkspaceView,
 } from '@/components/organizer/ActivityPanels';
+import { OrganizationTeamPanel } from '@/components/organizer/OrganizationTeamPanel';
+import { PassesAndPromosPanel } from '@/components/organizer/PassesAndPromosPanel';
 import { OrganizerProfileView } from '@/components/organizer/ProfileSection';
 import { RosterPanel } from '@/components/organizer/RosterPanel';
+import { ScheduleCalendarPanel } from '@/components/organizer/ScheduleCalendarPanel';
 import {
   RecentActivityCard,
   StudioKpiGrid,
@@ -49,8 +55,20 @@ import {
   statusTone,
   type ActivityForm,
 } from '@/components/organizer/shared';
-import { ApiError, errorMessage, getJson, putJson } from '@/lib/api';
-import { activityStatusLabelPl, initialOf } from '@/lib/format';
+import {
+  ApiError,
+  errorMessage,
+  getActiveOrganizerWorkspaceId,
+  getJson,
+  putJson,
+  setActiveOrganizerWorkspaceId,
+} from '@/lib/api';
+import {
+  accountTypeLabel,
+  activityStatusLabelPl,
+  initialOf,
+  memberRoleLabel,
+} from '@/lib/format';
 
 const ActivityEditor = dynamic(
   () =>
@@ -65,8 +83,11 @@ import type {
   OrganizerActivityListResponse,
   OrganizerActivitySummary,
   OrganizerDashboardResponse,
+  OrganizerMemberListResponse,
   OrganizerProfileDto,
   OrganizerRosterResponse,
+  OrganizerWorkspaceListResponse,
+  OrganizerWorkspaceSummary,
 } from '@/lib/types';
 import {
   modeNavFadeClass,
@@ -75,13 +96,23 @@ import {
 } from '@/providers/AuthProvider';
 import { useLocale } from '@/providers/LocaleProvider';
 
-type OrganizerNav = 'overview' | 'activities' | 'roster' | 'profile';
+type OrganizerNav =
+  | 'overview'
+  | 'schedule'
+  | 'activities'
+  | 'roster'
+  | 'commerce'
+  | 'team'
+  | 'profile';
 
 interface OrganizerStudioCache {
   userId: string;
+  workspaceId: string | null;
   profile: OrganizerProfileDto;
   activities: OrganizerActivitySummary[];
   categories: CategorySummary[];
+  team: OrganizerMemberListResponse | null;
+  workspaces: OrganizerWorkspaceSummary[];
 }
 
 let organizerStudioCache: OrganizerStudioCache | null = null;
@@ -235,8 +266,14 @@ export default function OrganizerPage() {
     router.prefetch('/konto');
   }, [router]);
 
+  const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>(() =>
+    getActiveOrganizerWorkspaceId(),
+  );
+
   const cachedStudio =
-    auth.user && organizerStudioCache?.userId === auth.user.id
+    auth.user &&
+    organizerStudioCache?.userId === auth.user.id &&
+    organizerStudioCache?.workspaceId === activeWorkspaceId
       ? organizerStudioCache
       : null;
 
@@ -249,6 +286,12 @@ export default function OrganizerPage() {
   );
   const [categories, setCategories] = useState<CategorySummary[]>(
     () => cachedStudio?.categories ?? [],
+  );
+  const [team, setTeam] = useState<OrganizerMemberListResponse | null>(
+    () => cachedStudio?.team ?? null,
+  );
+  const [workspaces, setWorkspaces] = useState<OrganizerWorkspaceSummary[]>(
+    () => cachedStudio?.workspaces ?? [],
   );
   const [loading, setLoading] = useState(() => !cachedStudio);
   const [loadError, setLoadError] = useState<LoadIssue | null>(null);
@@ -287,10 +330,15 @@ export default function OrganizerPage() {
     const userId = auth.user.id;
     setLoadError(null);
 
-    if (organizerStudioCache?.userId === userId) {
+    if (
+      organizerStudioCache?.userId === userId &&
+      organizerStudioCache?.workspaceId === activeWorkspaceId
+    ) {
       setProfile(organizerStudioCache.profile);
       setActivities(organizerStudioCache.activities);
       setCategories(organizerStudioCache.categories);
+      setTeam(organizerStudioCache.team);
+      setWorkspaces(organizerStudioCache.workspaces);
       setLoading(false);
     } else if (!profile) {
       setLoading(true);
@@ -300,18 +348,36 @@ export default function OrganizerPage() {
       getJson<OrganizerProfileDto>('/api/v1/organizer/profile'),
       getJson<OrganizerActivityListResponse>('/api/v1/organizer/activities'),
       getJson<CategorySummary[]>('/api/v1/categories'),
+      getJson<OrganizerMemberListResponse>('/api/v1/organizer/team').catch(() => null),
+      getJson<OrganizerWorkspaceListResponse>('/api/v1/organizer/workspaces').catch(() => ({
+        items: [],
+      })),
     ])
-      .then(([loadedProfile, loadedActivities, loadedCategories]) => {
+      .then(([loadedProfile, loadedActivities, loadedCategories, loadedTeam, loadedWorkspaces]) => {
         if (!active) return;
+        const wsItems = loadedWorkspaces.items ?? [];
+        if (
+          activeWorkspaceId &&
+          wsItems.length > 0 &&
+          !wsItems.some((w) => w.organizer_id === activeWorkspaceId)
+        ) {
+          setActiveOrganizerWorkspaceId(null);
+          setActiveWorkspaceId(null);
+        }
         organizerStudioCache = {
           userId,
+          workspaceId: activeWorkspaceId,
           profile: loadedProfile,
           activities: loadedActivities.items,
           categories: loadedCategories,
+          team: loadedTeam,
+          workspaces: wsItems,
         };
         setProfile(loadedProfile);
         setActivities(loadedActivities.items);
         setCategories(loadedCategories);
+        setTeam(loadedTeam);
+        setWorkspaces(wsItems);
       })
       .catch((error: unknown) => {
         if (active) setLoadError(toLoadIssue(error));
@@ -324,7 +390,7 @@ export default function OrganizerPage() {
       active = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allowed, reload]);
+  }, [allowed, reload, activeWorkspaceId]);
 
   useEffect(() => {
     if (!allowed) return;
@@ -346,7 +412,25 @@ export default function OrganizerPage() {
     return () => {
       active = false;
     };
-  }, [allowed, reload]);
+  }, [allowed, reload, activeWorkspaceId]);
+
+  const myRole = team?.my_role ?? profile?.member_role ?? 'owner';
+  const canManageCatalog = myRole === 'owner' || myRole === 'manager';
+  const teamMembers = team?.items ?? [];
+
+  const switchWorkspace = (nextOrganizerId: string) => {
+    setActiveOrganizerWorkspaceId(nextOrganizerId);
+    setActiveWorkspaceId(nextOrganizerId);
+    organizerStudioCache = null;
+    setProfile(null);
+    setSelected(null);
+    setRoster(null);
+    setRosterActivityId(null);
+    setDashboard(null);
+    setNav('overview');
+    setNotice(null);
+    setReload((v) => v + 1);
+  };
 
   const copyActivitiesLink = async () => {
     if (!profile?.slug || typeof window === 'undefined') return;
@@ -432,7 +516,14 @@ export default function OrganizerPage() {
       return;
     }
 
-    if (tabParam === 'activities' || tabParam === 'profile' || tabParam === 'overview') {
+    if (
+      tabParam === 'activities' ||
+      tabParam === 'profile' ||
+      tabParam === 'overview' ||
+      tabParam === 'schedule' ||
+      tabParam === 'commerce' ||
+      tabParam === 'team'
+    ) {
       setNav(tabParam);
       window.history.replaceState(null, '', '/organizer');
     } else if (tabParam === 'roster') {
@@ -526,6 +617,13 @@ export default function OrganizerPage() {
       icon: <IconActivity className="h-4 w-4" />,
     },
     {
+      id: 'schedule',
+      label: tr('Kalendarz', 'Schedule'),
+      shortLabel: tr('Kalendarz', 'Schedule'),
+      icon: <IconCalendar className="h-4 w-4" />,
+      badge: stats.sessions,
+    },
+    {
       id: 'activities',
       label: tr('Zajęcia', 'Activities'),
       shortLabel: tr('Zajęcia', 'Activities'),
@@ -539,12 +637,33 @@ export default function OrganizerPage() {
       icon: <IconUsers className="h-4 w-4" />,
       badge: stats.bookings,
     },
+    ...(canManageCatalog
+      ? [
+          {
+            id: 'commerce' as const,
+            label: tr('Karnety i rabaty', 'Passes & promos'),
+            shortLabel: tr('Karnety', 'Passes'),
+            icon: <IconCreditCard className="h-4 w-4" />,
+          },
+        ]
+      : []),
     {
-      id: 'profile',
-      label: tr('Profil organizatora', 'Organizer profile'),
-      shortLabel: tr('Profil', 'Profile'),
-      icon: <IconUser className="h-4 w-4" />,
+      id: 'team',
+      label: tr('Organizacja i zespół', 'Org & team'),
+      shortLabel: tr('Zespół', 'Team'),
+      icon: <IconBriefcase className="h-4 w-4" />,
+      badge: teamMembers.length > 1 ? teamMembers.length : undefined,
     },
+    ...(canManageCatalog
+      ? [
+          {
+            id: 'profile' as const,
+            label: tr('Profil organizatora', 'Organizer profile'),
+            shortLabel: tr('Profil', 'Profile'),
+            icon: <IconUser className="h-4 w-4" />,
+          },
+        ]
+      : []),
   ];
 
   const handleNavClick = (id: OrganizerNav) => {
@@ -640,8 +759,49 @@ export default function OrganizerPage() {
                       <p className="truncate text-xs text-ink-secondary">
                         {profile?.city ?? auth.user.email}
                       </p>
+                      <div className="mt-1 flex flex-wrap items-center gap-1">
+                        {profile?.account_type === 'organization' ? (
+                          <span className="inline-flex items-center rounded-full bg-brand-100 px-2 py-0.5 text-[10px] font-semibold text-brand-700">
+                            {accountTypeLabel('organization', locale)}
+                          </span>
+                        ) : null}
+                        {myRole !== 'owner' ? (
+                          <span className="inline-flex items-center rounded-full bg-surface-subtle px-2 py-0.5 text-[10px] font-semibold text-ink-secondary">
+                            {memberRoleLabel(myRole, locale)}
+                          </span>
+                        ) : null}
+                      </div>
                     </div>
                   </div>
+
+                  {/* Organization Workspace Switcher (when user belongs to 2+ organizations/profiles) */}
+                  {workspaces.length > 1 ? (
+                    <div className="mt-3">
+                      <label
+                        htmlFor="org-workspace-switcher"
+                        className="block text-[10px] font-semibold uppercase tracking-wider text-ink-muted"
+                      >
+                        {tr('Aktywna przestrzeń', 'Active workspace')}
+                      </label>
+                      <div className="relative mt-1">
+                        <select
+                          id="org-workspace-switcher"
+                          value={profile?.id ?? activeWorkspaceId ?? workspaces[0]?.organizer_id ?? ''}
+                          onChange={(e) => switchWorkspace(e.target.value)}
+                          className="h-9 w-full appearance-none rounded-lg border border-line-strong bg-canvas px-2.5 pr-8 text-xs font-semibold text-ink focus:border-brand-500 focus-ring cursor-pointer"
+                        >
+                          {workspaces.map((ws) => (
+                            <option key={ws.organizer_id} value={ws.organizer_id}>
+                              {ws.display_name} ({memberRoleLabel(ws.role, locale)})
+                            </option>
+                          ))}
+                        </select>
+                        <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-ink-muted">
+                          <IconChevronDown className="h-3.5 w-3.5" />
+                        </span>
+                      </div>
+                    </div>
+                  ) : null}
 
                   {/* Workspace switcher */}
                   <ModeSwitcherPill
@@ -654,15 +814,17 @@ export default function OrganizerPage() {
 
                   {/* Lower sidebar section fades cleanly while header & pill stay pinned */}
                   <div className={modeNavFadeClass(auth.modeMotion, '/organizer')}>
-                    <button
-                      type="button"
-                      disabled={loading}
-                      onClick={startNewActivity}
-                      className={composeButtonClasses('primary', 'sm', true, 'mt-3')}
-                    >
-                      <IconPlus className="h-4 w-4" />
-                      {tr('Nowe zajęcia', 'New activity')}
-                    </button>
+                    {canManageCatalog ? (
+                      <button
+                        type="button"
+                        disabled={loading}
+                        onClick={startNewActivity}
+                        className={composeButtonClasses('primary', 'sm', true, 'mt-3')}
+                      >
+                        <IconPlus className="h-4 w-4" />
+                        {tr('Nowe zajęcia', 'New activity')}
+                      </button>
+                    ) : null}
 
                     {/* Desktop Nav */}
                     <nav
@@ -757,7 +919,7 @@ export default function OrganizerPage() {
               {/* Main Studio Content */}
               <div className={`min-w-0 space-y-5 ${modeStageClass(auth.modeMotion, '/organizer')}`}>
                 {/* Mobile horizontal nav */}
-                <div className="grid grid-cols-4 gap-1 rounded-[var(--radius-control)] border border-line bg-surface p-1 shadow-xs lg:hidden">
+                <div className="flex gap-1 overflow-x-auto rounded-[var(--radius-control)] border border-line bg-surface p-1 shadow-xs lg:hidden">
                   {navItems.map((item) => {
                     const active = nav === item.id;
                     return (
@@ -765,14 +927,14 @@ export default function OrganizerPage() {
                         key={item.id}
                         type="button"
                         onClick={() => handleNavClick(item.id)}
-                        className={`inline-flex items-center justify-center gap-1 rounded-lg px-2 py-2 text-xs font-medium transition-colors cursor-pointer ${
+                        className={`inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors cursor-pointer ${
                           active
                             ? 'bg-brand-500 text-white shadow-xs'
                             : 'text-ink-secondary hover:bg-surface-subtle hover:text-ink'
                         }`}
                       >
                         {item.icon}
-                        <span className="truncate">{item.shortLabel}</span>
+                        <span>{item.shortLabel}</span>
                       </button>
                     );
                   })}
@@ -828,14 +990,16 @@ export default function OrganizerPage() {
                           <IconMessage className="h-4 w-4" />
                           {tr('Wiadomości', 'Messages')}
                         </LinkButton>
-                        <button
-                          type="button"
-                          onClick={startNewActivity}
-                          className={composeButtonClasses('primary', 'sm', false)}
-                        >
-                          <IconPlus className="h-4 w-4" />
-                          {tr('Nowe zajęcia', 'New activity')}
-                        </button>
+                        {canManageCatalog ? (
+                          <button
+                            type="button"
+                            onClick={startNewActivity}
+                            className={composeButtonClasses('primary', 'sm', false)}
+                          >
+                            <IconPlus className="h-4 w-4" />
+                            {tr('Nowe zajęcia', 'New activity')}
+                          </button>
+                        ) : null}
                       </div>
                     </div>
 
@@ -979,6 +1143,40 @@ export default function OrganizerPage() {
                       )}
                     </Card>
                   </div>
+                ) : nav === 'schedule' ? (
+                  <ScheduleCalendarPanel
+                    activities={activities}
+                    teamMembers={teamMembers}
+                    myRole={myRole}
+                    onOpenRoster={(id) => openGlobalRoster(id)}
+                    onOpenActivity={(id) => openActivityWorkspace(id)}
+                    onNotify={setNotice}
+                    onScheduleMutated={() => setReload((v) => v + 1)}
+                  />
+                ) : nav === 'commerce' ? (
+                  <PassesAndPromosPanel
+                    activities={activities}
+                    myRole={myRole}
+                    onNotify={setNotice}
+                  />
+                ) : nav === 'team' ? (
+                  <OrganizationTeamPanel
+                    profile={profile}
+                    team={team}
+                    loading={loading}
+                    onTeamChanged={(updatedTeam) => {
+                      setTeam(updatedTeam);
+                      if (organizerStudioCache) {
+                        organizerStudioCache = { ...organizerStudioCache, team: updatedTeam };
+                      }
+                    }}
+                    onProfileChanged={(updatedProfile) => {
+                      setProfile(updatedProfile);
+                      organizerStudioCache = null;
+                      setReload((v) => v + 1);
+                    }}
+                    onNotify={setNotice}
+                  />
                 ) : nav === 'activities' ? (
                   detailLoading ? (
                     <div className="space-y-4">
@@ -988,6 +1186,8 @@ export default function OrganizerPage() {
                   ) : selected ? (
                     <ActivityWorkspaceView
                       detail={selected}
+                      teamMembers={teamMembers}
+                      canManageCatalog={canManageCatalog}
                       roster={roster}
                       rosterLoading={rosterLoading}
                       rosterError={rosterError}
@@ -1015,6 +1215,7 @@ export default function OrganizerPage() {
                     <ActivitiesCatalogView
                       activities={activities}
                       statusBusy={statusBusy}
+                      canManageCatalog={canManageCatalog}
                       onNewActivity={startNewActivity}
                       onSelectActivity={openActivityWorkspace}
                       onEditActivity={startEditActivity}
@@ -1046,17 +1247,19 @@ export default function OrganizerPage() {
                     onAvatarChanged={(updatedUser) => auth.updateUser(() => updatedUser)}
                     onNotify={setNotice}
                     onSaved={(updated) => {
-                      auth.updateUser((u) => ({
-                        ...u,
-                        display_name: updated.display_name,
-                      }));
-                      setProfile(updated);
-                      if (organizerStudioCache && organizerStudioCache.userId === auth.user?.id) {
-                        organizerStudioCache = {
-                          ...organizerStudioCache,
-                          profile: updated,
-                        };
+                      const activeWs = workspaces.find((w) => w.organizer_id === updated.id);
+                      if (
+                        (!activeWs || activeWs.is_owner) &&
+                        updated.account_type !== 'organization'
+                      ) {
+                        auth.updateUser((u) => ({
+                          ...u,
+                          display_name: updated.display_name,
+                        }));
                       }
+                      setProfile(updated);
+                      organizerStudioCache = null;
+                      setReload((v) => v + 1);
                       setNotice({
                         isError: false,
                         message: tr(

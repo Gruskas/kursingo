@@ -1,6 +1,7 @@
 'use client';
 
 import { Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 
@@ -13,16 +14,35 @@ import { Button, composeButtonClasses } from '@/components/design-system/Button'
 import { Card } from '@/components/design-system/Card';
 import {
   IconChevronDown,
+  IconLayers,
   IconLocate,
+  IconMapPin,
   IconSearch,
   IconX,
 } from '@/components/design-system/icons';
+
+const SearchMap = dynamic(
+  () => import('@/components/SearchMap').then((mod) => mod.SearchMap),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="h-[560px] w-full animate-pulse rounded-[var(--radius-card)] border border-line bg-surface-subtle" />
+    ),
+  },
+);
+
+type SearchViewMode = 'list' | 'split' | 'map';
 import { Container } from '@/components/design-system/Layout';
 import { encodeQuery, errorMessage, getJson } from '@/lib/api';
-import { deliveryModeLabelPl, resultsCountLabel } from '@/lib/format';
+import {
+  deliveryModeLabelPl,
+  resultsCountLabel,
+  scheduleTypeLabelPl,
+} from '@/lib/format';
 import { translateCategoryName, trCurrent } from '@/lib/i18n';
 import type {
   ActivityListResponse,
+  ActivityScheduleType,
   CategorySummary,
   DeliveryModeDto,
 } from '@/lib/types';
@@ -32,6 +52,7 @@ const PER_PAGE = 12;
 
 const SORT_SLUGS = ['featured', 'nearest', 'newest', 'price_asc', 'price_desc'] as const;
 const DELIVERY_SLUGS = ['', 'in_person', 'online', 'hybrid'] as const;
+const SCHEDULE_TYPE_SLUGS = ['', 'one_time', 'recurring', 'fixed_term'] as const;
 const WEEKDAY_SLUGS = ['', '1', '2', '3', '4', '5', '6', '7'] as const;
 const RADIUS_VALUES = ['5', '10', '15', '20', '50', '75', '100'] as const;
 
@@ -46,6 +67,7 @@ interface Filters {
   radiusKm: string;
   category: string;
   deliveryMode: string;
+  scheduleType: string;
   maxPrice: string;
   dayOfWeek: string;
   dateFrom: string;
@@ -76,6 +98,10 @@ function readFilters(params: URLSearchParams): Filters {
   const deliveryMode = (DELIVERY_SLUGS as readonly string[]).includes(deliveryRaw)
     ? deliveryRaw
     : '';
+  const scheduleRaw = params.get('schedule_type') ?? '';
+  const scheduleType = (SCHEDULE_TYPE_SLUGS as readonly string[]).includes(scheduleRaw)
+    ? scheduleRaw
+    : '';
   const dowRaw = params.get('day_of_week') ?? '';
   const dayOfWeek = (WEEKDAY_SLUGS as readonly string[]).includes(dowRaw)
     ? dowRaw
@@ -98,6 +124,7 @@ function readFilters(params: URLSearchParams): Filters {
     radiusKm,
     category: params.get('category') ?? '',
     deliveryMode,
+    scheduleType,
     maxPrice: params.get('max_price') ?? '',
     dayOfWeek,
     dateFrom: params.get('date_from') ?? '',
@@ -134,6 +161,7 @@ function filterPairs(filters: Filters, forApi: boolean): Array<[string, string]>
 
   if (filters.category) pairs.push(['category', filters.category]);
   if (filters.deliveryMode) pairs.push(['delivery_mode', filters.deliveryMode]);
+  if (filters.scheduleType) pairs.push(['schedule_type', filters.scheduleType]);
   if (filters.maxPrice.trim()) {
     const minor = parseZlotyToMinor(filters.maxPrice);
     if (minor !== null) {
@@ -208,6 +236,13 @@ function SearchContent({
     ['hybrid', tr('Hybrydowo', 'Hybrid')],
   ];
 
+  const scheduleTypeOptions: Array<[string, string]> = [
+    ['', tr('Wszystkie typy', 'All schedule types')],
+    ['one_time', tr('Jednorazowe', 'One-time')],
+    ['recurring', tr('Powtarzalne', 'Recurring')],
+    ['fixed_term', tr('Na czas określony', 'Fixed-term')],
+  ];
+
   const weekdayOptions: Array<[string, string]> = [
     ['', tr('Dowolny dzień', 'Any day')],
     ['1', tr('Poniedziałek', 'Monday')],
@@ -229,6 +264,7 @@ function SearchContent({
   const [radiusKm, setRadiusKm] = useState(filters.radiusKm);
   const [category, setCategory] = useState(filters.category);
   const [deliveryMode, setDeliveryMode] = useState(filters.deliveryMode);
+  const [scheduleType, setScheduleType] = useState(filters.scheduleType);
   const [maxPrice, setMaxPrice] = useState(filters.maxPrice);
   const [dayOfWeek, setDayOfWeek] = useState(filters.dayOfWeek);
   const [dateFrom, setDateFrom] = useState(filters.dateFrom);
@@ -253,6 +289,8 @@ function SearchContent({
     () => !(initialResponse && initialQueryKey === urlKey),
   );
   const [reload, setReload] = useState(0);
+  const [viewMode, setViewMode] = useState<SearchViewMode>('list');
+  const [hoveredActivityId, setHoveredActivityId] = useState<string | null>(null);
 
   useEffect(() => {
     if (initialCategories && initialCategories.length > 0) return;
@@ -277,6 +315,7 @@ function SearchContent({
     setRadiusKm(next.radiusKm);
     setCategory(next.category);
     setDeliveryMode(next.deliveryMode);
+    setScheduleType(next.scheduleType);
     setMaxPrice(next.maxPrice);
     setDayOfWeek(next.dayOfWeek);
     setDateFrom(next.dateFrom);
@@ -343,6 +382,7 @@ function SearchContent({
     radiusKm,
     category,
     deliveryMode,
+    scheduleType,
     maxPrice: maxPrice.trim(),
     dayOfWeek,
     dateFrom,
@@ -455,6 +495,7 @@ function SearchContent({
     Boolean(filters.radiusKm) ||
     Boolean(filters.category) ||
     Boolean(filters.deliveryMode) ||
+    Boolean(filters.scheduleType) ||
     Boolean(filters.maxPrice) ||
     Boolean(filters.dayOfWeek) ||
     Boolean(filters.dateFrom) ||
@@ -654,8 +695,8 @@ function SearchContent({
                 </div>
               </div>
 
-              {/* Row 2: Secondary filters — delivery mode, age, max price, weekday, date range, availability, sort */}
-              <div className="grid gap-2 border-t border-line pt-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-[0.85fr_0.55fr_0.75fr_0.85fr_0.85fr_0.85fr_auto_0.95fr] xl:items-center">
+              {/* Row 2: Secondary filters — delivery mode, schedule type, age, max price, weekday, date range, availability, sort */}
+              <div className="grid gap-2 border-t border-line pt-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-[0.8fr_0.9fr_0.5fr_0.7fr_0.8fr_0.8fr_0.8fr_auto_0.9fr] xl:items-center">
                 <div className="relative">
                   <label htmlFor="search-delivery" className="sr-only">
                     {tr('Forma zajęć', 'Delivery mode')}
@@ -688,6 +729,29 @@ function SearchContent({
                     className="h-9 w-full cursor-pointer appearance-none rounded-[var(--radius-control)] border border-line-strong bg-canvas px-3 pr-8 text-xs text-ink focus:border-brand-500 focus-ring"
                   >
                     {deliveryOptions.map(([value, label]) => (
+                      <option key={value || 'all'} value={value}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                  <IconChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted" />
+                </div>
+
+                <div className="relative">
+                  <label htmlFor="search-schedule-type" className="sr-only">
+                    {tr('Typ zajęć', 'Schedule type')}
+                  </label>
+                  <select
+                    id="search-schedule-type"
+                    value={scheduleType}
+                    onChange={(event) => {
+                      const val = event.target.value;
+                      setScheduleType(val);
+                      applyFilters({ ...currentFilters(), scheduleType: val });
+                    }}
+                    className="h-9 w-full cursor-pointer appearance-none rounded-[var(--radius-control)] border border-line-strong bg-canvas px-3 pr-8 text-xs text-ink focus:border-brand-500 focus-ring"
+                  >
+                    {scheduleTypeOptions.map(([value, label]) => (
                       <option key={value || 'all'} value={value}>
                         {label}
                       </option>
@@ -884,6 +948,25 @@ function SearchContent({
                     {deliveryModeLabelPl(filters.deliveryMode as DeliveryModeDto, locale)}
                   </Badge>
                 ) : null}
+                {filters.scheduleType ? (
+                  <Badge tone="outline">
+                    {tr('Typ:', 'Type:')}{' '}
+                    {scheduleTypeLabelPl(
+                      filters.scheduleType as ActivityScheduleType,
+                      locale,
+                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        applyFilters({ ...filters, scheduleType: '' })
+                      }
+                      aria-label={tr('Usuń filtr typu zajęć', 'Remove schedule type filter')}
+                      className="ml-0.5 inline-flex items-center hover:opacity-75 cursor-pointer"
+                    >
+                      <IconX className="h-3 w-3" />
+                    </button>
+                  </Badge>
+                ) : null}
                 {filters.maxPrice ? (
                   <Badge tone="outline">
                     {tr(`Cena do ${filters.maxPrice} zł`, `Up to ${filters.maxPrice} PLN`)}
@@ -970,18 +1053,121 @@ function SearchContent({
             </Card>
           ) : items ? (
             <div>
-              <p className="text-xs font-medium uppercase tracking-[0.08em] text-ink-muted">
-                {tr(
-                  `Znaleziono ${items.total} · strona ${items.page} z ${items.total_pages}`,
-                  `Found ${items.total} · page ${items.page} of ${items.total_pages}`,
-                )}
-              </p>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="text-xs font-medium uppercase tracking-[0.08em] text-ink-muted">
+                  {tr(
+                    `Znaleziono ${items.total} · strona ${items.page} z ${items.total_pages}`,
+                    `Found ${items.total} · page ${items.page} of ${items.total_pages}`,
+                  )}
+                </p>
 
-              <div className="mt-4 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
-                {items.items.map((item) => (
-                  <LiveActivityCard key={item.id} activity={item} />
-                ))}
+                <div
+                  role="tablist"
+                  aria-label={tr('Widok wyników', 'Results view')}
+                  className="inline-flex items-center gap-1 rounded-[var(--radius-control)] border border-line bg-surface p-1 shadow-xs"
+                >
+                  {(
+                    [
+                      ['list', tr('Lista', 'List'), false],
+                      ['split', tr('Lista + Mapa', 'Split'), true],
+                      ['map', tr('Mapa', 'Map'), false],
+                    ] as const
+                  ).map(([mode, label, desktopOnly]) => {
+                    const active = viewMode === mode;
+                    return (
+                      <button
+                        key={mode}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        onClick={() => setViewMode(mode)}
+                        className={`${desktopOnly ? 'hidden lg:inline-flex' : 'inline-flex'} items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-brand-500 text-white shadow-xs'
+                            : 'text-ink-secondary hover:bg-surface-subtle hover:text-ink'
+                        }`}
+                      >
+                        {mode === 'map' ? (
+                          <IconMapPin className="h-3.5 w-3.5" />
+                        ) : mode === 'split' ? (
+                          <IconLayers className="h-3.5 w-3.5" />
+                        ) : null}
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
+
+              {viewMode === 'map' ? (
+                <div className="mt-4">
+                  <SearchMap
+                    activities={items.items}
+                    hoveredId={hoveredActivityId}
+                    onHoverId={setHoveredActivityId}
+                    onSearchArea={(lat, lon, rKm) => {
+                      setCoords({ lat, lon });
+                      setCity('');
+                      setRadiusKm(String(rKm));
+                      setSort('nearest');
+                      applyFilters({
+                        ...currentFilters(),
+                        city: '',
+                        lat,
+                        lon,
+                        radiusKm: String(rKm),
+                        sort: 'nearest',
+                      });
+                    }}
+                    className="h-[620px]"
+                  />
+                </div>
+              ) : viewMode === 'split' ? (
+                <div className="mt-4 grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(24rem,44%)] lg:items-start">
+                  <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+                    {items.items.map((item) => (
+                      <div
+                        key={item.id}
+                        onMouseEnter={() => setHoveredActivityId(item.id)}
+                        onMouseLeave={() => setHoveredActivityId(null)}
+                        className={`rounded-[var(--radius-card)] transition-shadow ${
+                          hoveredActivityId === item.id ? 'ring-2 ring-brand-500/40' : ''
+                        }`}
+                      >
+                        <LiveActivityCard activity={item} />
+                      </div>
+                    ))}
+                  </div>
+                  <div className="lg:sticky lg:top-20">
+                    <SearchMap
+                      activities={items.items}
+                      hoveredId={hoveredActivityId}
+                      onHoverId={setHoveredActivityId}
+                      onSearchArea={(lat, lon, rKm) => {
+                        setCoords({ lat, lon });
+                        setCity('');
+                        setRadiusKm(String(rKm));
+                        setSort('nearest');
+                        applyFilters({
+                          ...currentFilters(),
+                          city: '',
+                          lat,
+                          lon,
+                          radiusKm: String(rKm),
+                          sort: 'nearest',
+                        });
+                      }}
+                      className="h-[calc(100vh-7rem)] min-h-[520px]"
+                    />
+                  </div>
+                </div>
+              ) : (
+                <div className="mt-4 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+                  {items.items.map((item) => (
+                    <LiveActivityCard key={item.id} activity={item} />
+                  ))}
+                </div>
+              )}
 
               {items.total_pages > 1 ? (
                 <nav

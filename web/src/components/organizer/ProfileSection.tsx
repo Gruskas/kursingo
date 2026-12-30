@@ -9,6 +9,7 @@ import { Card } from '@/components/design-system/Card';
 import {
   IconCalendar,
   IconCheck,
+  IconChevronDown,
   IconCopy,
   IconExternalLink,
   IconGlobe,
@@ -22,13 +23,17 @@ import {
 import {
   INPUT_CLASS,
   LABEL_CLASS,
+  SELECT_CLASS,
   TEXTAREA_CLASS,
+  getCancellationPolicyOptions,
   trimmedOption,
 } from '@/components/organizer/shared';
 import { deleteJson, errorMessage, putJson, uploadRawImage } from '@/lib/api';
-import { initialOf, safeWebsiteUrl } from '@/lib/format';
+import { accountTypeLabel, initialOf, safeWebsiteUrl } from '@/lib/format';
 import type {
   AuthUserResponse,
+  CancellationPolicyDto,
+  OrganizerAccountType,
   OrganizerProfileDto,
   OrganizerProfileUpdate,
   UploadedImageResponse,
@@ -69,6 +74,27 @@ export function OrganizerProfileView({
   const [bannerImageUrl, setBannerImageUrl] = useState<string | null>(
     profile.banner_image_url ?? null,
   );
+  const [accountType, setAccountType] = useState<OrganizerAccountType>(
+    profile.account_type ?? 'individual',
+  );
+  const [defaultCancellationPolicy, setDefaultCancellationPolicy] =
+    useState<CancellationPolicyDto>(profile.default_cancellation_policy ?? 'standard_24h');
+  const [defaultFreeCancellationHours, setDefaultFreeCancellationHours] = useState(
+    String(profile.default_free_cancellation_hours ?? 24),
+  );
+  const [siblingDiscountPercent, setSiblingDiscountPercent] = useState(
+    String(profile.sibling_discount_percent ?? 0),
+  );
+  const [legalName, setLegalName] = useState(profile.legal_name ?? '');
+  const [taxId, setTaxId] = useState(profile.tax_id ?? '');
+  const [invoiceStreet, setInvoiceStreet] = useState(profile.invoice_street ?? '');
+  const [invoicePostalCode, setInvoicePostalCode] = useState(
+    profile.invoice_postal_code ?? '',
+  );
+  const [invoiceCity, setInvoiceCity] = useState(profile.invoice_city ?? '');
+
+  const isOwner = (profile.member_role ?? 'owner') === 'owner';
+  const cancellationPolicyOptions = getCancellationPolicyOptions(locale);
 
   const [saving, setSaving] = useState(false);
   const [bannerBusy, setBannerBusy] = useState(false);
@@ -100,6 +126,7 @@ export function OrganizerProfileView({
 
   const isDirty =
     displayName !== profile.display_name ||
+    accountType !== (profile.account_type ?? 'individual') ||
     tagline !== (profile.tagline ?? '') ||
     slug !== profile.slug ||
     bio !== (profile.bio ?? '') ||
@@ -109,10 +136,19 @@ export function OrganizerProfileView({
     phone !== (profile.phone ?? '') ||
     instagramUrl !== (profile.instagram_url ?? '') ||
     facebookUrl !== (profile.facebook_url ?? '') ||
-    (bannerImageUrl ?? '') !== (profile.banner_image_url ?? '');
+    (bannerImageUrl ?? '') !== (profile.banner_image_url ?? '') ||
+    defaultCancellationPolicy !== (profile.default_cancellation_policy ?? 'standard_24h') ||
+    defaultFreeCancellationHours !== String(profile.default_free_cancellation_hours ?? 24) ||
+    siblingDiscountPercent !== String(profile.sibling_discount_percent ?? 0) ||
+    legalName !== (profile.legal_name ?? '') ||
+    taxId !== (profile.tax_id ?? '') ||
+    invoiceStreet !== (profile.invoice_street ?? '') ||
+    invoicePostalCode !== (profile.invoice_postal_code ?? '') ||
+    invoiceCity !== (profile.invoice_city ?? '');
 
   const resetForm = () => {
     setDisplayName(profile.display_name);
+    setAccountType(profile.account_type ?? 'individual');
     setTagline(profile.tagline ?? '');
     setSlug(profile.slug);
     setBio(profile.bio ?? '');
@@ -123,6 +159,14 @@ export function OrganizerProfileView({
     setInstagramUrl(profile.instagram_url ?? '');
     setFacebookUrl(profile.facebook_url ?? '');
     setBannerImageUrl(profile.banner_image_url ?? null);
+    setDefaultCancellationPolicy(profile.default_cancellation_policy ?? 'standard_24h');
+    setDefaultFreeCancellationHours(String(profile.default_free_cancellation_hours ?? 24));
+    setSiblingDiscountPercent(String(profile.sibling_discount_percent ?? 0));
+    setLegalName(profile.legal_name ?? '');
+    setTaxId(profile.tax_id ?? '');
+    setInvoiceStreet(profile.invoice_street ?? '');
+    setInvoicePostalCode(profile.invoice_postal_code ?? '');
+    setInvoiceCity(profile.invoice_city ?? '');
     setErrorMsg(null);
   };
 
@@ -219,8 +263,37 @@ export function OrganizerProfileView({
       return;
     }
 
+    const parsedSibling = siblingDiscountPercent.trim() ? Number(siblingDiscountPercent) : 0;
+    if (!Number.isInteger(parsedSibling) || parsedSibling < 0 || parsedSibling > 50) {
+      setErrorMsg(
+        tr(
+          'Zniżka dla rodzeństwa musi wynosić od 0 do 50%.',
+          'Sibling discount must be between 0 and 50%.',
+        ),
+      );
+      return;
+    }
+
+    const parsedHours =
+      defaultCancellationPolicy === 'custom_hours'
+        ? Number(defaultFreeCancellationHours)
+        : undefined;
+    if (
+      defaultCancellationPolicy === 'custom_hours' &&
+      (!Number.isInteger(parsedHours) || (parsedHours ?? 0) < 0 || (parsedHours ?? 0) > 720)
+    ) {
+      setErrorMsg(
+        tr(
+          'Własne okno anulowania musi wynosić od 0 do 720 godzin.',
+          'Custom cancellation window must be between 0 and 720 hours.',
+        ),
+      );
+      return;
+    }
+
     const payload: OrganizerProfileUpdate = {
       display_name: nameResult.value,
+      account_type: isOwner ? accountType : undefined,
       slug: trimmedOption(slug.toLowerCase()),
       tagline: trimmedOption(tagline),
       bio: trimmedOption(bio),
@@ -231,6 +304,14 @@ export function OrganizerProfileView({
       contact_email: trimmedOption(contactEmail),
       instagram_url: trimmedOption(instagramUrl),
       facebook_url: trimmedOption(facebookUrl),
+      legal_name: trimmedOption(legalName),
+      tax_id: trimmedOption(taxId),
+      invoice_street: trimmedOption(invoiceStreet),
+      invoice_postal_code: trimmedOption(invoicePostalCode),
+      invoice_city: trimmedOption(invoiceCity),
+      default_cancellation_policy: defaultCancellationPolicy,
+      default_free_cancellation_hours: parsedHours,
+      sibling_discount_percent: parsedSibling,
     };
 
     setErrorMsg(null);
@@ -241,6 +322,7 @@ export function OrganizerProfileView({
         payload,
       );
       setDisplayName(updated.display_name);
+      setAccountType(updated.account_type ?? 'individual');
       setSlug(updated.slug);
       setTagline(updated.tagline ?? '');
       setBio(updated.bio ?? '');
@@ -251,6 +333,14 @@ export function OrganizerProfileView({
       setContactEmail(updated.contact_email ?? '');
       setInstagramUrl(updated.instagram_url ?? '');
       setFacebookUrl(updated.facebook_url ?? '');
+      setLegalName(updated.legal_name ?? '');
+      setTaxId(updated.tax_id ?? '');
+      setInvoiceStreet(updated.invoice_street ?? '');
+      setInvoicePostalCode(updated.invoice_postal_code ?? '');
+      setInvoiceCity(updated.invoice_city ?? '');
+      setDefaultCancellationPolicy(updated.default_cancellation_policy ?? 'standard_24h');
+      setDefaultFreeCancellationHours(String(updated.default_free_cancellation_hours ?? 24));
+      setSiblingDiscountPercent(String(updated.sibling_discount_percent ?? 0));
       onSaved(updated);
     } catch (error) {
       setErrorMsg(errorMessage(error));
@@ -481,6 +571,43 @@ export function OrganizerProfileView({
 
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="flex flex-col gap-1.5 sm:col-span-2">
+                  <span className={LABEL_CLASS}>
+                    {tr('Typ konta organizatora', 'Organizer account type')}
+                  </span>
+                  <div className="grid grid-cols-2 gap-2">
+                    {(
+                      [
+                        [
+                          'individual',
+                          tr('Organizator indywidualny', 'Independent organizer'),
+                          tr('Jednoosobowy instruktor lub korepetytor', 'Solo instructor or tutor'),
+                        ],
+                        [
+                          'organization',
+                          tr('Organizacja / Szkoła', 'Organization / School'),
+                          tr('Zespół prowadzących, menedżerowie i grafik', 'Multiple instructors, managers & team'),
+                        ],
+                      ] as const
+                    ).map(([val, title, sub]) => (
+                      <button
+                        key={val}
+                        type="button"
+                        disabled={!isOwner}
+                        onClick={() => setAccountType(val)}
+                        className={`rounded-xl border px-3.5 py-2.5 text-left transition-all cursor-pointer disabled:opacity-60 ${
+                          accountType === val
+                            ? 'border-brand-500 bg-brand-50 text-brand-700'
+                            : 'border-line bg-surface text-ink-secondary hover:border-brand-300'
+                        }`}
+                      >
+                        <p className="text-xs font-bold">{title}</p>
+                        <p className="mt-0.5 text-[11px] opacity-80">{sub}</p>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-1.5 sm:col-span-2">
                   <label htmlFor="organizer-profile-name" className={LABEL_CLASS}>
                     {tr('Nazwa organizatora lub szkoły *', 'Organizer or school name *')}
                   </label>
@@ -658,6 +785,178 @@ export function OrganizerProfileView({
               </div>
             </section>
 
+            {/* Section 4: Default cancellation policy & family discounts */}
+            <section className="space-y-4 border-t border-line pt-6">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-[0.08em] text-ink-muted">
+                  {tr('Domyślna polityka anulacji i zniżka rodzinna', 'Default cancellation policy & family discount')}
+                </p>
+                <p className="mt-0.5 text-xs text-ink-secondary">
+                  {tr(
+                    'Stosowane jako ustawienia domyślne dla Twoich ofert (możesz je też zmienić osobno dla każdych zajęć).',
+                    'Applied as defaults across your listings (can also be customized per activity).',
+                  )}
+                </p>
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="flex flex-col gap-1.5 sm:col-span-2">
+                  <label htmlFor="organizer-default-policy" className={LABEL_CLASS}>
+                    {tr('Domyślna polityka anulacji', 'Default cancellation policy')}
+                  </label>
+                  <div className="relative">
+                    <select
+                      id="organizer-default-policy"
+                      value={defaultCancellationPolicy}
+                      onChange={(e) =>
+                        setDefaultCancellationPolicy(e.target.value as CancellationPolicyDto)
+                      }
+                      className={SELECT_CLASS}
+                    >
+                      {cancellationPolicyOptions.map(([val, label]) => (
+                        <option key={val} value={val}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                    <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-ink-muted">
+                      <IconChevronDown className="h-4 w-4" />
+                    </span>
+                  </div>
+                </div>
+
+                {defaultCancellationPolicy === 'custom_hours' ? (
+                  <div className="flex flex-col gap-1.5">
+                    <label htmlFor="organizer-default-hours" className={LABEL_CLASS}>
+                      {tr('Bezpłatne anulowanie (godz. przed)', 'Free cancellation (hours before)')}
+                    </label>
+                    <input
+                      id="organizer-default-hours"
+                      type="number"
+                      min={0}
+                      max={720}
+                      value={defaultFreeCancellationHours}
+                      onChange={(e) => setDefaultFreeCancellationHours(e.target.value)}
+                      className={INPUT_CLASS}
+                    />
+                  </div>
+                ) : null}
+
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="organizer-sibling-discount" className={LABEL_CLASS}>
+                    {tr('Zniżka dla rodzeństwa (%)', 'Sibling discount (%)')}
+                  </label>
+                  <input
+                    id="organizer-sibling-discount"
+                    type="number"
+                    min={0}
+                    max={50}
+                    value={siblingDiscountPercent}
+                    onChange={(e) => setSiblingDiscountPercent(e.target.value)}
+                    className={INPUT_CLASS}
+                  />
+                  <p className="text-[11px] text-ink-muted">
+                    {tr(
+                      '0–50%. Naliczana automatycznie w koszyku przy zapisie 2. i kolejnego dziecka na te same zajęcia.',
+                      '0–50%. Applied automatically in cart when booking a 2nd+ child for the same activity.',
+                    )}
+                  </p>
+                </div>
+              </div>
+            </section>
+
+            {/* Section 5: Seller invoice details */}
+            <section className="space-y-4 border-t border-line pt-6">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-[0.08em] text-ink-muted">
+                  {tr('Dane sprzedawcy do faktur i potwierdzeń', 'Seller invoice & receipt details')}
+                </p>
+                <p className="mt-0.5 text-xs text-ink-secondary">
+                  {tr(
+                    'Wyświetlane na dokumentach sprzedaży generowanych dla uczestników po opłaceniu zamówienia.',
+                    'Displayed on receipts and invoices generated for customers after checkout.',
+                  )}
+                </p>
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="organizer-legal-name" className={LABEL_CLASS}>
+                    {tr('Pełna nazwa firmy / fundacji', 'Legal entity name')}
+                  </label>
+                  <input
+                    id="organizer-legal-name"
+                    type="text"
+                    maxLength={160}
+                    value={legalName}
+                    onChange={(e) => setLegalName(e.target.value)}
+                    placeholder={tr('np. Akademia Sportu Sp. z o.o.', 'e.g. Sport Academy Ltd.')}
+                    className={INPUT_CLASS}
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="organizer-tax-id" className={LABEL_CLASS}>
+                    {tr('NIP / VAT UE', 'Tax ID (NIP / EU VAT)')}
+                  </label>
+                  <input
+                    id="organizer-tax-id"
+                    type="text"
+                    maxLength={32}
+                    value={taxId}
+                    onChange={(e) => setTaxId(e.target.value)}
+                    placeholder="PL 5261040828"
+                    className={INPUT_CLASS}
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1.5 sm:col-span-2">
+                  <label htmlFor="organizer-inv-street" className={LABEL_CLASS}>
+                    {tr('Ulica i numer siedziby', 'Registered street address')}
+                  </label>
+                  <input
+                    id="organizer-inv-street"
+                    type="text"
+                    maxLength={160}
+                    value={invoiceStreet}
+                    onChange={(e) => setInvoiceStreet(e.target.value)}
+                    placeholder={tr('np. ul. Marszałkowska 10/4', 'e.g. 10/4 Marszałkowska St')}
+                    className={INPUT_CLASS}
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="organizer-inv-postal" className={LABEL_CLASS}>
+                    {tr('Kod pocztowy', 'Postal code')}
+                  </label>
+                  <input
+                    id="organizer-inv-postal"
+                    type="text"
+                    maxLength={24}
+                    value={invoicePostalCode}
+                    onChange={(e) => setInvoicePostalCode(e.target.value)}
+                    placeholder="00-001"
+                    className={INPUT_CLASS}
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="organizer-inv-city" className={LABEL_CLASS}>
+                    {tr('Miejscowość', 'City')}
+                  </label>
+                  <input
+                    id="organizer-inv-city"
+                    type="text"
+                    maxLength={100}
+                    value={invoiceCity}
+                    onChange={(e) => setInvoiceCity(e.target.value)}
+                    placeholder={tr('Warszawa', 'Warsaw')}
+                    className={INPUT_CLASS}
+                  />
+                </div>
+              </div>
+            </section>
+
             {errorMsg ? (
               <div
                 role="alert"
@@ -748,10 +1047,21 @@ export function OrganizerProfileView({
                 <p className="truncate font-display text-base font-bold text-ink">
                   {previewName}
                 </p>
+                {accountType === 'organization' ? (
+                  <Badge tone="brand">{accountTypeLabel('organization', locale)}</Badge>
+                ) : null}
                 {profile.verified ? (
                   <Badge tone="success">
                     <IconShieldCheck className="h-3 w-3" />
                     {tr('Zweryfikowany', 'Verified')}
+                  </Badge>
+                ) : null}
+                {Number(siblingDiscountPercent) > 0 ? (
+                  <Badge tone="outline">
+                    {tr(
+                      `-${siblingDiscountPercent}% rodzeństwo`,
+                      `-${siblingDiscountPercent}% sibling`,
+                    )}
                   </Badge>
                 ) : null}
               </div>

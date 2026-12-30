@@ -31,17 +31,22 @@ import { deleteVoid, errorMessage, getJson, postJson } from '@/lib/api';
 import { downloadIcsEvent, googleCalendarUrl } from '@/lib/calendar';
 import { useCart } from '@/lib/cart';
 import {
+  accountTypeLabel,
+  cancellationPolicyLabel,
   formatAgeRangeOr,
+  formatDatePl,
   formatDatetimeLocalPl,
   formatIsoDatePl,
   formatPriceMinor,
   formatScheduleLabel,
   formatTimeLocalPl,
+  initialOf,
   isValidSlug,
   participantDisplayName,
   priceUnitSuffixPl,
   safeWebsiteUrl,
   deliveryModeLabelPl,
+  scheduleTypeLabelPl,
 } from '@/lib/format';
 import {
   translateCategoryName,
@@ -62,6 +67,8 @@ import type {
   ParticipantDto,
   ParticipantListResponse,
   StartDirectChatRequest,
+  UserPassDto,
+  UserPassListResponse,
   WaitlistEntryDto,
   WaitlistJoinRequest,
   WaitlistListResponse,
@@ -146,7 +153,37 @@ function GroupCardView({
               {tr('Jesteś w tej grupie', 'You are in this group')}
             </Badge>
           ) : null}
+          {group.allow_series_enrollment && (group.computed_series_sessions_count ?? 0) > 0 ? (
+            <Badge tone="brand">
+              {group.series_discount_percent && group.series_discount_percent > 0
+                ? tr(
+                    `Cały cykl -${group.series_discount_percent}%`,
+                    `Full cycle -${group.series_discount_percent}%`,
+                  )
+                : tr('Dostępny zapis na cały cykl', 'Full cycle available')}
+            </Badge>
+          ) : null}
         </div>
+        {group.instructor ? (
+          <div className="mt-2 inline-flex items-center gap-2 rounded-full border border-line bg-surface-subtle/70 px-2.5 py-1 text-xs text-ink-secondary">
+            {group.instructor.avatar_url ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={group.instructor.avatar_url}
+                alt={group.instructor.display_name}
+                className="h-5 w-5 rounded-full object-cover"
+              />
+            ) : (
+              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-brand-100 text-[10px] font-bold text-brand-700">
+                {initialOf(group.instructor.display_name)}
+              </span>
+            )}
+            <span className="font-medium text-ink">{group.instructor.display_name}</span>
+            {group.instructor.title ? (
+              <span className="text-ink-muted">· {group.instructor.title}</span>
+            ) : null}
+          </div>
+        ) : null}
         <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-secondary">
           <span className="inline-flex items-center gap-1.5">
             <IconCalendar className="h-3.5 w-3.5 text-ink-muted" />
@@ -185,6 +222,9 @@ function GroupCardView({
                   </span>
                   {isBooked ? (
                     <Badge tone="success">{tr('Zapisano', 'Booked')}</Badge>
+                  ) : null}
+                  {session.rescheduled_from_starts_at ? (
+                    <Badge tone="warning">{tr('Przełożono', 'Rescheduled')}</Badge>
                   ) : null}
                 </div>
                 <span
@@ -292,6 +332,7 @@ interface BookingSectionProps {
   participantsError: string | null;
   activeBookings: BookingSummary[];
   waitlistEntries: WaitlistEntryDto[];
+  matchingPasses: UserPassDto[];
   selectedParticipant: string;
   onSelectedParticipant: (id: string) => void;
   selectedSession: string;
@@ -302,7 +343,7 @@ interface BookingSectionProps {
   bookingSuccess: BookingSummary | null;
   cancelNotice: string | null;
   cancelError: string | null;
-  onBook: () => void;
+  onBook: (userPassId?: string) => void;
   onJoinWaitlist: () => void;
   onLeaveWaitlist: (entryId: string) => void;
   onResetSuccess: () => void;
@@ -323,6 +364,7 @@ function BookingSection(props: BookingSectionProps) {
     participantsError,
     activeBookings,
     waitlistEntries,
+    matchingPasses,
     selectedParticipant,
     onSelectedParticipant,
     selectedSession,
@@ -339,6 +381,58 @@ function BookingSection(props: BookingSectionProps) {
     onResetSuccess,
     onRequestCancel,
   } = props;
+
+  const seriesGroups = useMemo(
+    () =>
+      groups.filter(
+        (g) => g.allow_series_enrollment && (g.computed_series_sessions_count ?? 0) > 0,
+      ),
+    [groups],
+  );
+  const singleEnabled = useMemo(
+    () => groups.some((g) => g.allow_single_session_booking !== false),
+    [groups],
+  );
+  const [bookingMode, setBookingMode] = useState<'single' | 'series'>(() =>
+    !singleEnabled && seriesGroups.length > 0 ? 'series' : 'single',
+  );
+  const [selectedSeriesGroupId, setSelectedSeriesGroupId] = useState<string>(
+    () => seriesGroups[0]?.id ?? '',
+  );
+  const [selectedPassId, setSelectedPassId] = useState<string>(
+    () => matchingPasses[0]?.id ?? '',
+  );
+
+  useEffect(() => {
+    if (seriesGroups.length > 0 && !seriesGroups.some((g) => g.id === selectedSeriesGroupId)) {
+      setSelectedSeriesGroupId(seriesGroups[0].id);
+    }
+  }, [seriesGroups, selectedSeriesGroupId]);
+
+  useEffect(() => {
+    if (!singleEnabled && seriesGroups.length > 0) {
+      setBookingMode('series');
+    }
+  }, [singleEnabled, seriesGroups.length]);
+
+  const usablePassesForParticipant = useMemo(
+    () =>
+      matchingPasses.filter(
+        (p) =>
+          p.usable_now &&
+          (!p.participant_id || !selectedParticipant || p.participant_id === selectedParticipant),
+      ),
+    [matchingPasses, selectedParticipant],
+  );
+
+  useEffect(() => {
+    if (
+      usablePassesForParticipant.length > 0 &&
+      !usablePassesForParticipant.some((p) => p.id === selectedPassId)
+    ) {
+      setSelectedPassId(usablePassesForParticipant[0].id);
+    }
+  }, [usablePassesForParticipant, selectedPassId]);
 
   const hasSessions = groups.some((group) => group.upcoming_sessions.length > 0);
 
@@ -404,6 +498,8 @@ function BookingSection(props: BookingSectionProps) {
       ),
       priceMinor: activity.price_minor,
       currency: activity.currency,
+      cancellationPolicy: activity.cancellation_policy,
+      freeCancellationHours: activity.free_cancellation_hours,
     });
     if (navigateToCheckout) {
       router.push('/koszyk');
@@ -418,9 +514,55 @@ function BookingSection(props: BookingSectionProps) {
       );
     } else if (status === 'full') {
       setCartFeedback(
+        tr('Koszyk ma już maksymalną liczbę pozycji.', 'Your cart is full.'),
+      );
+    }
+  };
+
+  const selectedSeriesGroup =
+    seriesGroups.find((g) => g.id === selectedSeriesGroupId) ?? seriesGroups[0] ?? null;
+
+  const seriesAlreadyInCart = Boolean(
+    selectedSeriesGroup &&
+      selectedParticipant &&
+      cart.hasSeries(selectedSeriesGroup.id, selectedParticipant),
+  );
+
+  const addSeriesToCart = (navigateToCheckout: boolean) => {
+    setCartFeedback(null);
+    if (!selectedSeriesGroup || !selectedParticipantObj) return;
+    const totalMinor =
+      selectedSeriesGroup.computed_series_total_minor ??
+      activity.price_minor * (selectedSeriesGroup.computed_series_sessions_count ?? 1);
+    const status = cart.addSeries({
+      activityId: activity.id,
+      activitySlug: activity.slug,
+      activityTitle: activity.title,
+      organizerName: activity.organizer.display_name,
+      organizerSlug: activity.organizer.slug,
+      coverImageUrl: activity.cover_image_url,
+      groupId: selectedSeriesGroup.id,
+      groupName: selectedSeriesGroup.name,
+      participantId: selectedParticipantObj.id,
+      participantName: participantDisplayName(
+        selectedParticipantObj.first_name,
+        selectedParticipantObj.last_name,
+      ),
+      priceMinor: totalMinor,
+      currency: activity.currency,
+      sessionsCount: selectedSeriesGroup.computed_series_sessions_count ?? 1,
+      cancellationPolicy: activity.cancellation_policy,
+      freeCancellationHours: activity.free_cancellation_hours,
+    });
+    if (navigateToCheckout) {
+      router.push('/koszyk');
+      return;
+    }
+    if (status === 'added') {
+      setCartFeedback(
         tr(
-          'Koszyk ma już maksymalną liczbę 20 pozycji.',
-          'Your cart already holds the maximum of 20 items.',
+          'Dodano cały cykl do koszyka! Możesz zapisać rodzeństwo lub przejść do płatności.',
+          'Added full cycle to cart! You can add a sibling or proceed to checkout.',
         ),
       );
     }
@@ -840,53 +982,213 @@ function BookingSection(props: BookingSectionProps) {
                 </button>
               </div>
             ) : (
-              <div className="space-y-2">
-                <button
-                  type="button"
-                  disabled={
-                    bookingBusy ||
-                    !hasSessions ||
-                    selectedSession === '' ||
-                    selectedParticipant === ''
-                  }
-                  onClick={() => addSelectedToCart(true)}
-                  className={composeButtonClasses('primary', 'md', true)}
-                >
-                  {activity.price_minor === 0
-                    ? tr('Zarezerwuj miejsce', 'Book a spot')
-                    : tr('Przejdź do płatności', 'Proceed to payment')}
-                </button>
-                <button
-                  type="button"
-                  disabled={
-                    bookingBusy ||
-                    !hasSessions ||
-                    selectedSession === '' ||
-                    selectedParticipant === ''
-                  }
-                  onClick={() => addSelectedToCart(false)}
-                  className={composeButtonClasses('secondary', 'sm', true)}
-                >
-                  <IconShoppingCart className="h-4 w-4" />
-                  {tr('Dodaj do koszyka', 'Add to cart')}
-                </button>
-                {activity.price_minor === 0 ? (
-                  <button
-                    type="button"
-                    disabled={
-                      bookingBusy ||
-                      !hasSessions ||
-                      selectedSession === '' ||
-                      selectedParticipant === ''
-                    }
-                    onClick={onBook}
-                    className={composeButtonClasses('ghost', 'sm', true, 'text-xs')}
-                  >
-                    {bookingBusy
-                      ? tr('Rezerwowanie...', 'Booking...')
-                      : tr('Szybki zapis jednym kliknięciem', 'Quick 1-click booking')}
-                  </button>
+              <div className="space-y-2.5">
+                {seriesGroups.length > 0 && singleEnabled ? (
+                  <div className="grid grid-cols-2 gap-1 rounded-[var(--radius-control)] border border-line bg-surface-subtle p-1">
+                    <button
+                      type="button"
+                      onClick={() => setBookingMode('single')}
+                      className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                        bookingMode === 'single'
+                          ? 'bg-surface text-ink shadow-xs'
+                          : 'text-ink-secondary hover:text-ink'
+                      }`}
+                    >
+                      {tr('Pojedynczy termin', 'Single session')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setBookingMode('series')}
+                      className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                        bookingMode === 'series'
+                          ? 'bg-brand-500 text-white shadow-xs'
+                          : 'text-ink-secondary hover:text-ink'
+                      }`}
+                    >
+                      {tr('Cały cykl', 'Full cycle')}
+                    </button>
+                  </div>
                 ) : null}
+
+                {bookingMode === 'series' && selectedSeriesGroup ? (
+                  <div className="space-y-2.5 rounded-xl border border-brand-500/25 bg-brand-50/50 p-3 dark:bg-brand-500/10">
+                    {seriesGroups.length > 1 ? (
+                      <select
+                        value={selectedSeriesGroup.id}
+                        onChange={(e) => setSelectedSeriesGroupId(e.target.value)}
+                        className="h-9 w-full rounded-[var(--radius-control)] border border-line-strong bg-surface px-2.5 text-xs font-medium text-ink"
+                      >
+                        {seriesGroups.map((g) => (
+                          <option key={g.id} value={g.id}>
+                            {g.name} ({g.computed_series_sessions_count ?? 0})
+                          </option>
+                        ))}
+                      </select>
+                    ) : null}
+                    <div className="flex items-baseline justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-semibold text-ink">
+                          {selectedSeriesGroup.name} ·{' '}
+                          {tr(
+                            `${selectedSeriesGroup.computed_series_sessions_count ?? 0} terminów`,
+                            `${selectedSeriesGroup.computed_series_sessions_count ?? 0} sessions`,
+                          )}
+                        </p>
+                        {selectedSeriesGroup.series_discount_percent ? (
+                          <p className="text-[11px] font-medium text-success-600">
+                            {tr(
+                              `Oszczędzasz ${selectedSeriesGroup.series_discount_percent}% na całym cyklu`,
+                              `Save ${selectedSeriesGroup.series_discount_percent}% on full cycle`,
+                            )}
+                          </p>
+                        ) : null}
+                      </div>
+                      <span className="font-display text-lg font-bold tabular-nums text-ink">
+                        {formatPriceMinor(
+                          selectedSeriesGroup.computed_series_total_minor ?? 0,
+                          activity.currency,
+                          locale,
+                        )}
+                      </span>
+                    </div>
+                    {seriesAlreadyInCart ? (
+                      <LinkButton href="/koszyk" variant="primary" size="md" fullWidth>
+                        <IconShoppingCart className="h-4 w-4" />
+                        {tr(
+                          `Cykl w koszyku — przejdź do płatności (${cart.count})`,
+                          `Cycle in cart — checkout (${cart.count})`,
+                        )}
+                      </LinkButton>
+                    ) : (
+                      <div className="space-y-2">
+                        <button
+                          type="button"
+                          disabled={bookingBusy || selectedParticipant === ''}
+                          onClick={() => addSeriesToCart(true)}
+                          className={composeButtonClasses('primary', 'md', true)}
+                        >
+                          {tr('Zapisz na cały cykl', 'Enroll in full cycle')}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={bookingBusy || selectedParticipant === ''}
+                          onClick={() => addSeriesToCart(false)}
+                          className={composeButtonClasses('secondary', 'sm', true)}
+                        >
+                          <IconShoppingCart className="h-4 w-4" />
+                          {tr('Dodaj cykl do koszyka', 'Add cycle to cart')}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {usablePassesForParticipant.length > 0 ? (
+                      <div className="space-y-2 rounded-xl border border-success-600/30 bg-success-50/60 p-3 dark:bg-success-600/10">
+                        <p className="text-xs font-semibold text-success-600">
+                          {tr(
+                            'Masz aktywny karnet na te zajęcia!',
+                            'You have an active pass for this activity!',
+                          )}
+                        </p>
+                        {usablePassesForParticipant.length > 1 ? (
+                          <select
+                            value={selectedPassId}
+                            onChange={(e) => setSelectedPassId(e.target.value)}
+                            className="h-9 w-full rounded-[var(--radius-control)] border border-line-strong bg-surface px-2.5 text-xs text-ink"
+                          >
+                            {usablePassesForParticipant.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.name} (
+                                {p.pass_kind === 'unlimited'
+                                  ? 'OPEN'
+                                  : `${p.remaining_credits ?? 0}/${p.total_credits ?? 0}`}
+                                )
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <p className="text-xs text-ink-secondary">
+                            {usablePassesForParticipant[0].name} ·{' '}
+                            {usablePassesForParticipant[0].pass_kind === 'unlimited'
+                              ? tr('Bez limitu', 'Unlimited')
+                              : tr(
+                                  `Pozostało ${usablePassesForParticipant[0].remaining_credits ?? 0}/${usablePassesForParticipant[0].total_credits ?? 0} wejść`,
+                                  `${usablePassesForParticipant[0].remaining_credits ?? 0}/${usablePassesForParticipant[0].total_credits ?? 0} credits left`,
+                                )}
+                          </p>
+                        )}
+                        <button
+                          type="button"
+                          disabled={
+                            bookingBusy ||
+                            !hasSessions ||
+                            selectedSession === '' ||
+                            selectedParticipant === '' ||
+                            !selectedPassId
+                          }
+                          onClick={() => onBook(selectedPassId)}
+                          className={composeButtonClasses('primary', 'md', true)}
+                        >
+                          {bookingBusy
+                            ? tr('Rezerwowanie...', 'Booking...')
+                            : tr('Zarezerwuj z karnetu (0 zł)', 'Book with pass (0 PLN)')}
+                        </button>
+                      </div>
+                    ) : null}
+
+                    <button
+                      type="button"
+                      disabled={
+                        bookingBusy ||
+                        !hasSessions ||
+                        selectedSession === '' ||
+                        selectedParticipant === ''
+                      }
+                      onClick={() => addSelectedToCart(true)}
+                      className={composeButtonClasses(
+                        usablePassesForParticipant.length > 0 ? 'secondary' : 'primary',
+                        'md',
+                        true,
+                      )}
+                    >
+                      {activity.price_minor === 0
+                        ? tr('Zarezerwuj miejsce', 'Book a spot')
+                        : tr('Przejdź do płatności', 'Proceed to payment')}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={
+                        bookingBusy ||
+                        !hasSessions ||
+                        selectedSession === '' ||
+                        selectedParticipant === ''
+                      }
+                      onClick={() => addSelectedToCart(false)}
+                      className={composeButtonClasses('secondary', 'sm', true)}
+                    >
+                      <IconShoppingCart className="h-4 w-4" />
+                      {tr('Dodaj do koszyka', 'Add to cart')}
+                    </button>
+                    {activity.price_minor === 0 ? (
+                      <button
+                        type="button"
+                        disabled={
+                          bookingBusy ||
+                          !hasSessions ||
+                          selectedSession === '' ||
+                          selectedParticipant === ''
+                        }
+                        onClick={() => onBook()}
+                        className={composeButtonClasses('ghost', 'sm', true, 'text-xs')}
+                      >
+                        {bookingBusy
+                          ? tr('Rezerwowanie...', 'Booking...')
+                          : tr('Szybki zapis jednym kliknięciem', 'Quick 1-click booking')}
+                      </button>
+                    ) : null}
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -898,31 +1200,48 @@ function BookingSection(props: BookingSectionProps) {
             <ul className="space-y-1">
               <li>
                 <strong className="font-semibold text-ink">
-                  {activity.price_minor === 0
-                    ? tr('Zajęcia bezpłatne', 'Free activity')
-                    : tr('Płatność online lub na miejscu', 'Pay online or on site')}
+                  {cancellationPolicyLabel(
+                    activity.cancellation_policy,
+                    activity.free_cancellation_hours,
+                    locale,
+                  )}
                 </strong>
-                {' — '}
-                {activity.price_minor === 0
-                  ? tr(
-                      'nie pobieramy żadnej opłaty przy zapisie.',
-                      'no fee is charged when booking.',
-                    )
-                  : tr(
-                      'opłać kilka zapisów jednocześnie w koszyku (BLIK, karta, przelew) lub wybierz płatność u organizatora.',
-                      'pay for multiple bookings together in your cart (BLIK, card, transfer) or pay directly to the organizer.',
+                {activity.cancellation_note ? ` — ${activity.cancellation_note}` : ''}{' '}
+                <Link href="/polityka-zwrotow" className="text-brand-600 hover:underline">
+                  {tr('Zasady zwrotów', 'Refund policy')}
+                </Link>
+              </li>
+              {(activity.sibling_discount_percent ?? 0) > 0 ? (
+                <li>
+                  <strong className="font-semibold text-ink">
+                    {tr(
+                      `Zniżka dla rodzeństwa -${activity.sibling_discount_percent}%`,
+                      `Sibling discount -${activity.sibling_discount_percent}%`,
                     )}
-              </li>
-              <li>
-                <strong className="font-semibold text-ink">
-                  {tr('Bezpłatne anulowanie', 'Free cancellation')}
-                </strong>
-                {' — '}
-                {tr(
-                  'możesz zrezygnować w panelu konta w dowolnym momencie przed rozpoczęciem zajęć.',
-                  'cancel anytime from your account before the session starts.',
-                )}
-              </li>
+                  </strong>
+                  {' — '}
+                  {tr(
+                    'naliczana automatycznie w koszyku przy zapisie 2 lub więcej uczestników.',
+                    'automatically applied in cart when booking 2 or more participants.',
+                  )}
+                </li>
+              ) : null}
+              {activity.has_online_meeting_info ? (
+                <li>
+                  <strong className="font-semibold text-ink">
+                    {tr('Prywatny link online', 'Private online link')}
+                  </strong>
+                  {' — '}
+                  {tr(
+                    activity.online_link_reveal_minutes
+                      ? `dostępny w panelu Konta na ${activity.online_link_reveal_minutes} min przed startem.`
+                      : 'dostępny w panelu Konta od razu po potwierdzeniu rezerwacji.',
+                    activity.online_link_reveal_minutes
+                      ? `unlocked in your Account ${activity.online_link_reveal_minutes} min before start.`
+                      : 'unlocked in your Account immediately after booking.',
+                  )}
+                </li>
+              ) : null}
             </ul>
           </div>
         </div>
@@ -967,6 +1286,7 @@ export default function ActivityDetailPage({
   const [participantsError, setParticipantsError] = useState<string | null>(null);
   const [allBookings, setAllBookings] = useState<BookingSummary[]>([]);
   const [waitlistEntries, setWaitlistEntries] = useState<WaitlistEntryDto[]>([]);
+  const [userPasses, setUserPasses] = useState<UserPassDto[]>([]);
   const [waitlistBusy, setWaitlistBusy] = useState(false);
   const [selectedParticipant, setSelectedParticipant] = useState('');
   const [selectedSession, setSelectedSession] = useState('');
@@ -1082,6 +1402,7 @@ export default function ActivityDetailPage({
     if (!authUserId) {
       setAllBookings([]);
       setWaitlistEntries([]);
+      setUserPasses([]);
       return;
     }
 
@@ -1097,6 +1418,14 @@ export default function ActivityDetailPage({
     getJson<WaitlistListResponse>('/api/v1/waitlist', { signal: controller.signal })
       .then((payload) => {
         if (!controller.signal.aborted) setWaitlistEntries(payload.items);
+      })
+      .catch(() => {
+        // non-blocking
+      });
+
+    getJson<UserPassListResponse>('/api/v1/passes', { signal: controller.signal })
+      .then((payload) => {
+        if (!controller.signal.aborted) setUserPasses(payload.items);
       })
       .catch(() => {
         // non-blocking
@@ -1134,7 +1463,17 @@ export default function ActivityDetailPage({
     }
   }, [detail, selectedSession, activeBookings, selectedParticipant]);
 
-  const onBook = () => {
+  const matchingPasses = useMemo(() => {
+    if (!detail) return [];
+    return userPasses.filter(
+      (p) =>
+        p.usable_now &&
+        p.organizer_slug === detail.organizer.slug &&
+        (!p.activity_id || p.activity_id === detail.id),
+    );
+  }, [userPasses, detail]);
+
+  const onBook = (userPassId?: string) => {
     setBookingError(null);
     setCancelNotice(null);
     setCancelError(null);
@@ -1151,6 +1490,7 @@ export default function ActivityDetailPage({
     const payload: CreateBookingRequest = {
       session_id: selectedSession,
       participant_id: selectedParticipant,
+      ...(userPassId ? { user_pass_id: userPassId } : {}),
     };
     postJson<CreateBookingRequest, BookingSummary>('/api/v1/bookings', payload)
       .then((summary) => {
@@ -1288,6 +1628,7 @@ export default function ActivityDetailPage({
               participantsError={participantsError}
               activeBookings={activeBookings}
               waitlistEntries={waitlistEntries}
+              matchingPasses={matchingPasses}
               selectedParticipant={selectedParticipant}
               onSelectedParticipant={(id) => {
                 setSelectedParticipant(id);
@@ -1348,10 +1689,16 @@ export default function ActivityDetailPage({
         title={tr('Wypisać się z terminu?', 'Cancel this booking?')}
         description={
           cancelTarget
-            ? tr(
-                `Rezerwacja dla „${cancelTarget.participant_name}” w grupie „${cancelTarget.group_name}” (${formatDatetimeLocalPl(cancelTarget.session_starts_at, 'pl')}) zostanie anulowana, a miejsce wróci do puli.`,
-                `The booking for "${cancelTarget.participant_name}" in group "${cancelTarget.group_name}" (${formatDatetimeLocalPl(cancelTarget.session_starts_at, 'en')}) will be cancelled and the spot will be released.`,
-              )
+            ? cancelTarget.refundable_now === false &&
+              (cancelTarget.payment_status === 'paid' || Boolean(cancelTarget.user_pass_id))
+              ? tr(
+                  `Uwaga: termin bezpłatnego anulowania już minął lub oferta jest bezzwrotna. Anulowanie dla „${cancelTarget.participant_name}” zwolni miejsce, ale środki ani wejście z karnetu nie zostaną zwrócone.`,
+                  `Note: the free cancellation window has passed or this listing is non-refundable. Cancelling for "${cancelTarget.participant_name}" releases the seat without an automatic refund or pass credit return.`,
+                )
+              : tr(
+                  `Rezerwacja dla „${cancelTarget.participant_name}” w grupie „${cancelTarget.group_name}” (${formatDatetimeLocalPl(cancelTarget.session_starts_at, 'pl')}) zostanie anulowana, a miejsce wróci do puli.`,
+                  `The booking for "${cancelTarget.participant_name}" in group "${cancelTarget.group_name}" (${formatDatetimeLocalPl(cancelTarget.session_starts_at, 'en')}) will be cancelled and the spot will be released.`,
+                )
             : ''
         }
         confirmLabel={
@@ -1375,6 +1722,7 @@ interface ActivityDetailContentProps {
   participantsError: string | null;
   activeBookings: BookingSummary[];
   waitlistEntries: WaitlistEntryDto[];
+  matchingPasses: UserPassDto[];
   selectedParticipant: string;
   onSelectedParticipant: (id: string) => void;
   selectedSession: string;
@@ -1385,7 +1733,7 @@ interface ActivityDetailContentProps {
   bookingSuccess: BookingSummary | null;
   cancelNotice: string | null;
   cancelError: string | null;
-  onBook: () => void;
+  onBook: (userPassId?: string) => void;
   onJoinWaitlist: () => void;
   onLeaveWaitlist: (entryId: string) => void;
   onResetSuccess: () => void;
@@ -1404,6 +1752,7 @@ function ActivityDetailContent({
   participantsError,
   activeBookings,
   waitlistEntries,
+  matchingPasses,
   selectedParticipant,
   onSelectedParticipant,
   selectedSession,
@@ -1427,6 +1776,8 @@ function ActivityDetailContent({
   const auth = useAuth();
   const { locale, tr } = useLocale();
   const router = useRouter();
+  const cart = useCart();
+  const [passNotice, setPassNotice] = useState<string | null>(null);
   const { isFavorite, toggleFavorite } = useFavorites();
   const fav = isFavorite(activity.id);
 
@@ -1539,6 +1890,17 @@ function ActivityDetailContent({
             <div className="flex flex-wrap items-center gap-2">
               <Badge tone="brand">{categoryLabel}</Badge>
               <Badge tone="neutral">{deliveryLabel}</Badge>
+              <Badge tone="outline">
+                {scheduleTypeLabelPl(activity.schedule_type, locale)}
+              </Badge>
+              {activity.schedule_ends_at && activity.schedule_type !== 'recurring' ? (
+                <Badge tone="outline">
+                  {tr('Do', 'Until')}{' '}
+                  {activity.schedule_type === 'one_time'
+                    ? formatDatetimeLocalPl(activity.schedule_ends_at, locale)
+                    : formatDatePl(activity.schedule_ends_at, locale)}
+                </Badge>
+              ) : null}
               {activeBookings.length > 0 ? (
                 <Badge tone="success">
                   <IconCheckCircle className="h-3 w-3" />
@@ -1622,6 +1984,11 @@ function ActivityDetailContent({
                   <Badge tone="success">
                     <IconShieldCheck className="h-3 w-3" />
                     {tr('Zweryfikowany', 'Verified')}
+                  </Badge>
+                ) : null}
+                {organizer.account_type === 'organization' ? (
+                  <Badge tone="brand">
+                    {accountTypeLabel(organizer.account_type, locale)}
                   </Badge>
                 ) : null}
                 {(organizer.reviews_count ?? 0) > 0 && organizer.average_rating != null ? (
@@ -1743,6 +2110,91 @@ function ActivityDetailContent({
           </div>
         </section>
 
+        {(activity.pass_offers?.length ?? 0) > 0 ? (
+          <section className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-display text-lg font-semibold text-ink">
+                {tr('Karnety i pakiety wejść', 'Activity passes & packs')}
+              </h2>
+              {passNotice ? (
+                <span className="text-xs font-medium text-brand-600">{passNotice}</span>
+              ) : null}
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {(activity.pass_offers ?? []).map((offer) => {
+                const inCart = cart.hasPass(offer.id, selectedParticipant || null);
+                const creditsText =
+                  offer.pass_kind === 'unlimited'
+                    ? tr('Bez limitu wejść (OPEN)', 'Unlimited entries (OPEN)')
+                    : tr(`${offer.total_credits ?? 0} wejść`, `${offer.total_credits ?? 0} credits`);
+                const scopeText = offer.activity_id
+                  ? tr('Na te zajęcia', 'For this activity')
+                  : tr('Na wszystkie zajęcia organizatora', 'All organizer activities');
+                return (
+                  <Card key={offer.id} padding="md" className="flex flex-col justify-between gap-3">
+                    <div>
+                      <div className="flex items-start justify-between gap-2">
+                        <h3 className="font-display text-base font-semibold text-ink">
+                          {offer.name}
+                        </h3>
+                        <span className="shrink-0 font-display text-base font-bold tabular-nums text-brand-600">
+                          {formatPriceMinor(offer.price_minor, offer.currency, locale)}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs text-ink-secondary">
+                        {creditsText} ·{' '}
+                        {tr(`ważny ${offer.validity_days} dni`, `valid ${offer.validity_days} days`)}{' '}
+                        · {scopeText}
+                      </p>
+                      {offer.description ? (
+                        <p className="mt-2 text-xs leading-relaxed text-ink-muted">
+                          {offer.description}
+                        </p>
+                      ) : null}
+                    </div>
+                    {inCart ? (
+                      <LinkButton href="/koszyk" variant="primary" size="sm" fullWidth>
+                        <IconShoppingCart className="h-3.5 w-3.5" />
+                        {tr('W koszyku — opłać', 'In cart — checkout')}
+                      </LinkButton>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const pObj = participants?.find((p) => p.id === selectedParticipant) ?? null;
+                          cart.addPass({
+                            passOfferId: offer.id,
+                            passTitle: offer.name,
+                            passSummary: `${creditsText} · ${offer.validity_days} ${tr('dni', 'days')}`,
+                            activityId: offer.activity_id,
+                            activitySlug: offer.activity_slug ?? activity.slug,
+                            organizerName: offer.organizer_name,
+                            organizerSlug: offer.organizer_slug,
+                            coverImageUrl: activity.cover_image_url,
+                            participantId: pObj?.id ?? null,
+                            participantName: pObj
+                              ? participantDisplayName(pObj.first_name, pObj.last_name)
+                              : null,
+                            priceMinor: offer.price_minor,
+                            currency: offer.currency,
+                          });
+                          setPassNotice(
+                            tr('Dodano karnet do koszyka.', 'Pass added to cart.'),
+                          );
+                        }}
+                        className={composeButtonClasses('soft', 'sm', true)}
+                      >
+                        <IconShoppingCart className="h-3.5 w-3.5" />
+                        {tr('Dodaj karnet do koszyka', 'Add pass to cart')}
+                      </button>
+                    )}
+                  </Card>
+                );
+              })}
+            </div>
+          </section>
+        ) : null}
+
         <section>
           <h2 className="font-display text-lg font-semibold text-ink">
             {tr('Grupy i terminy', 'Groups & schedule')}
@@ -1829,6 +2281,24 @@ function ActivityDetailContent({
                 <dd className="text-right font-medium text-ink">{activity.address_line}</dd>
               </div>
             ) : null}
+            <div className="flex items-start justify-between gap-3">
+              <dt className="text-ink-muted">{tr('Anulowanie', 'Cancellation')}</dt>
+              <dd className="text-right font-medium text-ink">
+                {cancellationPolicyLabel(
+                  activity.cancellation_policy,
+                  activity.free_cancellation_hours,
+                  locale,
+                )}
+              </dd>
+            </div>
+            {(activity.sibling_discount_percent ?? 0) > 0 ? (
+              <div className="flex items-start justify-between gap-3">
+                <dt className="text-ink-muted">{tr('Rodzeństwo', 'Siblings')}</dt>
+                <dd className="text-right font-semibold text-success-600">
+                  -{activity.sibling_discount_percent}%
+                </dd>
+              </div>
+            ) : null}
           </dl>
         </Card>
 
@@ -1840,6 +2310,7 @@ function ActivityDetailContent({
           participantsError={participantsError}
           activeBookings={activeBookings}
           waitlistEntries={waitlistEntries}
+          matchingPasses={matchingPasses}
           selectedParticipant={selectedParticipant}
           onSelectedParticipant={onSelectedParticipant}
           selectedSession={selectedSession}

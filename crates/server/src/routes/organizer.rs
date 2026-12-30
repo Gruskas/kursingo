@@ -7,16 +7,20 @@ use anyhow::anyhow;
 use axum::{
     Json,
     extract::{Path, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
 };
 use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveDateTime, NaiveTime, Utc};
 use kursingo_shared::{
     auth::{
-        AccountRole, AuthUserResponse, contains_forbidden_invisible_chars,
-        normalize_and_validate_email, normalize_and_validate_optional_phone,
+        contains_forbidden_invisible_chars, normalize_and_validate_email,
+        normalize_and_validate_optional_phone,
     },
     booking::BookingStatus,
-    marketplace::{DeliveryModeDto, PriceUnitDto, is_valid_slug},
+    commerce::{
+        CancellationPolicyDto, OrganizationMemberRole, OrganizerAccountType,
+        normalize_optional_meeting_url, normalize_optional_tax_id,
+    },
+    marketplace::{ActivityScheduleType, DeliveryModeDto, PriceUnitDto, is_valid_slug},
     organizer::{
         ActivityStatusDto, ActivityTranslationDto, ActivityUpsertRequest, GroupUpsertRequest,
         MAX_BIO_CHARS, MAX_CITY_CHARS, NormalizedActivityUpsert, OrganizerActivityDetail,
@@ -32,9 +36,16 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
-    auth::extractors::{AuthenticatedUser, require_role},
+    auth::extractors::AuthenticatedUser,
     error::AppError,
-    routes::{bookings as booking_routes, chat as chat_routes},
+    routes::{
+        bookings as booking_routes, chat as chat_routes,
+        marketplace as marketplace_routes,
+        org_team::{
+            PROFILE_SELECT_COLS, ProfileRow, enroll_instructor_in_group_chat, require_db,
+            resolve_organizer_access, validate_instructor_member_id,
+        },
+    },
     state::AppState,
 };
 
@@ -60,6 +71,9 @@ macro_rules! activity_summary_select {
     c.slug AS category_slug,
     COALESCE(t_pl.name, c.slug) AS category_name,
     a.delivery_mode,
+    a.schedule_type,
+    a.schedule_ends_at,
+    a.auto_archived_at,
     a.price_unit,
     a.price_minor,
     a.currency,
@@ -67,6 +81,8 @@ macro_rules! activity_summary_select {
     a.max_age_years,
     a.city,
     a.address_line,
+    a.latitude,
+    a.longitude,
     a.cover_image_url,
     ARRAY(
         SELECT ai.image_url
@@ -74,6 +90,14 @@ macro_rules! activity_summary_select {
         WHERE ai.activity_id = a.id
         ORDER BY ai.sort_order ASC, ai.created_at ASC
     ) AS gallery_images,
+    a.cancellation_policy,
+    a.free_cancellation_hours,
+    a.cancellation_note,
+    a.sibling_discount_percent,
+    a.online_meeting_url,
+    a.online_meeting_password,
+    a.online_meeting_instructions,
+    a.online_link_reveal_minutes,
     a.is_featured,
     (
         SELECT COUNT(*)::BIGINT
@@ -114,29 +138,6 @@ const ACTIVITY_DETAIL_QUERY: &str = concat!(
     " WHERE a.id = $1 AND a.organizer_id = $2"
 );
 
-fn require_db(state: &AppState) -> Result<&PgPool, AppError> {
-    state.db.as_ref().ok_or_else(|| {
-        AppError::ServiceUnavailable(
-            "Panel organizatora wymaga bazy danych, która nie jest obecnie skonfigurowana."
-                .to_string(),
-        )
-    })
-}
-
-fn require_organizer(user: &AuthUserResponse) -> Result<(), AppError> {
-    match require_role(user, AccountRole::Organizer) {
-        Ok(()) => Ok(()),
-        Err(err) => match require_role(user, AccountRole::Admin) {
-            Ok(()) => Ok(()),
-            Err(_) => Err(err),
-        },
-    }
-}
-
-fn parse_user_id(raw: &str) -> Result<Uuid, AppError> {
-    Uuid::parse_str(raw).map_err(|err| AppError::Internal(err.into()))
-}
-
 fn parse_path_id(raw: &str) -> Result<Uuid, AppError> {
     Uuid::parse_str(raw).map_err(|_| AppError::NotFound)
 }
@@ -172,147 +173,20 @@ fn trim_optional(value: Option<String>) -> Option<String> {
         .filter(|trimmed| !trimmed.is_empty())
 }
 
-#[derive(sqlx::FromRow)]
-struct ProfileRow {
-    id: Uuid,
-    slug: String,
-    display_name: String,
-    tagline: Option<String>,
-    bio: Option<String>,
-    website_url: Option<String>,
-    city: Option<String>,
-    banner_image_url: Option<String>,
-    phone: Option<String>,
-    contact_email: Option<String>,
-    instagram_url: Option<String>,
-    facebook_url: Option<String>,
-    verified: bool,
-    verification_status: String,
-    default_currency: String,
-    commission_bps: i32,
-    created_at: DateTime<Utc>,
-}
-
-fn require_organizer_not_suspended(profile: &ProfileRow) -> Result<(), AppError> {
-    if matches!(profile.verification_status.as_str(), "suspended" | "rejected") {
-        return Err(AppError::Forbidden(
-            "Profil organizatora został zawieszony lub odrzucony przez administratora.".to_string(),
-        ));
-    }
-    Ok(())
-}
-
-impl ProfileRow {
-    fn into_dto(self) -> OrganizerProfileDto {
-        OrganizerProfileDto {
-            slug: self.slug,
-            display_name: self.display_name,
-            tagline: self.tagline,
-            bio: self.bio,
-            website_url: self.website_url,
-            city: self.city,
-            banner_image_url: self.banner_image_url,
-            phone: self.phone,
-            contact_email: self.contact_email,
-            instagram_url: self.instagram_url,
-            facebook_url: self.facebook_url,
-            verified: self.verified,
-            default_currency: self.default_currency,
-            commission_bps: self.commission_bps,
-            member_since: Some(self.created_at.to_rfc3339()),
-        }
-    }
-}
-
-async fn fetch_profile(pool: &PgPool, user_id: Uuid) -> Result<Option<ProfileRow>, AppError> {
-    sqlx::query_as::<_, ProfileRow>(
-        "SELECT
-            id,
-            slug,
-            display_name,
-            tagline,
-            bio,
-            website_url,
-            city,
-            banner_image_url,
-            phone,
-            contact_email,
-            instagram_url,
-            facebook_url,
-            (verified_at IS NOT NULL) AS verified,
-            verification_status,
-            default_currency,
-            commission_bps,
-            created_at
-         FROM organizer_profiles
-         WHERE user_id = $1",
-    )
-    .bind(user_id)
-    .fetch_optional(pool)
-    .await
-    .map_err(|err| AppError::Internal(err.into()))
-}
-
-/// Creates the organizer profile for an account that registered before organizers existed.
-async fn create_profile(pool: &PgPool, user_id: Uuid, display_name: &str) -> Result<(), AppError> {
-    let base = base_slug(display_name);
-    for attempt in 0..MAX_SLUG_ATTEMPTS {
-        let candidate = slug_candidate(&base, attempt);
-        let result = sqlx::query(
-            "INSERT INTO organizer_profiles
-                (user_id, slug, display_name, city, country_code, default_currency, verified_at)
-             VALUES ($1, $2, $3, NULL, 'PL', 'PLN', NULL)
-             ON CONFLICT (user_id) DO NOTHING",
-        )
-        .bind(user_id)
-        .bind(&candidate)
-        .bind(display_name)
-        .execute(pool)
-        .await;
-
-        match result {
-            Ok(_) => return Ok(()),
-            // Another organizer already owns this slug: try the next numeric suffix.
-            Err(sqlx::Error::Database(db_err)) if db_err.code().as_deref() == Some("23505") => {
-                continue;
-            }
-            Err(err) => return Err(AppError::Internal(err.into())),
-        }
-    }
-
-    Err(AppError::Internal(anyhow!(
-        "could not allocate a unique organizer slug"
-    )))
-}
-
-async fn load_or_create_profile(
-    pool: &PgPool,
-    user: &AuthUserResponse,
-) -> Result<ProfileRow, AppError> {
-    let user_id = parse_user_id(&user.id)?;
-    if let Some(profile) = fetch_profile(pool, user_id).await? {
-        return Ok(profile);
-    }
-
-    create_profile(pool, user_id, &user.display_name).await?;
-    fetch_profile(pool, user_id)
-        .await?
-        .ok_or_else(|| AppError::Internal(anyhow!("organizer profile missing after creation")))
-}
-
 /// `GET /api/v1/organizer/profile`
 pub async fn get_profile(
     AuthenticatedUser(user): AuthenticatedUser,
     State(state): State<AppState>,
+    headers: HeaderMap,
 ) -> Result<Json<OrganizerProfileDto>, AppError> {
-    require_organizer(&user)?;
     let pool = require_db(&state)?;
-    let profile = load_or_create_profile(pool, &user).await?;
-    Ok(Json(profile.into_dto()))
+    let access = resolve_organizer_access(pool, &user, &headers).await?;
+    Ok(Json(access.profile.into_dto(access.member_role)))
 }
 
 struct NormalizedProfileUpdate {
     slug: Option<String>,
+    account_type: Option<OrganizerAccountType>,
     display_name: String,
     tagline: Option<String>,
     bio: Option<String>,
@@ -323,9 +197,17 @@ struct NormalizedProfileUpdate {
     contact_email: Option<String>,
     instagram_url: Option<String>,
     facebook_url: Option<String>,
+    legal_name: Option<String>,
+    tax_id: Option<String>,
+    invoice_street: Option<String>,
+    invoice_postal_code: Option<String>,
+    invoice_city: Option<String>,
+    default_cancellation_policy: Option<CancellationPolicyDto>,
+    default_free_cancellation_hours: Option<i32>,
+    sibling_discount_percent: Option<i16>,
 }
 
-fn validate_http_url(
+pub(crate) fn validate_http_url(
     raw: Option<String>,
     field_label: &str,
     allowed_domains: Option<&[&str]>,
@@ -463,8 +345,38 @@ fn normalize_profile_update(
         Some(&["facebook.com", "fb.com", "fb.me"]),
     )?;
 
+    let legal_name = trim_optional(payload.legal_name);
+    if legal_name.as_ref().is_some_and(|v| v.chars().count() > 160) {
+        return Err(AppError::BadRequest(
+            "Nazwa prawna firmy/organizacji może mieć maksymalnie 160 znaków.".to_string(),
+        ));
+    }
+    let tax_id = normalize_optional_tax_id(payload.tax_id.as_deref())
+        .map_err(|msg| AppError::BadRequest(msg.to_string()))?;
+    let invoice_street = trim_optional(payload.invoice_street);
+    let invoice_postal_code = trim_optional(payload.invoice_postal_code);
+    let invoice_city = trim_optional(payload.invoice_city);
+
+    let default_free_cancellation_hours = match payload.default_cancellation_policy {
+        Some(policy) => Some(
+            policy
+                .normalize_hours(payload.default_free_cancellation_hours)
+                .map_err(|msg| AppError::BadRequest(msg.to_string()))?,
+        ),
+        None => payload.default_free_cancellation_hours,
+    };
+
+    if let Some(pct) = payload.sibling_discount_percent
+        && !(0..=50).contains(&pct)
+    {
+        return Err(AppError::BadRequest(
+            "Zniżka dla rodzeństwa musi mieścić się w przedziale 0–50%.".to_string(),
+        ));
+    }
+
     Ok(NormalizedProfileUpdate {
         slug,
+        account_type: payload.account_type,
         display_name,
         tagline,
         bio,
@@ -475,6 +387,14 @@ fn normalize_profile_update(
         contact_email,
         instagram_url,
         facebook_url,
+        legal_name,
+        tax_id,
+        invoice_street,
+        invoice_postal_code,
+        invoice_city,
+        default_cancellation_policy: payload.default_cancellation_policy,
+        default_free_cancellation_hours,
+        sibling_discount_percent: payload.sibling_discount_percent,
     })
 }
 
@@ -482,13 +402,30 @@ fn normalize_profile_update(
 pub async fn update_profile(
     AuthenticatedUser(user): AuthenticatedUser,
     State(state): State<AppState>,
+    headers: HeaderMap,
     Json(payload): Json<OrganizerProfileUpdate>,
 ) -> Result<Json<OrganizerProfileDto>, AppError> {
-    require_organizer(&user)?;
     let pool = require_db(&state)?;
+    let access = resolve_organizer_access(pool, &user, &headers).await?;
+    access.require_not_suspended()?;
+    access.require_manage_profile()?;
     let update = normalize_profile_update(payload)?;
-    let existing = load_or_create_profile(pool, &user).await?;
-    require_organizer_not_suspended(&existing)?;
+    let existing = access.profile;
+
+    let next_account_type = match update.account_type {
+        Some(req_type) => {
+            if req_type.as_str() != existing.account_type
+                && access.member_role != OrganizationMemberRole::Owner
+            {
+                return Err(AppError::Forbidden(
+                    "Tylko właściciel może zmienić typ konta (organizator / organizacja)."
+                        .to_string(),
+                ));
+            }
+            req_type.as_str().to_string()
+        }
+        None => existing.account_type.clone(),
+    };
 
     let next_slug = update.slug.unwrap_or_else(|| existing.slug.clone());
     if next_slug != existing.slug {
@@ -507,61 +444,74 @@ pub async fn update_profile(
         }
     }
 
-    let updated = sqlx::query_as::<_, ProfileRow>(
+    let next_cancel_policy = update
+        .default_cancellation_policy
+        .map(|p| p.as_str().to_string())
+        .unwrap_or(existing.default_cancellation_policy);
+    let next_cancel_hours = update
+        .default_free_cancellation_hours
+        .unwrap_or(existing.default_free_cancellation_hours);
+    let next_sibling_pct = update
+        .sibling_discount_percent
+        .unwrap_or(existing.sibling_discount_percent);
+
+    let sql = format!(
         "UPDATE organizer_profiles
          SET slug = $2,
-             display_name = $3,
-             tagline = $4,
-             bio = $5,
-             website_url = $6,
-             city = $7,
-             banner_image_url = $8,
-             phone = $9,
-             contact_email = $10,
-             instagram_url = $11,
-             facebook_url = $12
+             account_type = $3,
+             display_name = $4,
+             tagline = $5,
+             bio = $6,
+             website_url = $7,
+             city = $8,
+             banner_image_url = $9,
+             phone = $10,
+             contact_email = $11,
+             instagram_url = $12,
+             facebook_url = $13,
+             legal_name = $14,
+             tax_id = $15,
+             invoice_street = $16,
+             invoice_postal_code = $17,
+             invoice_city = $18,
+             default_cancellation_policy = $19,
+             default_free_cancellation_hours = $20,
+             sibling_discount_percent = $21
          WHERE id = $1
-         RETURNING
-            id,
-            slug,
-            display_name,
-            tagline,
-            bio,
-            website_url,
-            city,
-            banner_image_url,
-            phone,
-            contact_email,
-            instagram_url,
-            facebook_url,
-            (verified_at IS NOT NULL) AS verified,
-            verification_status,
-            default_currency,
-            commission_bps,
-            created_at",
-    )
-    .bind(existing.id)
-    .bind(&next_slug)
-    .bind(&update.display_name)
-    .bind(update.tagline)
-    .bind(update.bio)
-    .bind(update.website_url)
-    .bind(update.city)
-    .bind(update.banner_image_url)
-    .bind(update.phone)
-    .bind(update.contact_email)
-    .bind(update.instagram_url)
-    .bind(update.facebook_url)
-    .fetch_one(pool)
-    .await
-    .map_err(|err| match err {
-        sqlx::Error::Database(db_err) if db_err.code().as_deref() == Some("23505") => {
-            AppError::Conflict("Ten adres profilu jest już zajęty.".to_string())
-        }
-        other => AppError::Internal(other.into()),
-    })?;
+         RETURNING {PROFILE_SELECT_COLS}"
+    );
+    let updated = sqlx::query_as::<_, ProfileRow>(sqlx::AssertSqlSafe(sql))
+        .bind(existing.id)
+        .bind(&next_slug)
+        .bind(&next_account_type)
+        .bind(&update.display_name)
+        .bind(update.tagline)
+        .bind(update.bio)
+        .bind(update.website_url)
+        .bind(update.city)
+        .bind(update.banner_image_url)
+        .bind(update.phone)
+        .bind(update.contact_email)
+        .bind(update.instagram_url)
+        .bind(update.facebook_url)
+        .bind(update.legal_name)
+        .bind(update.tax_id)
+        .bind(update.invoice_street)
+        .bind(update.invoice_postal_code)
+        .bind(update.invoice_city)
+        .bind(&next_cancel_policy)
+        .bind(next_cancel_hours)
+        .bind(next_sibling_pct)
+        .fetch_one(pool)
+        .await
+        .map_err(|err| match err {
+            sqlx::Error::Database(db_err) if db_err.code().as_deref() == Some("23505") => {
+                AppError::Conflict("Ten adres profilu jest już zajęty.".to_string())
+            }
+            other => AppError::Internal(other.into()),
+        })?;
 
-    Ok(Json(updated.into_dto()))
+    Ok(Json(updated.into_dto(access.member_role)))
 }
 
 #[derive(sqlx::FromRow)]
@@ -576,6 +526,9 @@ struct OrganizerActivityRow {
     category_slug: String,
     category_name: String,
     delivery_mode: String,
+    schedule_type: String,
+    schedule_ends_at: Option<DateTime<Utc>>,
+    auto_archived_at: Option<DateTime<Utc>>,
     price_unit: String,
     price_minor: i64,
     currency: String,
@@ -583,8 +536,18 @@ struct OrganizerActivityRow {
     max_age_years: Option<i16>,
     city: Option<String>,
     address_line: Option<String>,
+    latitude: Option<f64>,
+    longitude: Option<f64>,
     cover_image_url: Option<String>,
     gallery_images: Vec<String>,
+    cancellation_policy: String,
+    free_cancellation_hours: i32,
+    cancellation_note: Option<String>,
+    sibling_discount_percent: i16,
+    online_meeting_url: Option<String>,
+    online_meeting_password: Option<String>,
+    online_meeting_instructions: Option<String>,
+    online_link_reveal_minutes: i32,
     is_featured: bool,
     groups_count: i64,
     upcoming_sessions_count: i64,
@@ -625,6 +588,9 @@ fn map_activity_row(
         category_slug: row.category_slug,
         category_name: row.category_name,
         delivery_mode,
+        schedule_type: ActivityScheduleType::parse(&row.schedule_type).unwrap_or_default(),
+        schedule_ends_at: row.schedule_ends_at.map(|ts| ts.to_rfc3339()),
+        auto_archived_at: row.auto_archived_at.map(|ts| ts.to_rfc3339()),
         price_unit,
         price_minor: row.price_minor,
         currency: row.currency,
@@ -632,8 +598,19 @@ fn map_activity_row(
         max_age_years: row.max_age_years,
         city: row.city,
         address_line: row.address_line,
+        latitude: row.latitude,
+        longitude: row.longitude,
         cover_image_url: row.cover_image_url,
         gallery_images: row.gallery_images,
+        cancellation_policy: CancellationPolicyDto::parse(&row.cancellation_policy)
+            .unwrap_or(CancellationPolicyDto::Standard24h),
+        free_cancellation_hours: row.free_cancellation_hours,
+        cancellation_note: row.cancellation_note,
+        sibling_discount_percent: row.sibling_discount_percent,
+        online_meeting_url: row.online_meeting_url,
+        online_meeting_password: row.online_meeting_password,
+        online_meeting_instructions: row.online_meeting_instructions,
+        online_link_reveal_minutes: row.online_link_reveal_minutes,
         is_featured: row.is_featured,
         groups_count: row.groups_count,
         upcoming_sessions_count: row.upcoming_sessions_count,
@@ -800,6 +777,15 @@ struct OrganizerGroupRow {
     starts_on: Option<NaiveDate>,
     ends_on: Option<NaiveDate>,
     is_active: bool,
+    instructor_member_id: Option<Uuid>,
+    instructor_name: Option<String>,
+    allow_single_session_booking: bool,
+    allow_series_enrollment: bool,
+    series_price_minor: Option<i64>,
+    series_discount_percent: i16,
+    meeting_url: Option<String>,
+    meeting_password: Option<String>,
+    meeting_instructions: Option<String>,
     chat_thread_id: Option<Uuid>,
 }
 
@@ -812,6 +798,13 @@ struct OrganizerSessionRow {
     capacity_override: Option<i32>,
     status: String,
     booked_count: i64,
+    instructor_member_id: Option<Uuid>,
+    instructor_name: Option<String>,
+    meeting_url: Option<String>,
+    meeting_password: Option<String>,
+    meeting_instructions: Option<String>,
+    cancel_reason: Option<String>,
+    rescheduled_from_starts_at: Option<DateTime<Utc>>,
 }
 
 async fn load_activity_detail(
@@ -850,8 +843,18 @@ async fn load_activity_detail(
                     g.starts_on,
                     g.ends_on,
                     g.is_active,
+                    g.instructor_member_id,
+                    om.display_name AS instructor_name,
+                    g.allow_single_session_booking,
+                    g.allow_series_enrollment,
+                    g.series_price_minor,
+                    g.series_discount_percent,
+                    g.meeting_url,
+                    g.meeting_password,
+                    g.meeting_instructions,
                     ct.id AS chat_thread_id
                  FROM activity_groups g
+                 LEFT JOIN organizer_members om ON om.id = g.instructor_member_id
                  LEFT JOIN chat_threads ct
                      ON ct.group_id = g.id AND ct.thread_type = 'group'
                  WHERE g.activity_id = $1
@@ -875,9 +878,17 @@ async fn load_activity_detail(
                         SELECT COUNT(*)::BIGINT
                         FROM bookings b
                         WHERE b.session_id = s.id AND b.status = 'confirmed'
-                    ) AS booked_count
+                    ) AS booked_count,
+                    s.instructor_member_id,
+                    om.display_name AS instructor_name,
+                    s.meeting_url,
+                    s.meeting_password,
+                    s.meeting_instructions,
+                    s.cancel_reason,
+                    s.rescheduled_from_starts_at
                  FROM activity_sessions s
                  INNER JOIN activity_groups g ON g.id = s.group_id
+                 LEFT JOIN organizer_members om ON om.id = s.instructor_member_id
                  WHERE g.activity_id = $1
                  ORDER BY s.starts_at ASC",
             )
@@ -900,6 +911,15 @@ async fn load_activity_detail(
                 capacity_override: session.capacity_override,
                 status: session.status,
                 booked_count: session.booked_count,
+                instructor_member_id: session.instructor_member_id.map(|id| id.to_string()),
+                instructor_name: session.instructor_name,
+                meeting_url: session.meeting_url,
+                meeting_password: session.meeting_password,
+                meeting_instructions: session.meeting_instructions,
+                cancel_reason: session.cancel_reason,
+                rescheduled_from_starts_at: session
+                    .rescheduled_from_starts_at
+                    .map(|ts| ts.to_rfc3339()),
             });
     }
 
@@ -913,6 +933,15 @@ async fn load_activity_detail(
             starts_on: group.starts_on.map(|date| date.to_string()),
             ends_on: group.ends_on.map(|date| date.to_string()),
             is_active: group.is_active,
+            instructor_member_id: group.instructor_member_id.map(|id| id.to_string()),
+            instructor_name: group.instructor_name,
+            allow_single_session_booking: group.allow_single_session_booking,
+            allow_series_enrollment: group.allow_series_enrollment,
+            series_price_minor: group.series_price_minor,
+            series_discount_percent: group.series_discount_percent,
+            meeting_url: group.meeting_url,
+            meeting_password: group.meeting_password,
+            meeting_instructions: group.meeting_instructions,
             chat_thread_id: group.chat_thread_id.map(|id| id.to_string()),
             sessions: sessions_by_group.remove(&group.id).unwrap_or_default(),
         })
@@ -932,13 +961,14 @@ async fn load_activity_detail(
 pub async fn list_activities(
     AuthenticatedUser(user): AuthenticatedUser,
     State(state): State<AppState>,
+    headers: HeaderMap,
 ) -> Result<Json<OrganizerActivityListResponse>, AppError> {
-    require_organizer(&user)?;
     let pool = require_db(&state)?;
-    let profile = load_or_create_profile(pool, &user).await?;
+    let access = resolve_organizer_access(pool, &user, &headers).await?;
+    let _ = marketplace_routes::archive_expired_activities(pool).await;
 
     let rows = sqlx::query_as::<_, OrganizerActivityRow>(ACTIVITY_LIST_QUERY)
-        .bind(profile.id)
+        .bind(access.profile.id)
         .fetch_all(pool)
         .await
         .map_err(|err| AppError::Internal(err.into()))?;
@@ -963,17 +993,57 @@ fn validate_activity_payload(
         .map_err(|msg| AppError::BadRequest(msg.to_string()))
 }
 
+fn parse_optional_schedule_end(raw: Option<&str>) -> Result<Option<DateTime<Utc>>, AppError> {
+    match raw.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(value) => DateTime::parse_from_rfc3339(value)
+            .map(|dt| Some(dt.with_timezone(&Utc)))
+            .map_err(|_| {
+                AppError::BadRequest(
+                    "Nieprawidłowy format daty zakończenia zajęć (oczekiwano RFC 3339).".to_string(),
+                )
+            }),
+        None => Ok(None),
+    }
+}
+
+/// Keeps `activities.schedule_ends_at` synced with the active scheduled session end for `one_time` activities.
+pub(crate) async fn sync_one_time_schedule_end_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    activity_id: Uuid,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE activities a
+         SET schedule_ends_at = sub.max_end,
+             updated_at = NOW()
+         FROM (
+             SELECT MAX(s.ends_at) AS max_end
+             FROM activity_sessions s
+             INNER JOIN activity_groups g ON g.id = s.group_id
+             WHERE g.activity_id = $1 AND s.status = 'scheduled'
+         ) sub
+         WHERE a.id = $1
+           AND a.schedule_type = 'one_time'
+           AND sub.max_end IS NOT NULL",
+    )
+    .bind(activity_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?;
+    Ok(())
+}
+
 /// `POST /api/v1/organizer/activities`
 pub async fn create_activity(
     AuthenticatedUser(user): AuthenticatedUser,
     State(state): State<AppState>,
+    headers: HeaderMap,
     Json(payload): Json<ActivityUpsertRequest>,
 ) -> Result<(StatusCode, Json<OrganizerActivityDetail>), AppError> {
-    require_organizer(&user)?;
     let pool = require_db(&state)?;
-    let user_id = parse_user_id(&user.id)?;
-    let profile = load_or_create_profile(pool, &user).await?;
-    require_organizer_not_suspended(&profile)?;
+    let access = resolve_organizer_access(pool, &user, &headers).await?;
+    access.require_not_suspended()?;
+    access.require_manage_catalog()?;
+    let profile = access.profile;
     let activity = validate_activity_payload(payload)?;
     let mut normalized_groups = Vec::with_capacity(activity.initial_groups.len());
     for group_req in activity.initial_groups {
@@ -984,6 +1054,66 @@ pub async fn create_activity(
             "Jedna oferta może mieć maksymalnie {MAX_GROUPS_PER_ACTIVITY} grup."
         )));
     }
+
+    let one_time_slot = match (
+        activity.one_time_starts_at.as_deref(),
+        activity.one_time_ends_at.as_deref(),
+    ) {
+        (Some(raw_start), Some(raw_end)) => {
+            let starts_at = parse_session_time(raw_start, "rozpoczęcia zajęć")?;
+            let ends_at = parse_session_time(raw_end, "zakończenia zajęć")?;
+            if ends_at <= starts_at {
+                return Err(AppError::BadRequest(
+                    "Zakończenie zajęć jednorazowych musi być późniejsze niż rozpoczęcie."
+                        .to_string(),
+                ));
+            }
+            if starts_at <= Utc::now() {
+                return Err(AppError::BadRequest(
+                    "Termin zajęć jednorazowych musi być w przyszłości.".to_string(),
+                ));
+            }
+            Some((starts_at, ends_at))
+        }
+        _ => None,
+    };
+
+    let schedule_ends_at = match activity.schedule_type {
+        ActivityScheduleType::Recurring => None,
+        ActivityScheduleType::OneTime | ActivityScheduleType::FixedTerm => {
+            let parsed = parse_optional_schedule_end(activity.schedule_ends_at.as_deref())?;
+            parsed.or_else(|| one_time_slot.map(|(_, ends)| ends))
+        }
+    };
+
+    if activity.status == ActivityStatusDto::Published
+        && activity.schedule_type != ActivityScheduleType::Recurring
+        && schedule_ends_at.is_some_and(|ends| ends <= Utc::now())
+    {
+        return Err(AppError::BadRequest(
+            "Termin zakończenia zajęć musi być w przyszłości, aby opublikować ofertę.".to_string(),
+        ));
+    }
+
+    if one_time_slot.is_some() && normalized_groups.is_empty() {
+        normalized_groups.push(NormalizedGroup {
+            name: "Termin główny".to_string(),
+            schedule_label: None,
+            capacity: 12,
+            starts_on: None,
+            ends_on: None,
+            is_active: true,
+            instructor_member_id: None,
+            allow_single_session_booking: true,
+            allow_series_enrollment: false,
+            series_price_minor: None,
+            series_discount_percent: 0,
+            meeting_url: None,
+            meeting_password: None,
+            meeting_instructions: None,
+        });
+    }
+
     let category_id = resolve_category_id(pool, &activity.category_slug).await?;
     let slug = resolve_activity_slug(pool, activity.slug, &activity.title, None).await?;
     let published_at = (activity.status == ActivityStatusDto::Published).then(Utc::now);
@@ -1015,14 +1145,20 @@ pub async fn create_activity(
     let activity_id = sqlx::query_scalar::<_, Uuid>(
         "INSERT INTO activities
             (organizer_id, category_id, slug, title, summary, description, status,
-             delivery_mode, locale, currency, price_minor, price_unit, min_age_years,
-             max_age_years, country_code, city, address_line, timezone,
-             cover_image_url, published_at)
+             delivery_mode, schedule_type, schedule_ends_at, locale, currency, price_minor,
+             price_unit, min_age_years, max_age_years, country_code, city, address_line,
+             latitude, longitude, timezone, cover_image_url, cancellation_policy,
+             free_cancellation_hours, cancellation_note, sibling_discount_percent,
+             online_meeting_url, online_meeting_password, online_meeting_instructions,
+             online_link_reveal_minutes, published_at)
          VALUES
              ($1, $2, $3, $4, $5, $6, $7,
-              $8, $9, 'PLN', $10, $11, $12,
-              $13, 'PL', $14, $15, 'Europe/Warsaw',
-              $16, $17)
+              $8, $9, $10, $11, 'PLN', $12,
+              $13, $14, $15, 'PL', $16, $17,
+              $18, $19, 'Europe/Warsaw', $20, $21,
+              $22, $23, $24,
+              $25, $26, $27,
+              $28, $29)
          RETURNING id",
     )
     .bind(profile.id)
@@ -1033,6 +1169,8 @@ pub async fn create_activity(
     .bind(&activity.description)
     .bind(activity.status.as_str())
     .bind(activity.delivery_mode.as_str())
+    .bind(activity.schedule_type.as_str())
+    .bind(schedule_ends_at)
     .bind(&activity.locale)
     .bind(activity.price_minor)
     .bind(activity.price_unit.as_str())
@@ -1040,7 +1178,17 @@ pub async fn create_activity(
     .bind(activity.max_age_years)
     .bind(&activity.city)
     .bind(&activity.address_line)
+    .bind(activity.latitude)
+    .bind(activity.longitude)
     .bind(&activity.cover_image_url)
+    .bind(activity.cancellation_policy.as_str())
+    .bind(activity.free_cancellation_hours)
+    .bind(&activity.cancellation_note)
+    .bind(activity.sibling_discount_percent)
+    .bind(&activity.online_meeting_url)
+    .bind(&activity.online_meeting_password)
+    .bind(&activity.online_meeting_instructions)
+    .bind(activity.online_link_reveal_minutes)
     .bind(published_at)
     .fetch_one(&mut *tx)
     .await
@@ -1049,13 +1197,23 @@ pub async fn create_activity(
     replace_activity_translations(&mut tx, activity_id, &activity.translations).await?;
     replace_activity_gallery(&mut tx, activity_id, &activity.gallery_images).await?;
 
-    chat_routes::ensure_general_thread(&mut tx, activity_id, user_id).await?;
+    chat_routes::ensure_general_thread(&mut tx, activity_id, profile.user_id).await?;
 
     for group in normalized_groups {
+        let instructor_id = validate_instructor_member_id(
+            &mut tx,
+            profile.id,
+            group.instructor_member_id.as_deref(),
+        )
+        .await?;
+
         let group_id = sqlx::query_scalar::<_, Uuid>(
             "INSERT INTO activity_groups
-                (activity_id, name, schedule_label, capacity, starts_on, ends_on, is_active)
-             VALUES ($1, $2, $3, $4, $5, $6, $7)
+                (activity_id, name, schedule_label, capacity, starts_on, ends_on, is_active,
+                 instructor_member_id, allow_single_session_booking, allow_series_enrollment,
+                 series_price_minor, series_discount_percent, meeting_url, meeting_password,
+                 meeting_instructions)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
              RETURNING id",
         )
         .bind(activity_id)
@@ -1065,12 +1223,44 @@ pub async fn create_activity(
         .bind(group.starts_on)
         .bind(group.ends_on)
         .bind(group.is_active)
+        .bind(instructor_id)
+        .bind(group.allow_single_session_booking)
+        .bind(group.allow_series_enrollment)
+        .bind(group.series_price_minor)
+        .bind(group.series_discount_percent)
+        .bind(&group.meeting_url)
+        .bind(&group.meeting_password)
+        .bind(&group.meeting_instructions)
         .fetch_one(&mut *tx)
         .await
         .map_err(|err| AppError::Internal(err.into()))?;
 
-        chat_routes::ensure_group_thread(&mut tx, activity_id, group_id, &group.name, user_id)
+        chat_routes::ensure_group_thread(&mut tx, activity_id, group_id, &group.name, profile.user_id)
             .await?;
+        enroll_instructor_in_group_chat(
+            &mut tx,
+            activity_id,
+            group_id,
+            &group.name,
+            profile.user_id,
+            instructor_id,
+        )
+        .await?;
+
+        if let Some((starts_at, ends_at)) = one_time_slot {
+            sqlx::query(
+                "INSERT INTO activity_sessions
+                    (group_id, starts_at, ends_at, instructor_member_id)
+                 VALUES ($1, $2, $3, $4)",
+            )
+            .bind(group_id)
+            .bind(starts_at)
+            .bind(ends_at)
+            .bind(instructor_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))?;
+        }
     }
 
     tx.commit()
@@ -1085,15 +1275,16 @@ pub async fn create_activity(
 pub async fn get_activity(
     AuthenticatedUser(user): AuthenticatedUser,
     State(state): State<AppState>,
+    headers: HeaderMap,
     Path(activity_id): Path<String>,
 ) -> Result<Json<OrganizerActivityDetail>, AppError> {
-    require_organizer(&user)?;
     let pool = require_db(&state)?;
-    let profile = load_or_create_profile(pool, &user).await?;
+    let access = resolve_organizer_access(pool, &user, &headers).await?;
     let activity_id = parse_path_id(&activity_id)?;
+    let _ = marketplace_routes::archive_expired_activities(pool).await;
 
     Ok(Json(
-        load_activity_detail(pool, profile.id, activity_id).await?,
+        load_activity_detail(pool, access.profile.id, activity_id).await?,
     ))
 }
 
@@ -1101,15 +1292,23 @@ pub async fn get_activity(
 pub async fn update_activity(
     AuthenticatedUser(user): AuthenticatedUser,
     State(state): State<AppState>,
+    headers: HeaderMap,
     Path(activity_id): Path<String>,
     Json(payload): Json<ActivityUpsertRequest>,
 ) -> Result<Json<OrganizerActivityDetail>, AppError> {
-    require_organizer(&user)?;
     let pool = require_db(&state)?;
-    let profile = load_or_create_profile(pool, &user).await?;
-    require_organizer_not_suspended(&profile)?;
+    let access = resolve_organizer_access(pool, &user, &headers).await?;
+    access.require_not_suspended()?;
+    access.require_manage_catalog()?;
+    let profile = access.profile;
     let activity_id = parse_path_id(&activity_id)?;
     let activity = validate_activity_payload(payload)?;
+    let schedule_ends_at = match activity.schedule_type {
+        ActivityScheduleType::Recurring => None,
+        ActivityScheduleType::OneTime | ActivityScheduleType::FixedTerm => {
+            parse_optional_schedule_end(activity.schedule_ends_at.as_deref())?
+        }
+    };
     let category_id = resolve_category_id(pool, &activity.category_slug).await?;
     let slug =
         resolve_activity_slug(pool, activity.slug, &activity.title, Some(activity_id)).await?;
@@ -1139,6 +1338,55 @@ pub async fn update_activity(
         ));
     }
 
+    if activity.status == ActivityStatusDto::Published
+        && activity.schedule_type != ActivityScheduleType::Recurring
+    {
+        let has_future_session: bool = sqlx::query_scalar(
+            "SELECT EXISTS(
+                SELECT 1
+                FROM activity_sessions s
+                INNER JOIN activity_groups g ON g.id = s.group_id
+                WHERE g.activity_id = $1
+                  AND s.status = 'scheduled'
+                  AND s.ends_at > NOW()
+            )",
+        )
+        .bind(activity_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+        if !has_future_session {
+            if schedule_ends_at.is_some_and(|ends| ends <= Utc::now()) {
+                return Err(AppError::BadRequest(
+                    "Termin zakończenia zajęć musi być w przyszłości, aby opublikować ofertę."
+                        .to_string(),
+                ));
+            }
+            if schedule_ends_at.is_none() {
+                let has_any_non_cancelled: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(
+                        SELECT 1
+                        FROM activity_sessions s
+                        INNER JOIN activity_groups g ON g.id = s.group_id
+                        WHERE g.activity_id = $1 AND s.status <> 'cancelled'
+                    )",
+                )
+                .bind(activity_id)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(|err| AppError::Internal(err.into()))?;
+
+                if has_any_non_cancelled {
+                    return Err(AppError::BadRequest(
+                        "Wszystkie terminy tych zajęć już minęły. Dodaj przyszły termin lub ustaw przyszłą datę zakończenia przed ponowną publikacją."
+                            .to_string(),
+                    ));
+                }
+            }
+        }
+    }
+
     let updated_id = sqlx::query_scalar::<_, Uuid>(
         "UPDATE activities
          SET category_id = $3,
@@ -1149,13 +1397,29 @@ pub async fn update_activity(
              description = $8,
              status = $9,
              delivery_mode = $10,
-             price_minor = $11,
-             price_unit = $12,
-             min_age_years = $13,
-             max_age_years = $14,
-             city = $15,
-             address_line = $16,
-             cover_image_url = $17,
+             schedule_type = $11,
+             schedule_ends_at = $12,
+             price_minor = $13,
+             price_unit = $14,
+             min_age_years = $15,
+             max_age_years = $16,
+             city = $17,
+             address_line = $18,
+             latitude = $19,
+             longitude = $20,
+             cover_image_url = $21,
+             cancellation_policy = $22,
+             free_cancellation_hours = $23,
+             cancellation_note = $24,
+             sibling_discount_percent = $25,
+             online_meeting_url = $26,
+             online_meeting_password = $27,
+             online_meeting_instructions = $28,
+             online_link_reveal_minutes = $29,
+             auto_archived_at = CASE
+                 WHEN $9 <> 'archived' THEN NULL
+                 ELSE auto_archived_at
+             END,
              published_at = CASE
                  WHEN $9 = 'published' AND published_at IS NULL THEN NOW()
                  ELSE published_at
@@ -1173,13 +1437,25 @@ pub async fn update_activity(
     .bind(&activity.description)
     .bind(activity.status.as_str())
     .bind(activity.delivery_mode.as_str())
+    .bind(activity.schedule_type.as_str())
+    .bind(schedule_ends_at)
     .bind(activity.price_minor)
     .bind(activity.price_unit.as_str())
     .bind(activity.min_age_years)
     .bind(activity.max_age_years)
     .bind(&activity.city)
     .bind(&activity.address_line)
+    .bind(activity.latitude)
+    .bind(activity.longitude)
     .bind(&activity.cover_image_url)
+    .bind(activity.cancellation_policy.as_str())
+    .bind(activity.free_cancellation_hours)
+    .bind(&activity.cancellation_note)
+    .bind(activity.sibling_discount_percent)
+    .bind(&activity.online_meeting_url)
+    .bind(&activity.online_meeting_password)
+    .bind(&activity.online_meeting_instructions)
+    .bind(activity.online_link_reveal_minutes)
     .fetch_optional(&mut *tx)
     .await
     .map_err(|err| AppError::Internal(err.into()))?
@@ -1201,11 +1477,13 @@ pub async fn update_activity(
 pub async fn delete_activity(
     AuthenticatedUser(user): AuthenticatedUser,
     State(state): State<AppState>,
+    headers: HeaderMap,
     Path(activity_id): Path<String>,
 ) -> Result<StatusCode, AppError> {
-    require_organizer(&user)?;
     let pool = require_db(&state)?;
-    let profile = load_or_create_profile(pool, &user).await?;
+    let access = resolve_organizer_access(pool, &user, &headers).await?;
+    access.require_manage_catalog()?;
+    let profile = access.profile;
     let activity_id = parse_path_id(&activity_id)?;
 
     if !activity_belongs_to(pool, activity_id, profile.id).await? {
@@ -1244,6 +1522,14 @@ struct NormalizedGroup {
     starts_on: Option<NaiveDate>,
     ends_on: Option<NaiveDate>,
     is_active: bool,
+    instructor_member_id: Option<String>,
+    allow_single_session_booking: bool,
+    allow_series_enrollment: bool,
+    series_price_minor: Option<i64>,
+    series_discount_percent: i16,
+    meeting_url: Option<String>,
+    meeting_password: Option<String>,
+    meeting_instructions: Option<String>,
 }
 
 fn parse_optional_date(raw: Option<&str>) -> Result<Option<NaiveDate>, AppError> {
@@ -1274,6 +1560,9 @@ fn normalize_group(payload: GroupUpsertRequest) -> Result<NormalizedGroup, AppEr
         ));
     }
 
+    let meeting_url = normalize_optional_meeting_url(payload.meeting_url)
+        .map_err(|msg| AppError::BadRequest(msg.to_string()))?;
+
     Ok(NormalizedGroup {
         name: payload.name.trim().to_string(),
         schedule_label: trim_optional(payload.schedule_label),
@@ -1281,6 +1570,14 @@ fn normalize_group(payload: GroupUpsertRequest) -> Result<NormalizedGroup, AppEr
         starts_on,
         ends_on,
         is_active: payload.is_active,
+        instructor_member_id: trim_optional(payload.instructor_member_id),
+        allow_single_session_booking: payload.allow_single_session_booking,
+        allow_series_enrollment: payload.allow_series_enrollment,
+        series_price_minor: payload.series_price_minor,
+        series_discount_percent: payload.series_discount_percent,
+        meeting_url,
+        meeting_password: trim_optional(payload.meeting_password),
+        meeting_instructions: trim_optional(payload.meeting_instructions),
     })
 }
 
@@ -1330,14 +1627,15 @@ async fn activity_belongs_to(
 pub async fn create_group(
     AuthenticatedUser(user): AuthenticatedUser,
     State(state): State<AppState>,
+    headers: HeaderMap,
     Path(activity_id): Path<String>,
     Json(payload): Json<GroupUpsertRequest>,
 ) -> Result<(StatusCode, Json<OrganizerActivityDetail>), AppError> {
-    require_organizer(&user)?;
     let pool = require_db(&state)?;
-    let user_id = parse_user_id(&user.id)?;
-    let profile = load_or_create_profile(pool, &user).await?;
-    require_organizer_not_suspended(&profile)?;
+    let access = resolve_organizer_access(pool, &user, &headers).await?;
+    access.require_not_suspended()?;
+    access.require_manage_catalog()?;
+    let profile = access.profile;
     let activity_id = parse_path_id(&activity_id)?;
     let group = normalize_group(payload)?;
 
@@ -1371,10 +1669,20 @@ pub async fn create_group(
         )));
     }
 
+    let instructor_id = validate_instructor_member_id(
+        &mut tx,
+        profile.id,
+        group.instructor_member_id.as_deref(),
+    )
+    .await?;
+
     let group_id = sqlx::query_scalar::<_, Uuid>(
         "INSERT INTO activity_groups
-            (activity_id, name, schedule_label, capacity, starts_on, ends_on, is_active)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
+            (activity_id, name, schedule_label, capacity, starts_on, ends_on, is_active,
+             instructor_member_id, allow_single_session_booking, allow_series_enrollment,
+             series_price_minor, series_discount_percent, meeting_url, meeting_password,
+             meeting_instructions)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
          RETURNING id",
     )
     .bind(activity_id)
@@ -1384,12 +1692,30 @@ pub async fn create_group(
     .bind(group.starts_on)
     .bind(group.ends_on)
     .bind(group.is_active)
+    .bind(instructor_id)
+    .bind(group.allow_single_session_booking)
+    .bind(group.allow_series_enrollment)
+    .bind(group.series_price_minor)
+    .bind(group.series_discount_percent)
+    .bind(&group.meeting_url)
+    .bind(&group.meeting_password)
+    .bind(&group.meeting_instructions)
     .fetch_one(&mut *tx)
     .await
     .map_err(|err| AppError::Internal(err.into()))?;
 
-    chat_routes::ensure_general_thread(&mut tx, activity_id, user_id).await?;
-    chat_routes::ensure_group_thread(&mut tx, activity_id, group_id, &group.name, user_id).await?;
+    chat_routes::ensure_general_thread(&mut tx, activity_id, profile.user_id).await?;
+    chat_routes::ensure_group_thread(&mut tx, activity_id, group_id, &group.name, profile.user_id)
+        .await?;
+    enroll_instructor_in_group_chat(
+        &mut tx,
+        activity_id,
+        group_id,
+        &group.name,
+        profile.user_id,
+        instructor_id,
+    )
+    .await?;
 
     tx.commit()
         .await
@@ -1403,13 +1729,15 @@ pub async fn create_group(
 pub async fn update_group(
     AuthenticatedUser(user): AuthenticatedUser,
     State(state): State<AppState>,
+    headers: HeaderMap,
     Path(group_id): Path<String>,
     Json(payload): Json<GroupUpsertRequest>,
 ) -> Result<Json<OrganizerActivityDetail>, AppError> {
-    require_organizer(&user)?;
     let pool = require_db(&state)?;
-    let profile = load_or_create_profile(pool, &user).await?;
-    require_organizer_not_suspended(&profile)?;
+    let access = resolve_organizer_access(pool, &user, &headers).await?;
+    access.require_not_suspended()?;
+    access.require_manage_catalog()?;
+    let profile = access.profile;
     let group_id = parse_path_id(&group_id)?;
     let group = normalize_group(payload)?;
     let activity_id = find_group_activity(pool, group_id, profile.id).await?;
@@ -1467,6 +1795,13 @@ pub async fn update_group(
         }
     }
 
+    let instructor_id = validate_instructor_member_id(
+        &mut tx,
+        profile.id,
+        group.instructor_member_id.as_deref(),
+    )
+    .await?;
+
     sqlx::query(
         "UPDATE activity_groups
          SET name = $2,
@@ -1474,7 +1809,15 @@ pub async fn update_group(
              capacity = $4,
              starts_on = $5,
              ends_on = $6,
-             is_active = $7
+             is_active = $7,
+             instructor_member_id = $8,
+             allow_single_session_booking = $9,
+             allow_series_enrollment = $10,
+             series_price_minor = $11,
+             series_discount_percent = $12,
+             meeting_url = $13,
+             meeting_password = $14,
+             meeting_instructions = $15
          WHERE id = $1",
     )
     .bind(group_id)
@@ -1484,9 +1827,27 @@ pub async fn update_group(
     .bind(group.starts_on)
     .bind(group.ends_on)
     .bind(group.is_active)
+    .bind(instructor_id)
+    .bind(group.allow_single_session_booking)
+    .bind(group.allow_series_enrollment)
+    .bind(group.series_price_minor)
+    .bind(group.series_discount_percent)
+    .bind(&group.meeting_url)
+    .bind(&group.meeting_password)
+    .bind(&group.meeting_instructions)
     .execute(&mut *tx)
     .await
     .map_err(|err| AppError::Internal(err.into()))?;
+
+    enroll_instructor_in_group_chat(
+        &mut tx,
+        activity_id,
+        group_id,
+        &group.name,
+        profile.user_id,
+        instructor_id,
+    )
+    .await?;
 
     if group.capacity > old_capacity {
         let added_seats = (group.capacity - old_capacity) as usize;
@@ -1514,11 +1875,13 @@ pub async fn update_group(
 pub async fn delete_group(
     AuthenticatedUser(user): AuthenticatedUser,
     State(state): State<AppState>,
+    headers: HeaderMap,
     Path(group_id): Path<String>,
 ) -> Result<Json<OrganizerActivityDetail>, AppError> {
-    require_organizer(&user)?;
     let pool = require_db(&state)?;
-    let profile = load_or_create_profile(pool, &user).await?;
+    let access = resolve_organizer_access(pool, &user, &headers).await?;
+    access.require_manage_catalog()?;
+    let profile = access.profile;
     let group_id = parse_path_id(&group_id)?;
     let activity_id = find_group_activity(pool, group_id, profile.id).await?;
 
@@ -1556,15 +1919,35 @@ fn parse_clock_time(raw: &str, label: &str) -> Result<NaiveTime, AppError> {
 pub async fn create_recurring_sessions(
     AuthenticatedUser(user): AuthenticatedUser,
     State(state): State<AppState>,
+    headers: HeaderMap,
     Path(group_id): Path<String>,
     Json(payload): Json<RecurringSessionsRequest>,
 ) -> Result<(StatusCode, Json<OrganizerActivityDetail>), AppError> {
-    require_organizer(&user)?;
     let pool = require_db(&state)?;
-    let profile = load_or_create_profile(pool, &user).await?;
-    require_organizer_not_suspended(&profile)?;
+    let access = resolve_organizer_access(pool, &user, &headers).await?;
+    access.require_not_suspended()?;
+    access.require_manage_catalog()?;
+    let profile = access.profile;
     let group_id = parse_path_id(&group_id)?;
     let activity_id = find_group_activity(pool, group_id, profile.id).await?;
+
+    let (timezone, schedule_type): (String, String) = sqlx::query_as(
+        "SELECT COALESCE(NULLIF(btrim(timezone), ''), 'Europe/Warsaw'), schedule_type
+         FROM activities
+         WHERE id = $1",
+    )
+    .bind(activity_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?
+    .unwrap_or_else(|| ("Europe/Warsaw".to_string(), "recurring".to_string()));
+
+    if schedule_type == ActivityScheduleType::OneTime.as_str() {
+        return Err(AppError::BadRequest(
+            "Zajęcia jednorazowe nie obsługują generowania terminów cyklicznych. Zmień typ zajęć na powtarzalne lub na czas określony."
+                .to_string(),
+        ));
+    }
 
     let start_date =
         NaiveDate::parse_from_str(payload.start_date.trim(), "%Y-%m-%d").map_err(|_| {
@@ -1608,17 +1991,6 @@ pub async fn create_recurring_sessions(
             "Nieprawidłowe przesunięcie strefy czasowej.".to_string(),
         ));
     }
-
-    let timezone: String = sqlx::query_scalar(
-        "SELECT COALESCE(NULLIF(btrim(timezone), ''), 'Europe/Warsaw')
-         FROM activities
-         WHERE id = $1",
-    )
-    .bind(activity_id)
-    .fetch_optional(pool)
-    .await
-    .map_err(|err| AppError::Internal(err.into()))?
-    .unwrap_or_else(|| "Europe/Warsaw".to_string());
 
     let mut local_starts: Vec<NaiveDateTime> = Vec::new();
     let mut local_ends: Vec<NaiveDateTime> = Vec::new();
@@ -1701,15 +2073,23 @@ pub async fn create_recurring_sessions(
         )));
     }
 
+    let instructor_id = validate_instructor_member_id(
+        &mut tx,
+        profile.id,
+        payload.instructor_member_id.as_deref(),
+    )
+    .await?;
+
     sqlx::query(
-        "INSERT INTO activity_sessions (group_id, starts_at, ends_at, capacity_override)
-         SELECT $1, u.starts_at, u.ends_at, $4
+        "INSERT INTO activity_sessions (group_id, starts_at, ends_at, capacity_override, instructor_member_id)
+         SELECT $1, u.starts_at, u.ends_at, $4, $5
          FROM UNNEST($2::TIMESTAMPTZ[], $3::TIMESTAMPTZ[]) AS u(starts_at, ends_at)",
     )
     .bind(group_id)
     .bind(&starts_vec)
     .bind(&ends_vec)
     .bind(payload.capacity_override)
+    .bind(instructor_id)
     .execute(&mut *tx)
     .await
     .map_err(|err| AppError::Internal(err.into()))?;
@@ -1722,17 +2102,19 @@ pub async fn create_recurring_sessions(
     Ok((StatusCode::CREATED, Json(detail)))
 }
 
-/// `PUT /api/v1/organizer/sessions/{session_id}` — edits session time and/or capacity override.
+/// `PUT /api/v1/organizer/sessions/{session_id}` — edits session time, capacity, instructor, or online link override.
 pub async fn update_session(
     AuthenticatedUser(user): AuthenticatedUser,
     State(state): State<AppState>,
+    headers: HeaderMap,
     Path(session_id): Path<String>,
     Json(payload): Json<SessionCreateRequest>,
 ) -> Result<Json<OrganizerActivityDetail>, AppError> {
-    require_organizer(&user)?;
     let pool = require_db(&state)?;
-    let profile = load_or_create_profile(pool, &user).await?;
-    require_organizer_not_suspended(&profile)?;
+    let access = resolve_organizer_access(pool, &user, &headers).await?;
+    access.require_not_suspended()?;
+    access.require_manage_catalog()?;
+    let profile = access.profile;
     let session_id = parse_path_id(&session_id)?;
 
     let starts_at = parse_session_time(&payload.starts_at, "rozpoczęcia zajęć")?;
@@ -1749,6 +2131,10 @@ pub async fn update_session(
             "Liczba miejsc musi mieścić się w przedziale 1–10000.".to_string(),
         ));
     }
+    let meeting_url = normalize_optional_meeting_url(payload.meeting_url)
+        .map_err(|msg| AppError::BadRequest(msg.to_string()))?;
+    let meeting_password = trim_optional(payload.meeting_password);
+    let meeting_instructions = trim_optional(payload.meeting_instructions);
 
     #[derive(sqlx::FromRow)]
     struct SessionMetaRow {
@@ -1808,15 +2194,32 @@ pub async fn update_session(
         )));
     }
 
+    let instructor_id = validate_instructor_member_id(
+        &mut tx,
+        profile.id,
+        payload.instructor_member_id.as_deref(),
+    )
+    .await?;
+
     sqlx::query(
         "UPDATE activity_sessions
-         SET starts_at = $2, ends_at = $3, capacity_override = $4
+         SET starts_at = $2,
+             ends_at = $3,
+             capacity_override = $4,
+             instructor_member_id = $5,
+             meeting_url = $6,
+             meeting_password = $7,
+             meeting_instructions = $8
          WHERE id = $1",
     )
     .bind(session_id)
     .bind(starts_at)
     .bind(ends_at)
     .bind(payload.capacity_override)
+    .bind(instructor_id)
+    .bind(&meeting_url)
+    .bind(&meeting_password)
+    .bind(&meeting_instructions)
     .execute(&mut *tx)
     .await
     .map_err(|err| AppError::Internal(err.into()))?;
@@ -1829,6 +2232,8 @@ pub async fn update_session(
             }
         }
     }
+
+    sync_one_time_schedule_end_in_tx(&mut tx, meta.activity_id).await?;
 
     tx.commit()
         .await
@@ -1843,12 +2248,13 @@ pub async fn update_session(
 pub async fn update_booking_status(
     AuthenticatedUser(user): AuthenticatedUser,
     State(state): State<AppState>,
+    headers: HeaderMap,
     Path(booking_id): Path<String>,
     Json(payload): Json<UpdateBookingStatusRequest>,
 ) -> Result<Json<OrganizerRosterResponse>, AppError> {
-    require_organizer(&user)?;
     let pool = require_db(&state)?;
-    let profile = load_or_create_profile(pool, &user).await?;
+    let access = resolve_organizer_access(pool, &user, &headers).await?;
+    let profile = access.profile.clone();
     let booking_id = parse_path_id(&booking_id)?;
 
     #[derive(sqlx::FromRow)]
@@ -1858,10 +2264,12 @@ pub async fn update_booking_status(
         session_id: Uuid,
         user_id: Uuid,
         order_id: Option<Uuid>,
+        user_pass_id: Option<Uuid>,
         status: String,
         payment_status: String,
         price_minor: i64,
         session_starts_at: DateTime<Utc>,
+        effective_instructor_id: Option<Uuid>,
     }
 
     let mut tx = pool
@@ -1876,12 +2284,15 @@ pub async fn update_booking_status(
             b.session_id,
             b.user_id,
             b.order_id,
+            b.user_pass_id,
             b.status,
             b.payment_status,
             b.price_minor,
-            s.starts_at AS session_starts_at
+            s.starts_at AS session_starts_at,
+            COALESCE(s.instructor_member_id, g.instructor_member_id) AS effective_instructor_id
          FROM bookings b
          INNER JOIN activities a ON a.id = b.activity_id
+         INNER JOIN activity_groups g ON g.id = b.group_id
          INNER JOIN activity_sessions s ON s.id = b.session_id
          WHERE b.id = $1 AND a.organizer_id = $2
          FOR UPDATE OF b",
@@ -1892,6 +2303,19 @@ pub async fn update_booking_status(
     .await
     .map_err(|err| AppError::Internal(err.into()))?
     .ok_or(AppError::NotFound)?;
+
+    if access.member_role == OrganizationMemberRole::Instructor {
+        if meta.effective_instructor_id != access.member_id {
+            return Err(AppError::Forbidden(
+                "Prowadzący może oznaczać obecność wyłącznie na swoich zajęciach.".to_string(),
+            ));
+        }
+        if payload.status == BookingStatus::Cancelled {
+            return Err(AppError::Forbidden(
+                "Tylko właściciel lub menedżer może anulować rezerwacje uczestników.".to_string(),
+            ));
+        }
+    }
 
     let new_status = payload.status;
     if meta.status == "cancelled" && new_status != BookingStatus::Cancelled {
@@ -1940,6 +2364,16 @@ pub async fn update_booking_status(
         {
             booking_routes::settle_order_refund_if_all_paid_cancelled(&mut tx, order_id).await?;
         }
+        if let Some(pass_id) = meta.user_pass_id {
+            let _ = booking_routes::refund_pass_credit_in_tx(
+                &mut tx,
+                pass_id,
+                booking_id,
+                "organizer_cancel_refund",
+                Some("Zwrot wejścia po anulowaniu rezerwacji przez organizatora."),
+            )
+            .await?;
+        }
         chat_routes::revoke_chat_access_if_no_active_booking(
             &mut tx,
             meta.activity_id,
@@ -1958,6 +2392,7 @@ pub async fn update_booking_status(
     list_activity_bookings(
         AuthenticatedUser(user),
         State(state),
+        headers,
         Path(meta.activity_id.to_string()),
     )
     .await
@@ -1973,13 +2408,15 @@ fn parse_session_time(raw: &str, label: &str) -> Result<DateTime<Utc>, AppError>
 pub async fn create_session(
     AuthenticatedUser(user): AuthenticatedUser,
     State(state): State<AppState>,
+    headers: HeaderMap,
     Path(group_id): Path<String>,
     Json(payload): Json<SessionCreateRequest>,
 ) -> Result<(StatusCode, Json<OrganizerActivityDetail>), AppError> {
-    require_organizer(&user)?;
     let pool = require_db(&state)?;
-    let profile = load_or_create_profile(pool, &user).await?;
-    require_organizer_not_suspended(&profile)?;
+    let access = resolve_organizer_access(pool, &user, &headers).await?;
+    access.require_not_suspended()?;
+    access.require_manage_catalog()?;
+    let profile = access.profile;
     let group_id = parse_path_id(&group_id)?;
 
     let starts_at = parse_session_time(&payload.starts_at, "rozpoczęcia zajęć")?;
@@ -2001,6 +2438,10 @@ pub async fn create_session(
             "Liczba miejsc musi mieścić się w przedziale 1–10000.".to_string(),
         ));
     }
+    let meeting_url = normalize_optional_meeting_url(payload.meeting_url)
+        .map_err(|msg| AppError::BadRequest(msg.to_string()))?;
+    let meeting_password = trim_optional(payload.meeting_password);
+    let meeting_instructions = trim_optional(payload.meeting_instructions);
 
     let activity_id = find_group_activity(pool, group_id, profile.id).await?;
 
@@ -2015,15 +2456,31 @@ pub async fn create_session(
         .await
         .map_err(|err| AppError::Internal(err.into()))?;
 
+    let schedule_type: String = sqlx::query_scalar(
+        "SELECT schedule_type FROM activities WHERE id = $1",
+    )
+    .bind(activity_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|err| AppError::Internal(err.into()))?
+    .unwrap_or_else(|| "recurring".to_string());
+
     let existing_upcoming: i64 = sqlx::query_scalar(
         "SELECT COUNT(*)::BIGINT
          FROM activity_sessions
-         WHERE group_id = $1 AND status = 'scheduled' AND starts_at > NOW()",
+         WHERE group_id = $1 AND status = 'scheduled' AND ends_at > NOW()",
     )
     .bind(group_id)
     .fetch_one(&mut *tx)
     .await
     .map_err(|err| AppError::Internal(err.into()))?;
+
+    if schedule_type == ActivityScheduleType::OneTime.as_str() && existing_upcoming >= 1 {
+        return Err(AppError::Conflict(
+            "Zajęcia jednorazowe mogą mieć tylko jeden aktywny termin w grupie. Edytuj obecny termin lub zmień typ zajęć."
+                .to_string(),
+        ));
+    }
 
     if existing_upcoming >= MAX_UPCOMING_SESSIONS_PER_GROUP {
         return Err(AppError::Conflict(format!(
@@ -2031,18 +2488,34 @@ pub async fn create_session(
         )));
     }
 
+    let instructor_id = validate_instructor_member_id(
+        &mut tx,
+        profile.id,
+        payload.instructor_member_id.as_deref(),
+    )
+    .await?;
+
     sqlx::query(
         "INSERT INTO activity_sessions
-            (group_id, starts_at, ends_at, capacity_override)
-         VALUES ($1, $2, $3, $4)",
+            (group_id, starts_at, ends_at, capacity_override, instructor_member_id,
+             meeting_url, meeting_password, meeting_instructions)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
     )
     .bind(group_id)
     .bind(starts_at)
     .bind(ends_at)
     .bind(payload.capacity_override)
+    .bind(instructor_id)
+    .bind(&meeting_url)
+    .bind(&meeting_password)
+    .bind(&meeting_instructions)
     .execute(&mut *tx)
     .await
     .map_err(|err| AppError::Internal(err.into()))?;
+
+    if schedule_type == ActivityScheduleType::OneTime.as_str() {
+        sync_one_time_schedule_end_in_tx(&mut tx, activity_id).await?;
+    }
 
     tx.commit()
         .await
@@ -2061,11 +2534,13 @@ struct SessionActivityRow {
 pub async fn delete_session(
     AuthenticatedUser(user): AuthenticatedUser,
     State(state): State<AppState>,
+    headers: HeaderMap,
     Path(session_id): Path<String>,
 ) -> Result<Json<OrganizerActivityDetail>, AppError> {
-    require_organizer(&user)?;
     let pool = require_db(&state)?;
-    let profile = load_or_create_profile(pool, &user).await?;
+    let access = resolve_organizer_access(pool, &user, &headers).await?;
+    access.require_manage_catalog()?;
+    let profile = access.profile;
     let session_id = parse_path_id(&session_id)?;
 
     let activity_id = sqlx::query_as::<_, SessionActivityRow>(
@@ -2107,37 +2582,53 @@ pub async fn delete_session(
             .map_err(|err| AppError::Internal(err.into()))?;
 
     if booking_count > 0 {
-        sqlx::query("UPDATE activity_sessions SET status = 'cancelled' WHERE id = $1")
-            .bind(session_id)
-            .execute(&mut *tx)
-            .await
-            .map_err(|err| AppError::Internal(err.into()))?;
-
-        let cancelled_rows: Vec<(Uuid, Uuid, Option<Uuid>, String)> = sqlx::query_as(
-            "UPDATE bookings
-             SET status = 'cancelled',
-                 payment_status = CASE
-                     WHEN payment_status = 'paid' AND price_minor > 0 THEN 'refunded'
-                     ELSE payment_status
-                 END,
-                 cancelled_at = NOW(),
-                 updated_at = NOW()
-             WHERE session_id = $1 AND status IN ('confirmed', 'attended')
-             RETURNING user_id, group_id, order_id, payment_status",
+        sqlx::query(
+            "UPDATE activity_sessions SET status = 'cancelled', cancelled_at = NOW() WHERE id = $1",
         )
         .bind(session_id)
-        .fetch_all(&mut *tx)
+        .execute(&mut *tx)
         .await
         .map_err(|err| AppError::Internal(err.into()))?;
 
+        let cancelled_rows: Vec<(Uuid, Uuid, Uuid, Option<Uuid>, Option<Uuid>, String)> =
+            sqlx::query_as(
+                "UPDATE bookings
+                 SET status = 'cancelled',
+                     payment_status = CASE
+                         WHEN payment_status = 'paid' AND price_minor > 0 THEN 'refunded'
+                         ELSE payment_status
+                     END,
+                     refund_eligible_at_cancel = TRUE,
+                     cancelled_at = NOW(),
+                     updated_at = NOW()
+                 WHERE session_id = $1 AND status IN ('confirmed', 'attended')
+                 RETURNING id, user_id, group_id, order_id, user_pass_id, payment_status",
+            )
+            .bind(session_id)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))?;
+
         let mut seen_users = std::collections::HashSet::new();
         let mut refunded_orders = std::collections::HashSet::new();
-        for (affected_user_id, group_id, order_id, payment_status) in cancelled_rows {
+        for (bid, affected_user_id, group_id, order_id, user_pass_id, payment_status) in
+            cancelled_rows
+        {
             if payment_status == "refunded"
                 && let Some(oid) = order_id
                 && refunded_orders.insert(oid)
             {
                 booking_routes::settle_order_refund_if_all_paid_cancelled(&mut tx, oid).await?;
+            }
+            if let Some(pass_id) = user_pass_id {
+                let _ = booking_routes::refund_pass_credit_in_tx(
+                    &mut tx,
+                    pass_id,
+                    bid,
+                    "organizer_cancel_refund",
+                    Some("Zwrot wejścia po usunięciu/odwołaniu terminu."),
+                )
+                .await?;
             }
             if seen_users.insert((affected_user_id, group_id)) {
                 chat_routes::revoke_chat_access_if_no_active_booking(
@@ -2188,11 +2679,12 @@ struct RosterRow {
 pub async fn list_activity_bookings(
     AuthenticatedUser(user): AuthenticatedUser,
     State(state): State<AppState>,
+    headers: HeaderMap,
     Path(activity_id): Path<String>,
 ) -> Result<Json<OrganizerRosterResponse>, AppError> {
-    require_organizer(&user)?;
     let pool = require_db(&state)?;
-    let profile = load_or_create_profile(pool, &user).await?;
+    let access = resolve_organizer_access(pool, &user, &headers).await?;
+    let profile = access.profile;
     let activity_id = parse_path_id(&activity_id)?;
 
     let activity_title = sqlx::query_scalar::<_, String>(
@@ -2314,10 +2806,11 @@ struct DashboardDailyRow {
 pub async fn get_dashboard(
     AuthenticatedUser(user): AuthenticatedUser,
     State(state): State<AppState>,
+    headers: HeaderMap,
 ) -> Result<Json<OrganizerDashboardResponse>, AppError> {
-    require_organizer(&user)?;
     let pool = require_db(&state)?;
-    let profile = load_or_create_profile(pool, &user).await?;
+    let access = resolve_organizer_access(pool, &user, &headers).await?;
+    let profile = access.profile;
 
     let (upcoming_rows, event_rows, money, cap, daily_rows) = tokio::try_join!(
         async {

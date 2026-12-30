@@ -22,6 +22,11 @@ export interface RegisterRequest {
   preferred_locale?: string | null;
   account_mode?: AccountMode | null;
   organization_name?: string | null;
+  organizer_bio?: string | null;
+  organizer_website_url?: string | null;
+  organizer_contact_email?: string | null;
+  organizer_instagram_url?: string | null;
+  organizer_facebook_url?: string | null;
   accepted_terms?: boolean;
   marketing_consent?: boolean;
 }
@@ -51,7 +56,331 @@ export interface SessionStatusResponse {
 }
 
 export type DeliveryModeDto = 'in_person' | 'online' | 'hybrid';
+export type ActivityScheduleType = 'one_time' | 'recurring' | 'fixed_term';
 export type PriceUnitDto = 'session' | 'week' | 'month' | 'year' | 'course' | 'workshop';
+export type CancellationPolicyDto =
+  | 'flexible'
+  | 'standard_24h'
+  | 'strict_48h'
+  | 'custom_hours'
+  | 'non_refundable';
+export type OrganizerAccountType = 'individual' | 'organization';
+export type OrganizationMemberRole = 'owner' | 'manager' | 'instructor';
+export type OrganizationMemberStatus = 'active' | 'invited' | 'inactive';
+export type PassKindDto = 'pack' | 'unlimited';
+export type UserPassStatusDto = 'active' | 'exhausted' | 'expired' | 'cancelled';
+export type PromoCodeKindDto = 'promo_percent' | 'promo_fixed' | 'gift_voucher';
+
+export interface PublicInstructorDto {
+  id: string;
+  display_name: string;
+  title?: string | null;
+  bio?: string | null;
+  avatar_url?: string | null;
+  role: OrganizationMemberRole;
+}
+
+export interface OrganizerMemberDto {
+  id: string;
+  organizer_id: string;
+  user_id?: string | null;
+  role: OrganizationMemberRole;
+  status: OrganizationMemberStatus;
+  display_name: string;
+  title?: string | null;
+  bio?: string | null;
+  avatar_url?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  is_public: boolean;
+  assigned_groups_count?: number;
+  upcoming_sessions_count?: number;
+  created_at: string;
+}
+
+export interface OrganizerMemberListResponse {
+  account_type: OrganizerAccountType;
+  my_role: OrganizationMemberRole;
+  items: OrganizerMemberDto[];
+}
+
+export interface UpsertOrganizerMemberRequest {
+  display_name: string;
+  role: OrganizationMemberRole;
+  title?: string | null;
+  bio?: string | null;
+  avatar_url?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  is_public: boolean;
+  status?: OrganizationMemberStatus | null;
+}
+
+export interface OrganizerWorkspaceSummary {
+  organizer_id: string;
+  slug: string;
+  display_name: string;
+  account_type: OrganizerAccountType;
+  role: OrganizationMemberRole;
+  verified: boolean;
+  is_owner: boolean;
+}
+
+export interface OrganizerWorkspaceListResponse {
+  items: OrganizerWorkspaceSummary[];
+}
+
+export interface OnlineAccessDto {
+  available: boolean;
+  meeting_url?: string | null;
+  meeting_password?: string | null;
+  instructions?: string | null;
+  unlocks_at?: string | null;
+  reveal_minutes: number;
+}
+
+export interface PassOfferDto {
+  id: string;
+  organizer_id: string;
+  organizer_slug: string;
+  organizer_name: string;
+  activity_id?: string | null;
+  activity_slug?: string | null;
+  activity_title?: string | null;
+  name: string;
+  description?: string | null;
+  pass_kind: PassKindDto;
+  total_credits?: number | null;
+  validity_days: number;
+  price_minor: number;
+  currency: string;
+  is_active: boolean;
+  sold_count?: number;
+  created_at: string;
+}
+
+export interface PassOfferListResponse {
+  items: PassOfferDto[];
+}
+
+export interface PassOfferUpsertRequest {
+  activity_id?: string | null;
+  name: string;
+  description?: string | null;
+  pass_kind: PassKindDto;
+  total_credits?: number | null;
+  validity_days: number;
+  price_minor: number;
+  is_active: boolean;
+}
+
+export interface PassLedgerEntryDto {
+  id: string;
+  booking_id?: string | null;
+  delta: number;
+  reason: string;
+  note?: string | null;
+  created_at: string;
+}
+
+export interface UserPassDto {
+  id: string;
+  pass_offer_id: string;
+  organizer_id: string;
+  organizer_slug: string;
+  organizer_name: string;
+  activity_id?: string | null;
+  activity_slug?: string | null;
+  activity_title?: string | null;
+  participant_id?: string | null;
+  participant_name?: string | null;
+  order_id?: string | null;
+  name: string;
+  pass_kind: PassKindDto;
+  total_credits?: number | null;
+  remaining_credits?: number | null;
+  starts_at: string;
+  expires_at: string;
+  price_minor: number;
+  currency: string;
+  status: UserPassStatusDto;
+  usable_now: boolean;
+  ledger?: PassLedgerEntryDto[];
+  created_at: string;
+}
+
+export interface UserPassListResponse {
+  items: UserPassDto[];
+}
+
+export interface PromoCodeDto {
+  id: string;
+  organizer_id?: string | null;
+  activity_id?: string | null;
+  activity_title?: string | null;
+  code: string;
+  kind: PromoCodeKindDto;
+  discount_percent?: number | null;
+  discount_minor?: number | null;
+  initial_balance_minor?: number | null;
+  remaining_balance_minor?: number | null;
+  currency: string;
+  min_order_minor: number;
+  max_uses?: number | null;
+  used_count: number;
+  valid_from?: string | null;
+  valid_until?: string | null;
+  is_active: boolean;
+  note?: string | null;
+  created_at: string;
+}
+
+export interface PromoCodeListResponse {
+  items: PromoCodeDto[];
+}
+
+export interface PromoCodeUpsertRequest {
+  code: string;
+  kind: PromoCodeKindDto;
+  activity_id?: string | null;
+  discount_percent?: number | null;
+  discount_minor?: number | null;
+  initial_balance_minor?: number | null;
+  min_order_minor: number;
+  max_uses?: number | null;
+  valid_from?: string | null;
+  valid_until?: string | null;
+  is_active: boolean;
+  note?: string | null;
+}
+
+export interface CheckoutSeriesRequest {
+  group_id: string;
+  participant_id: string;
+}
+
+export interface CheckoutPassPurchaseRequest {
+  pass_offer_id: string;
+  participant_id?: string | null;
+}
+
+export interface InvoiceDetailsDto {
+  buyer_name: string;
+  tax_id?: string | null;
+  street: string;
+  postal_code: string;
+  city: string;
+  country_code: string;
+}
+
+export interface CheckoutQuoteRequest {
+  items?: CheckoutItemRequest[];
+  series_enrollments?: CheckoutSeriesRequest[];
+  pass_purchases?: CheckoutPassPurchaseRequest[];
+  promo_code?: string | null;
+}
+
+export interface CheckoutQuoteLineDto {
+  kind: string;
+  title: string;
+  subtitle: string;
+  organizer_name: string;
+  participant_name?: string | null;
+  original_minor: number;
+  sibling_discount_minor: number;
+  final_minor: number;
+  currency: string;
+  sessions_count: number;
+}
+
+export interface CheckoutQuoteResponse {
+  lines: CheckoutQuoteLineDto[];
+  subtotal_minor: number;
+  sibling_discount_minor: number;
+  promo_discount_minor: number;
+  total_minor: number;
+  currency: string;
+  requires_guardian_consent: boolean;
+  applied_promo_code?: string | null;
+  applied_promo_kind?: PromoCodeKindDto | null;
+  applied_promo_label?: string | null;
+  promo_error?: string | null;
+}
+
+export interface OrderLineItemDto {
+  kind: string;
+  title: string;
+  subtitle: string;
+  organizer_name: string;
+  participant_name?: string | null;
+  original_minor: number;
+  price_minor: number;
+  currency: string;
+  status: string;
+}
+
+export interface OrderDetailResponse {
+  order: OrderSummary;
+  invoice_details?: InvoiceDetailsDto | null;
+  seller_names?: string[];
+  lines: OrderLineItemDto[];
+}
+
+export interface ScheduleSessionDto {
+  session_id: string;
+  activity_id: string;
+  activity_slug: string;
+  activity_title: string;
+  delivery_mode: DeliveryModeDto;
+  group_id: string;
+  group_name: string;
+  starts_at: string;
+  ends_at: string;
+  capacity: number;
+  booked_count: number;
+  status: string;
+  instructor_member_id?: string | null;
+  instructor_name?: string | null;
+  has_meeting_url: boolean;
+  meeting_url?: string | null;
+  cancel_reason?: string | null;
+  rescheduled_from_starts_at?: string | null;
+}
+
+export interface ScheduleConflictDto {
+  kind: string;
+  session_a_id: string;
+  session_b_id: string;
+  label: string;
+}
+
+export interface OrganizerScheduleResponse {
+  from: string;
+  to: string;
+  sessions: ScheduleSessionDto[];
+  conflicts: ScheduleConflictDto[];
+}
+
+export interface RescheduleSessionRequest {
+  starts_at: string;
+  ends_at: string;
+  reason?: string | null;
+  instructor_member_id?: string | null;
+  notify_chat: boolean;
+}
+
+export interface CancelSessionRequest {
+  reason: string;
+  notify_chat: boolean;
+}
+
+export interface CancelSessionResponse {
+  session_id: string;
+  status: string;
+  cancelled_bookings_count: number;
+  refunded_passes_count: number;
+  notified_chat: boolean;
+}
 
 export interface CitySuggestion {
   name: string;
@@ -73,10 +402,12 @@ export interface OrganizerSummary {
   user_id?: string | null;
   slug: string;
   display_name: string;
+  account_type?: OrganizerAccountType;
   bio: string | null;
   website_url: string | null;
   city: string | null;
   verified: boolean;
+  sibling_discount_percent?: number;
   average_rating?: number | null;
   reviews_count?: number;
 }
@@ -91,20 +422,31 @@ export interface ActivitySummary {
   organizer_slug: string;
   organizer_name: string;
   organizer_verified: boolean;
+  organizer_account_type?: OrganizerAccountType;
   organizer_average_rating?: number | null;
   organizer_reviews_count?: number;
   delivery_mode: DeliveryModeDto;
+  schedule_type?: ActivityScheduleType;
+  schedule_ends_at?: string | null;
   currency: string;
   price_minor: number;
   price_unit: PriceUnitDto;
   min_age_years: number | null;
   max_age_years: number | null;
   city: string | null;
+  address_line?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
   cover_image_url: string | null;
   is_featured: boolean;
   next_schedule_label: string | null;
   active_group_count: number;
   total_capacity: number;
+  cancellation_policy?: CancellationPolicyDto;
+  free_cancellation_hours?: number;
+  sibling_discount_percent?: number;
+  has_passes?: boolean;
+  has_series_enrollment?: boolean;
   average_rating?: number | null;
   reviews_count?: number;
   distance_km?: number | null;
@@ -118,6 +460,8 @@ export interface ActivitySessionDto {
   booked_count: number;
   seats_left: number;
   status: string;
+  instructor?: PublicInstructorDto | null;
+  rescheduled_from_starts_at?: string | null;
 }
 
 export interface ActivityGroupDto {
@@ -127,6 +471,13 @@ export interface ActivityGroupDto {
   capacity: number;
   starts_on: string | null;
   ends_on: string | null;
+  instructor?: PublicInstructorDto | null;
+  allow_single_session_booking?: boolean;
+  allow_series_enrollment?: boolean;
+  series_price_minor?: number | null;
+  series_discount_percent?: number;
+  computed_series_total_minor?: number | null;
+  computed_series_sessions_count?: number;
   upcoming_sessions: ActivitySessionDto[];
 }
 
@@ -140,6 +491,8 @@ export interface ActivityDetail {
   category_name: string;
   organizer: OrganizerSummary;
   delivery_mode: DeliveryModeDto;
+  schedule_type?: ActivityScheduleType;
+  schedule_ends_at?: string | null;
   locale: string;
   available_locales?: string[];
   currency: string;
@@ -150,10 +503,19 @@ export interface ActivityDetail {
   country_code: string;
   city: string | null;
   address_line: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
   timezone: string;
   cover_image_url: string | null;
   gallery_images?: string[];
   is_featured: boolean;
+  cancellation_policy?: CancellationPolicyDto;
+  free_cancellation_hours?: number;
+  cancellation_note?: string | null;
+  sibling_discount_percent?: number;
+  has_online_meeting_info?: boolean;
+  online_link_reveal_minutes?: number;
+  pass_offers?: PassOfferDto[];
   average_rating?: number | null;
   reviews_count?: number;
   groups: ActivityGroupDto[];
@@ -183,6 +545,7 @@ export interface PublicOrganizerReview {
 export interface PublicOrganizerProfile {
   slug: string;
   display_name: string;
+  account_type?: OrganizerAccountType;
   tagline?: string | null;
   bio: string | null;
   website_url: string | null;
@@ -193,10 +556,13 @@ export interface PublicOrganizerProfile {
   instagram_url?: string | null;
   facebook_url?: string | null;
   verified: boolean;
+  sibling_discount_percent?: number;
   avatar_url: string | null;
   average_rating: number | null;
   reviews_count: number;
   activities: ActivitySummary[];
+  team_members?: PublicInstructorDto[];
+  pass_offers?: PassOfferDto[];
   user_id?: string | null;
   member_since?: string | null;
   participants_count?: number;
@@ -346,13 +712,25 @@ export interface ParticipantInput {
 }
 
 export type BookingStatus = 'confirmed' | 'cancelled' | 'attended' | 'no_show';
-export type PaymentMethod = 'blik' | 'card' | 'transfer' | 'on_site' | 'free';
+export type PaymentMethod =
+  | 'blik'
+  | 'card'
+  | 'transfer'
+  | 'on_site'
+  | 'free'
+  | 'pass'
+  | 'voucher';
 export type PaymentStatus = 'pending' | 'paid' | 'pay_on_site' | 'refunded' | 'failed';
 
 export interface CreateBookingRequest {
   session_id: string;
   participant_id: string;
   payment_method?: PaymentMethod | null;
+  expected_price_minor?: number | null;
+  user_pass_id?: string | null;
+  promo_code?: string | null;
+  accepted_terms?: boolean;
+  guardian_consent?: boolean;
 }
 
 export interface CheckoutItemRequest {
@@ -362,19 +740,32 @@ export interface CheckoutItemRequest {
 
 export interface CheckoutRequest {
   items: CheckoutItemRequest[];
+  series_enrollments?: CheckoutSeriesRequest[];
+  pass_purchases?: CheckoutPassPurchaseRequest[];
   payment_method: PaymentMethod;
   expected_total_minor?: number;
+  promo_code?: string | null;
+  accepted_terms?: boolean;
+  guardian_consent?: boolean;
+  invoice_requested?: boolean;
+  invoice_details?: InvoiceDetailsDto | null;
 }
 
 export interface OrderSummary {
   id: string;
   order_number: string;
+  subtotal_minor?: number;
+  sibling_discount_minor?: number;
+  promo_discount_minor?: number;
+  promo_code?: string | null;
   total_minor: number;
   currency: string;
   payment_method: PaymentMethod;
   payment_provider: string;
   payment_status: PaymentStatus;
   items_count: number;
+  invoice_requested?: boolean;
+  invoice_number?: string | null;
   paid_at?: string | null;
   created_at: string;
 }
@@ -386,6 +777,7 @@ export interface OrderListResponse {
 export interface CheckoutResponse {
   order: OrderSummary;
   bookings: BookingSummary[];
+  passes?: UserPassDto[];
   redirect_url?: string | null;
 }
 
@@ -406,13 +798,25 @@ export interface BookingSummary {
   session_ends_at: string;
   status: BookingStatus;
   price_minor: number;
+  original_price_minor?: number | null;
   currency: string;
   order_id?: string | null;
   payment_method?: PaymentMethod;
   payment_status?: PaymentStatus;
+  user_pass_id?: string | null;
+  series_enrollment_id?: string | null;
+  cancellation_policy?: CancellationPolicyDto;
+  free_cancellation_hours?: number;
+  free_cancellation_until?: string | null;
+  refundable_now?: boolean;
+  delivery_mode?: DeliveryModeDto | null;
+  online_access?: OnlineAccessDto | null;
+  instructor_name?: string | null;
   cover_image_url: string | null;
   created_at: string;
   cancellable: boolean;
+  can_archive_or_delete?: boolean;
+  archived_at?: string | null;
 }
 
 export interface BookingListResponse {
@@ -505,8 +909,11 @@ export interface ChatUnreadResponse {
 export type ActivityStatusDto = 'draft' | 'published' | 'archived';
 
 export interface OrganizerProfileDto {
+  id?: string;
   slug: string;
   display_name: string;
+  account_type?: OrganizerAccountType;
+  member_role?: OrganizationMemberRole;
   tagline?: string | null;
   bio: string | null;
   website_url: string | null;
@@ -516,6 +923,14 @@ export interface OrganizerProfileDto {
   contact_email?: string | null;
   instagram_url?: string | null;
   facebook_url?: string | null;
+  legal_name?: string | null;
+  tax_id?: string | null;
+  invoice_street?: string | null;
+  invoice_postal_code?: string | null;
+  invoice_city?: string | null;
+  default_cancellation_policy?: CancellationPolicyDto;
+  default_free_cancellation_hours?: number;
+  sibling_discount_percent?: number;
   verified: boolean;
   default_currency: string;
   commission_bps: number;
@@ -528,6 +943,7 @@ export interface UploadedImageResponse {
 
 export interface OrganizerProfileUpdate {
   display_name: string;
+  account_type?: OrganizerAccountType;
   slug?: string | null;
   tagline?: string | null;
   bio?: string | null;
@@ -538,6 +954,14 @@ export interface OrganizerProfileUpdate {
   contact_email?: string | null;
   instagram_url?: string | null;
   facebook_url?: string | null;
+  legal_name?: string | null;
+  tax_id?: string | null;
+  invoice_street?: string | null;
+  invoice_postal_code?: string | null;
+  invoice_city?: string | null;
+  default_cancellation_policy?: CancellationPolicyDto;
+  default_free_cancellation_hours?: number;
+  sibling_discount_percent?: number;
 }
 
 export interface GroupUpsertRequest {
@@ -547,6 +971,14 @@ export interface GroupUpsertRequest {
   starts_on?: string | null;
   ends_on?: string | null;
   is_active: boolean;
+  instructor_member_id?: string | null;
+  allow_single_session_booking?: boolean;
+  allow_series_enrollment?: boolean;
+  series_price_minor?: number | null;
+  series_discount_percent?: number;
+  meeting_url?: string | null;
+  meeting_password?: string | null;
+  meeting_instructions?: string | null;
 }
 
 export interface ActivityTranslationDto {
@@ -565,14 +997,28 @@ export interface ActivityUpsertRequest {
   translations?: ActivityTranslationDto[];
   category_slug: string;
   delivery_mode: DeliveryModeDto;
+  schedule_type?: ActivityScheduleType;
+  schedule_ends_at?: string | null;
+  one_time_starts_at?: string | null;
+  one_time_ends_at?: string | null;
   price_minor: number;
   price_unit: PriceUnitDto;
   min_age_years?: number | null;
   max_age_years?: number | null;
   city?: string | null;
   address_line?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
   cover_image_url?: string | null;
   gallery_images?: string[];
+  cancellation_policy?: CancellationPolicyDto;
+  free_cancellation_hours?: number | null;
+  cancellation_note?: string | null;
+  sibling_discount_percent?: number;
+  online_meeting_url?: string | null;
+  online_meeting_password?: string | null;
+  online_meeting_instructions?: string | null;
+  online_link_reveal_minutes?: number;
   status: ActivityStatusDto;
   initial_groups: GroupUpsertRequest[];
 }
@@ -589,6 +1035,9 @@ export interface OrganizerActivitySummary {
   category_slug: string;
   category_name: string;
   delivery_mode: DeliveryModeDto;
+  schedule_type?: ActivityScheduleType;
+  schedule_ends_at?: string | null;
+  auto_archived_at?: string | null;
   price_unit: PriceUnitDto;
   price_minor: number;
   currency: string;
@@ -596,8 +1045,18 @@ export interface OrganizerActivitySummary {
   max_age_years: number | null;
   city: string | null;
   address_line: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
   cover_image_url: string | null;
   gallery_images?: string[];
+  cancellation_policy?: CancellationPolicyDto;
+  free_cancellation_hours?: number;
+  cancellation_note?: string | null;
+  sibling_discount_percent?: number;
+  online_meeting_url?: string | null;
+  online_meeting_password?: string | null;
+  online_meeting_instructions?: string | null;
+  online_link_reveal_minutes?: number;
   is_featured: boolean;
   groups_count: number;
   upcoming_sessions_count: number;
@@ -617,6 +1076,13 @@ export interface OrganizerSessionDto {
   capacity_override: number | null;
   status: string;
   booked_count: number;
+  instructor_member_id?: string | null;
+  instructor_name?: string | null;
+  meeting_url?: string | null;
+  meeting_password?: string | null;
+  meeting_instructions?: string | null;
+  cancel_reason?: string | null;
+  rescheduled_from_starts_at?: string | null;
 }
 
 export interface OrganizerGroupDto {
@@ -627,6 +1093,15 @@ export interface OrganizerGroupDto {
   starts_on: string | null;
   ends_on: string | null;
   is_active: boolean;
+  instructor_member_id?: string | null;
+  instructor_name?: string | null;
+  allow_single_session_booking?: boolean;
+  allow_series_enrollment?: boolean;
+  series_price_minor?: number | null;
+  series_discount_percent?: number;
+  meeting_url?: string | null;
+  meeting_password?: string | null;
+  meeting_instructions?: string | null;
   chat_thread_id?: string | null;
   sessions: OrganizerSessionDto[];
 }
@@ -641,6 +1116,10 @@ export interface SessionCreateRequest {
   starts_at: string;
   ends_at: string;
   capacity_override?: number | null;
+  instructor_member_id?: string | null;
+  meeting_url?: string | null;
+  meeting_password?: string | null;
+  meeting_instructions?: string | null;
 }
 
 export interface RecurringSessionsRequest {
@@ -651,6 +1130,7 @@ export interface RecurringSessionsRequest {
   end_time: string;
   timezone_offset_minutes: number;
   capacity_override?: number | null;
+  instructor_member_id?: string | null;
 }
 
 export interface UpdateBookingStatusRequest {

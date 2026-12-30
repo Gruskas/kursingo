@@ -324,8 +324,9 @@ export function NearbySection({
   availableCities: string[];
   loading: boolean;
 }) {
+  const { user } = useAuth();
   const { tr } = useLocale();
-  const [selectedCity, setSelectedCity] = useState(CITY_TAB_ALL);
+  const [selectedCity, setSelectedCity] = useState<string | null>(null);
 
   const hasOnline = useMemo(
     () =>
@@ -344,8 +345,19 @@ export function NearbySection({
     return list;
   }, [availableCities, hasOnline, tr]);
 
-  const activeCity = cityTabs.some((t) => t.value === selectedCity)
-    ? selectedCity
+  const matchedUserCity = useMemo(() => {
+    const userCity = user?.city?.trim();
+    if (!userCity) return null;
+    const found = availableCities.find(
+      (c) => c.toLowerCase() === userCity.toLowerCase(),
+    );
+    return found ?? null;
+  }, [user?.city, availableCities]);
+
+  const defaultCity = matchedUserCity ?? CITY_TAB_ALL;
+  const effectiveSelection = selectedCity ?? defaultCity;
+  const activeCity = cityTabs.some((t) => t.value === effectiveSelection)
+    ? effectiveSelection
     : CITY_TAB_ALL;
 
   const filtered = useMemo(() => {
@@ -372,7 +384,11 @@ export function NearbySection({
       >
         <SectionHeading
           eyebrow={tr('Blisko Ciebie', 'Near you')}
-          title={tr('Popularne w Twojej okolicy', 'Popular in your area')}
+          title={
+            user?.city
+              ? tr(`Popularne w okolicy (${user.city})`, `Popular near ${user.city}`)
+              : tr('Popularne w Twojej okolicy', 'Popular in your area')
+          }
           subtitle={tr(
             'Przełącz miasto, aby od razu zobaczyć dostępne zajęcia lokalne lub online.',
             'Switch cities to immediately see available local or online classes.',

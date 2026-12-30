@@ -1,9 +1,13 @@
 import { getCurrentLocale, type Locale } from './i18n';
 import type {
+  ActivityScheduleType,
   ActivityStatusDto,
   BookingStatus,
+  CancellationPolicyDto,
   ChatThreadKind,
   DeliveryModeDto,
+  OrganizationMemberRole,
+  OrganizerAccountType,
   PriceUnitDto,
 } from './types';
 
@@ -289,6 +293,31 @@ export function deliveryModeLabelPl(
   }
 }
 
+export function scheduleTypeLabelPl(
+  scheduleType: ActivityScheduleType | undefined,
+  locale: Locale = getCurrentLocale(),
+): string {
+  const value = scheduleType ?? 'recurring';
+  if (locale === 'en') {
+    switch (value) {
+      case 'one_time':
+        return 'One-time';
+      case 'recurring':
+        return 'Recurring';
+      case 'fixed_term':
+        return 'Fixed-term';
+    }
+  }
+  switch (value) {
+    case 'one_time':
+      return 'Jednorazowe';
+    case 'recurring':
+      return 'Powtarzalne';
+    case 'fixed_term':
+      return 'Na czas określony';
+  }
+}
+
 export function priceUnitSuffixPl(
   unit: PriceUnitDto,
   locale: Locale = getCurrentLocale(),
@@ -366,6 +395,10 @@ export function paymentMethodLabel(
         return 'Card';
       case 'transfer':
         return 'Fast transfer';
+      case 'pass':
+        return 'Activity pass';
+      case 'voucher':
+        return 'Voucher / promo';
       case 'free':
         return 'Free';
       default:
@@ -379,11 +412,86 @@ export function paymentMethodLabel(
       return 'Karta';
     case 'transfer':
       return 'Przelew online';
+    case 'pass':
+      return 'Karnet';
+    case 'voucher':
+      return 'Voucher / kod';
     case 'free':
       return 'Bezpłatnie';
     default:
       return 'Na miejscu';
   }
+}
+
+export function cancellationPolicyLabel(
+  policy: CancellationPolicyDto | undefined,
+  freeHours: number | undefined,
+  locale: Locale = getCurrentLocale(),
+): string {
+  const effective = policy ?? 'standard_24h';
+  const hours = freeHours ?? 24;
+  if (locale === 'en') {
+    switch (effective) {
+      case 'flexible':
+        return 'Flexible (free until start)';
+      case 'standard_24h':
+        return 'Free cancellation up to 24h before';
+      case 'strict_48h':
+        return 'Free cancellation up to 48h before';
+      case 'custom_hours':
+        return `Free cancellation up to ${hours}h before`;
+      case 'non_refundable':
+        return 'Non-refundable';
+    }
+  }
+  switch (effective) {
+    case 'flexible':
+      return 'Elastyczna (zwrot do rozpoczęcia)';
+    case 'standard_24h':
+      return 'Bezpłatne anulowanie do 24h przed';
+    case 'strict_48h':
+      return 'Bezpłatne anulowanie do 48h przed';
+    case 'custom_hours':
+      return `Bezpłatne anulowanie do ${hours}h przed`;
+    case 'non_refundable':
+      return 'Bezzwrotna';
+  }
+}
+
+export function memberRoleLabel(
+  role: OrganizationMemberRole | undefined,
+  locale: Locale = getCurrentLocale(),
+): string {
+  const r = role ?? 'instructor';
+  if (locale === 'en') {
+    switch (r) {
+      case 'owner':
+        return 'Owner';
+      case 'manager':
+        return 'Manager';
+      case 'instructor':
+        return 'Instructor';
+    }
+  }
+  switch (r) {
+    case 'owner':
+      return 'Właściciel';
+    case 'manager':
+      return 'Menedżer';
+    case 'instructor':
+      return 'Prowadzący';
+  }
+}
+
+export function accountTypeLabel(
+  type: OrganizerAccountType | undefined,
+  locale: Locale = getCurrentLocale(),
+): string {
+  const t = type ?? 'individual';
+  if (locale === 'en') {
+    return t === 'organization' ? 'Organization / School' : 'Independent organizer';
+  }
+  return t === 'organization' ? 'Organizacja / Szkoła' : 'Organizator indywidualny';
 }
 
 export function paymentStatusLabel(

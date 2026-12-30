@@ -1,9 +1,12 @@
 set shell := ["sh", "-eu", "-c"]
 set windows-shell := ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command"]
 
-# Uruchomienie calosci: API (Rust) + strona (Next.js)
-start:
-    node scripts/dev.mjs
+@_default:
+    just --list --unsorted
+
+# Uruchomienie calosci w trybie dev: API (Rust) + strona (Next.js)
+dev *args:
+    node scripts/dev.mjs {{args}}
 
 # Uruchomienie tylko API (Rust/Axum + baza danych)
 api *args:

@@ -2,6 +2,14 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::{
+    commerce::{
+        CancellationPolicyDto, CheckoutPassPurchaseRequest, CheckoutSeriesRequest,
+        InvoiceDetailsDto, OnlineAccessDto, UserPassDto,
+    },
+    marketplace::DeliveryModeDto,
+};
+
 /// Lifecycle status stored in `bookings.status`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -44,6 +52,8 @@ pub enum PaymentMethod {
     #[default]
     OnSite,
     Free,
+    Pass,
+    Voucher,
 }
 
 impl PaymentMethod {
@@ -54,6 +64,8 @@ impl PaymentMethod {
             Self::Transfer => "transfer",
             Self::OnSite => "on_site",
             Self::Free => "free",
+            Self::Pass => "pass",
+            Self::Voucher => "voucher",
         }
     }
 
@@ -64,6 +76,8 @@ impl PaymentMethod {
             "transfer" => Some(Self::Transfer),
             "on_site" => Some(Self::OnSite),
             "free" => Some(Self::Free),
+            "pass" => Some(Self::Pass),
+            "voucher" => Some(Self::Voucher),
             _ => None,
         }
     }
@@ -117,6 +131,14 @@ pub struct CreateBookingRequest {
     pub payment_method: Option<PaymentMethod>,
     #[serde(default)]
     pub expected_price_minor: Option<i64>,
+    #[serde(default)]
+    pub user_pass_id: Option<String>,
+    #[serde(default)]
+    pub promo_code: Option<String>,
+    #[serde(default)]
+    pub accepted_terms: Option<bool>,
+    #[serde(default)]
+    pub guardian_consent: Option<bool>,
 }
 
 /// Cart item submitted to `POST /api/v1/bookings/checkout`.
@@ -129,10 +151,25 @@ pub struct CheckoutItemRequest {
 /// Multi-item cart checkout request (`POST /api/v1/bookings/checkout`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CheckoutRequest {
+    #[serde(default)]
     pub items: Vec<CheckoutItemRequest>,
+    #[serde(default)]
+    pub series_enrollments: Vec<CheckoutSeriesRequest>,
+    #[serde(default)]
+    pub pass_purchases: Vec<CheckoutPassPurchaseRequest>,
     pub payment_method: PaymentMethod,
     #[serde(default)]
     pub expected_total_minor: Option<i64>,
+    #[serde(default)]
+    pub promo_code: Option<String>,
+    #[serde(default)]
+    pub accepted_terms: Option<bool>,
+    #[serde(default)]
+    pub guardian_consent: Option<bool>,
+    #[serde(default)]
+    pub invoice_requested: bool,
+    #[serde(default)]
+    pub invoice_details: Option<InvoiceDetailsDto>,
 }
 
 /// Order receipt summary returned at checkout and by `GET /api/v1/orders`.
@@ -140,12 +177,24 @@ pub struct CheckoutRequest {
 pub struct OrderSummary {
     pub id: String,
     pub order_number: String,
+    #[serde(default)]
+    pub subtotal_minor: i64,
+    #[serde(default)]
+    pub sibling_discount_minor: i64,
+    #[serde(default)]
+    pub promo_discount_minor: i64,
+    #[serde(default)]
+    pub promo_code: Option<String>,
     pub total_minor: i64,
     pub currency: String,
     pub payment_method: PaymentMethod,
     pub payment_provider: String,
     pub payment_status: PaymentStatus,
     pub items_count: i64,
+    #[serde(default)]
+    pub invoice_requested: bool,
+    #[serde(default)]
+    pub invoice_number: Option<String>,
     #[serde(default)]
     pub paid_at: Option<String>,
     pub created_at: String,
@@ -162,6 +211,8 @@ pub struct OrderListResponse {
 pub struct CheckoutResponse {
     pub order: OrderSummary,
     pub bookings: Vec<BookingSummary>,
+    #[serde(default)]
+    pub passes: Vec<UserPassDto>,
     #[serde(default)]
     pub redirect_url: Option<String>,
 }
@@ -191,6 +242,8 @@ pub struct BookingSummary {
     pub session_ends_at: String,
     pub status: BookingStatus,
     pub price_minor: i64,
+    #[serde(default)]
+    pub original_price_minor: Option<i64>,
     pub currency: String,
     #[serde(default)]
     pub order_id: Option<String>,
@@ -198,10 +251,35 @@ pub struct BookingSummary {
     pub payment_method: PaymentMethod,
     #[serde(default)]
     pub payment_status: PaymentStatus,
+    #[serde(default)]
+    pub user_pass_id: Option<String>,
+    #[serde(default)]
+    pub series_enrollment_id: Option<String>,
+    #[serde(default)]
+    pub cancellation_policy: CancellationPolicyDto,
+    #[serde(default)]
+    pub free_cancellation_hours: i32,
+    #[serde(default)]
+    pub free_cancellation_until: Option<String>,
+    #[serde(default)]
+    pub refundable_now: bool,
+    #[serde(default)]
+    pub delivery_mode: Option<DeliveryModeDto>,
+    #[serde(default)]
+    pub online_access: Option<OnlineAccessDto>,
+    #[serde(default)]
+    pub instructor_name: Option<String>,
     pub cover_image_url: Option<String>,
     pub created_at: String,
     /// True when the owner may still cancel (confirmed and the session is in the future).
     pub cancellable: bool,
+    /// True when the owner may archive or remove this booking from their bookings list
+    /// (i.e. cancelled, marked attended/no-show, or after the session has ended).
+    #[serde(default)]
+    pub can_archive_or_delete: bool,
+    /// Timestamp when the booking owner archived this booking in their personal view.
+    #[serde(default)]
+    pub archived_at: Option<String>,
 }
 
 /// `GET /api/v1/bookings` response.

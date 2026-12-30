@@ -98,7 +98,7 @@ Legenda dostępu: **Public** (bez logowania), **Auth** (wymagana sesja), **Organ
 
 | Metoda | Ścieżka | Dostęp | Opis |
 | --- | --- | --- | --- |
-| `POST` | `/api/v1/auth/register` | Public | Rejestracja konta (`email`, `password`, `display_name`), tworzy domyślnego uczestnika `is_self` i ustawia ciasteczko sesji |
+| `POST` | `/api/v1/auth/register` | Public | Rejestracja konta klienta lub organizatora (`account_mode`: `customer` \| `organizer`, imię, nazwisko, email, hasło, data urodzenia, opcjonalne miasto; dla organizatora także `organization_name`, `organizer_bio`, `organizer_contact_email`, `organizer_website_url`, `organizer_instagram_url`, `organizer_facebook_url`), tworzy domyślnego uczestnika `is_self` i ustawia ciasteczko sesji |
 | `POST` | `/api/v1/auth/login` | Public | Logowanie (`email`, `password`), ustawia ciasteczko `kursingo_session` |
 | `POST` | `/api/v1/auth/logout` | Auth | Usuwa bieżącą sesję i czyści ciasteczko |
 | `GET` | `/api/v1/auth/session` | Public | Zwraca stan sesji (`authenticated`, `user`, `roles`, `active_mode`) |
@@ -125,6 +125,7 @@ Legenda dostępu: **Public** (bez logowania), **Auth** (wymagana sesja), **Organ
 | `lat`, `lon` | `f64` | Współrzędne użytkownika (dla sortowania `nearest` lub filtra promienia) |
 | `radius_km` | `u16` | Promień wyszukiwania w km (z `lat`/`lon` lub znanym `city`) |
 | `delivery_mode` | `enum` | `in_person` \| `online` \| `hybrid` |
+| `schedule_type` | `enum` | `one_time` (jednorazowe) \| `recurring` (powtarzalne) \| `fixed_term` (na czas określony) |
 | `min_price_minor`, `max_price_minor` | `i64` | Zakres ceny w groszach (np. `10000` = 100 zł) |
 | `age` | `i16` | Wiek uczestnika w latach |
 | `featured` | `bool` | Tylko wyróżnione oferty |
@@ -164,6 +165,9 @@ Legenda dostępu: **Public** (bez logowania), **Auth** (wymagana sesja), **Organ
 | `POST` | `/api/v1/bookings` | Auth | Rezerwacja pojedynczego miejsca (`session_id`, `participant_id`) w transakcji z blokadą terminu; automatycznie dołącza do czatu grupowego |
 | `POST` | `/api/v1/bookings/checkout` | Auth | Atomowy checkout koszyka (wiele pozycji naraz + utworzenie rekordu `orders` z metodą płatności `blik` \| `card` \| `transfer` \| `on_site` \| `free`) |
 | `POST` | `/api/v1/bookings/{id}/cancel` | Auth | Anulowanie rezerwacji przed rozpoczęciem terminu (z automatyczną promocją kolejnej osoby z listy rezerwowej) |
+| `POST` | `/api/v1/bookings/{id}/archive` | Auth | Przeniesienie anulowanej lub zakończonej rezerwacji do archiwum użytkownika |
+| `POST` | `/api/v1/bookings/{id}/unarchive` | Auth | Przywrócenie zarchiwizowanej rezerwacji na główną listę użytkownika |
+| `DELETE` | `/api/v1/bookings/{id}` | Auth | Trwałe usunięcie anulowanej lub zakończonej rezerwacji z listy rezerwacji użytkownika (z zachowaniem danych rozliczeniowych/faktur) |
 | `GET` | `/api/v1/orders` | Auth | Historia zamówień użytkownika |
 
 ### 4.6. Czat i zdarzenia czasu rzeczywistego (SSE)
@@ -207,7 +211,7 @@ Dostęp do każdego wątku wynika wyłącznie z członkostwa w `chat_thread_memb
 | `GET` | `/api/v1/organizer/profile` | Organizer | Pobranie własnego profilu organizatora |
 | `PUT` | `/api/v1/organizer/profile` | Organizer | Aktualizacja profilu (`display_name`, `slug`, `tagline`, `bio`, `city`, `banner_image_url`, `phone`, `contact_email`, `website_url`, `instagram_url`, `facebook_url`) |
 | `GET` | `/api/v1/organizer/activities` | Organizer | Lista wszystkich zajęć organizatora (szkice, opublikowane, zarchiwizowane) |
-| `POST` | `/api/v1/organizer/activities` | Organizer | Utworzenie zajęć (opcjonalnie z `initial_groups` i `gallery_images`) |
+| `POST` | `/api/v1/organizer/activities` | Organizer | Utworzenie zajęć (obsługuje `schedule_type`: `one_time` \| `recurring` \| `fixed_term`, opcjonalnie `schedule_ends_at`, `one_time_starts_at`/`one_time_ends_at`, `initial_groups` i `gallery_images`; zajęcia jednorazowe i na czas określony po zakończeniu automatycznie trafiają do archiwum) |
 | `GET` | `/api/v1/organizer/activities/{id}` | Organizer | Szczegóły zajęć organizatora wraz z grupami i terminami |
 | `PUT` | `/api/v1/organizer/activities/{id}` | Organizer | Aktualizacja zajęć |
 | `DELETE` | `/api/v1/organizer/activities/{id}` | Organizer | Usunięcie zajęć (gdy brak powiązanych rezerwacji) |

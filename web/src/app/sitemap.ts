@@ -28,6 +28,21 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       changeFrequency: 'weekly',
       priority: 0.8,
     },
+    {
+      url: `${siteUrl}/regulamin`,
+      changeFrequency: 'monthly',
+      priority: 0.4,
+    },
+    {
+      url: `${siteUrl}/polityka-prywatnosci`,
+      changeFrequency: 'monthly',
+      priority: 0.4,
+    },
+    {
+      url: `${siteUrl}/polityka-zwrotow`,
+      changeFrequency: 'monthly',
+      priority: 0.4,
+    },
   ];
 
   const data = await fetchApiServer<SitemapApiResponse>('/api/v1/sitemap', {

@@ -26,7 +26,7 @@ const SECURITY_HEADERS = [
         ? "script-src 'self' 'unsafe-inline' 'unsafe-eval'"
         : "script-src 'self' 'unsafe-inline'",
       "style-src 'self' 'unsafe-inline'",
-      "img-src 'self' blob:",
+      "img-src 'self' blob: data: https://*.tile.openstreetmap.org https://*.basemaps.cartocdn.com",
       "font-src 'self' data:",
       "connect-src 'self'",
       "object-src 'none'",

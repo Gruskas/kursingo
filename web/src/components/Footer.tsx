@@ -12,8 +12,9 @@ export function Footer() {
   const platformLinks: Array<{ label: string; href: string }> = [
     { label: tr('Jak to działa', 'How it works'), href: '/#jak-to-dziala' },
     { label: tr('Kategorie zajęć', 'Activity categories'), href: '/#kategorie' },
-    { label: tr('Dla rodziców', 'For parents'), href: '/#korzysci' },
-    { label: tr('Bezpieczeństwo i prywatność', 'Safety & privacy'), href: '/#korzysci' },
+    { label: tr('Regulamin', 'Terms'), href: '/regulamin' },
+    { label: tr('Prywatność i RODO', 'Privacy & GDPR'), href: '/polityka-prywatnosci' },
+    { label: tr('Anulacje i zwroty', 'Refunds'), href: '/polityka-zwrotow' },
   ];
 
   return (

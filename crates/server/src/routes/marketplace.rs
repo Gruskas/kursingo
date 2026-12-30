@@ -17,10 +17,14 @@ use axum::{
 };
 use chrono::{DateTime, NaiveDate, Utc};
 use kursingo_shared::cities::{find_city_coords, normalize_pl};
+use kursingo_shared::commerce::{
+    CancellationPolicyDto, OrganizationMemberRole, OrganizerAccountType, PublicInstructorDto,
+};
 use kursingo_shared::marketplace::{
-    ActivityDetail, ActivityGroupDto, ActivityListQuery, ActivityListResponse, ActivitySessionDto,
-    ActivitySort, ActivitySummary, CategorySummary, CitySuggestion, DeliveryModeDto,
-    NormalizedActivityQuery, OrganizerSummary, PriceUnitDto, is_valid_slug,
+    ActivityDetail, ActivityGroupDto, ActivityListQuery, ActivityListResponse,
+    ActivityScheduleType, ActivitySessionDto, ActivitySort, ActivitySummary, CategorySummary,
+    CitySuggestion, DeliveryModeDto, NormalizedActivityQuery, OrganizerSummary, PriceUnitDto,
+    is_valid_slug,
 };
 use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Postgres, QueryBuilder};
@@ -29,11 +33,56 @@ use uuid::Uuid;
 use crate::{
     config::AppEnv,
     error::AppError,
+    routes::commerce::{compute_series_total_minor, load_public_pass_offers_for_activity},
     state::{AppState, CitiesCacheEntry, PublishedCityCount},
 };
 
 const MAX_UPCOMING_SESSIONS_PER_GROUP: usize = 12;
 const CITIES_CACHE_TTL: Duration = Duration::from_secs(60);
+
+/// SQL predicate that evaluates to true when an activity's schedule has NOT expired.
+/// Recurring activities never expire; one-time and fixed-term activities expire once
+/// they have no ongoing/future scheduled sessions and either `schedule_ends_at <= NOW()`
+/// or (when unset) at least one non-cancelled session already exists (all in the past).
+pub(crate) const ACTIVE_SCHEDULE_SQL: &str = "\
+NOT (
+    a.schedule_type IN ('one_time', 'fixed_term')
+    AND NOT EXISTS (
+        SELECT 1
+        FROM activity_sessions s_exp
+        INNER JOIN activity_groups g_exp ON g_exp.id = s_exp.group_id
+        WHERE g_exp.activity_id = a.id
+          AND s_exp.status = 'scheduled'
+          AND s_exp.ends_at > NOW()
+    )
+    AND (
+        (a.schedule_ends_at IS NOT NULL AND a.schedule_ends_at <= NOW())
+        OR (
+            a.schedule_ends_at IS NULL
+            AND EXISTS (
+                SELECT 1
+                FROM activity_sessions s_any
+                INNER JOIN activity_groups g_any ON g_any.id = s_any.group_id
+                WHERE g_any.activity_id = a.id
+                  AND s_any.status <> 'cancelled'
+            )
+        )
+    )
+)";
+
+/// Automatically moves expired published `one_time` and `fixed_term` activities to `archived`.
+pub(crate) async fn archive_expired_activities(pool: &PgPool) -> Result<u64, sqlx::Error> {
+    let sql = format!(
+        "UPDATE activities a
+         SET status = 'archived',
+             auto_archived_at = NOW(),
+             updated_at = NOW()
+         WHERE a.status = 'published'
+           AND NOT ({ACTIVE_SCHEDULE_SQL})"
+    );
+    let res = sqlx::query(sqlx::AssertSqlSafe(sql)).execute(pool).await?;
+    Ok(res.rows_affected())
+}
 
 async fn load_cached_cities(state: &AppState, pool: &PgPool) -> Result<CitiesCacheEntry, AppError> {
     {
@@ -52,7 +101,7 @@ async fn load_cached_cities(state: &AppState, pool: &PgPool) -> Result<CitiesCac
         activity_count: i64,
     }
 
-    let rows = sqlx::query_as::<_, PublishedCityRow>(
+    let sql = format!(
         "SELECT
             normalize_pl_search(a.city) AS norm_city,
             MIN(btrim(a.city)) AS display_city,
@@ -61,15 +110,17 @@ async fn load_cached_cities(state: &AppState, pool: &PgPool) -> Result<CitiesCac
          INNER JOIN organizer_profiles o ON o.id = a.organizer_id
          INNER JOIN users u ON u.id = o.user_id AND u.is_active = TRUE
          WHERE a.status = 'published'
+           AND {ACTIVE_SCHEDULE_SQL}
            AND o.verification_status NOT IN ('suspended', 'rejected')
            AND a.city IS NOT NULL
            AND char_length(btrim(a.city)) > 0
          GROUP BY normalize_pl_search(a.city)
-         ORDER BY MIN(btrim(a.city)) ASC",
-    )
-    .fetch_all(pool)
-    .await
-    .map_err(|err| AppError::Internal(err.into()))?;
+         ORDER BY MIN(btrim(a.city)) ASC"
+    );
+    let rows = sqlx::query_as::<_, PublishedCityRow>(sqlx::AssertSqlSafe(sql))
+        .fetch_all(pool)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
 
     let mut available_cities: Vec<String> = rows.iter().map(|r| r.display_city.clone()).collect();
     available_cities.sort();
@@ -178,7 +229,7 @@ pub async fn list_categories(
     let pool = require_db(&state)?;
     let locale = resolve_locale(params.locale.as_deref(), &state.config.default_locale);
 
-    let rows = sqlx::query_as::<_, CategoryQueryRow>(
+    let cat_sql = format!(
         "SELECT
             c.slug,
             c.icon_key,
@@ -186,6 +237,7 @@ pub async fn list_categories(
             COALESCE(t_req.description, t_pl.description) AS description,
             COUNT(DISTINCT CASE
                 WHEN a.id IS NOT NULL
+                 AND {ACTIVE_SCHEDULE_SQL}
                  AND o.verification_status NOT IN ('suspended', 'rejected')
                  AND ou.is_active = TRUE
                 THEN a.id
@@ -203,12 +255,13 @@ pub async fn list_categories(
             ON ou.id = o.user_id
          WHERE c.is_active = TRUE
          GROUP BY c.id, c.slug, c.icon_key, c.sort_order, t_req.name, t_pl.name, t_req.description, t_pl.description
-         ORDER BY c.sort_order ASC, c.slug ASC",
-    )
-    .bind(&locale)
-    .fetch_all(pool)
-    .await
-    .map_err(|err| AppError::Internal(err.into()))?;
+         ORDER BY c.sort_order ASC, c.slug ASC"
+    );
+    let rows = sqlx::query_as::<_, CategoryQueryRow>(sqlx::AssertSqlSafe(cat_sql))
+        .bind(&locale)
+        .fetch_all(pool)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
 
     let categories: Vec<CategorySummary> = rows
         .into_iter()
@@ -391,20 +444,31 @@ struct ActivityListRow {
     organizer_slug: String,
     organizer_name: String,
     organizer_verified: bool,
+    organizer_account_type: String,
     organizer_average_rating: Option<f64>,
     organizer_reviews_count: i64,
     delivery_mode: String,
+    schedule_type: String,
+    schedule_ends_at: Option<DateTime<Utc>>,
     currency: String,
     price_minor: i64,
     price_unit: String,
     min_age_years: Option<i16>,
     max_age_years: Option<i16>,
     city: Option<String>,
+    address_line: Option<String>,
+    latitude: Option<f64>,
+    longitude: Option<f64>,
     cover_image_url: Option<String>,
     is_featured: bool,
     next_schedule_label: Option<String>,
     active_group_count: i64,
     total_capacity: i64,
+    cancellation_policy: String,
+    free_cancellation_hours: i32,
+    sibling_discount_percent: i16,
+    has_passes: bool,
+    has_series_enrollment: bool,
     average_rating: Option<f64>,
     reviews_count: i64,
     distance_km: Option<f64>,
@@ -429,7 +493,9 @@ fn push_activity_filters(
     escaped_search: Option<&str>,
     proximity_origin: Option<(f64, f64)>,
 ) {
-    qb.push(" WHERE a.status = 'published' AND o.verification_status NOT IN ('suspended', 'rejected')");
+    qb.push(" WHERE a.status = 'published' AND ");
+    qb.push(ACTIVE_SCHEDULE_SQL);
+    qb.push(" AND o.verification_status NOT IN ('suspended', 'rejected')");
 
     if let Some(pattern) = escaped_search {
         qb.push(" AND (normalize_pl_search(a.title) LIKE normalize_pl_search(");
@@ -461,19 +527,19 @@ fn push_activity_filters(
             if let Some(ref city) = filter.city {
                 qb.push(" AND (normalize_pl_search(COALESCE(a.city, '')) = normalize_pl_search(");
                 qb.push_bind(city.clone());
-                qb.push(") OR (cc.latitude IS NOT NULL AND haversine_km(");
+                qb.push(") OR (COALESCE(a.latitude, cc.latitude) IS NOT NULL AND haversine_km(");
                 qb.push_bind(origin_lat);
                 qb.push(", ");
                 qb.push_bind(origin_lon);
-                qb.push(", cc.latitude, cc.longitude) <= ");
+                qb.push(", COALESCE(a.latitude, cc.latitude), COALESCE(a.longitude, cc.longitude)) <= ");
                 qb.push_bind(f64::from(radius_km));
                 qb.push("))");
             } else {
-                qb.push(" AND cc.latitude IS NOT NULL AND haversine_km(");
+                qb.push(" AND COALESCE(a.latitude, cc.latitude) IS NOT NULL AND haversine_km(");
                 qb.push_bind(origin_lat);
                 qb.push(", ");
                 qb.push_bind(origin_lon);
-                qb.push(", cc.latitude, cc.longitude) <= ");
+                qb.push(", COALESCE(a.latitude, cc.latitude), COALESCE(a.longitude, cc.longitude)) <= ");
                 qb.push_bind(f64::from(radius_km));
             }
         }
@@ -486,6 +552,11 @@ fn push_activity_filters(
     if let Some(mode) = filter.delivery_mode {
         qb.push(" AND a.delivery_mode = ");
         qb.push_bind(mode.as_str());
+    }
+
+    if let Some(schedule_type) = filter.schedule_type {
+        qb.push(" AND a.schedule_type = ");
+        qb.push_bind(schedule_type.as_str());
     }
 
     if let Some(min_price) = filter.min_price_minor {
@@ -608,29 +679,45 @@ pub async fn list_activities(
             o.slug AS organizer_slug,
             o.display_name AS organizer_name,
             (o.verified_at IS NOT NULL) AS organizer_verified,
+            o.account_type AS organizer_account_type,
             org_r_agg.organizer_average_rating,
             COALESCE(org_r_agg.organizer_reviews_count, 0)::BIGINT AS organizer_reviews_count,
             a.delivery_mode,
+            a.schedule_type,
+            a.schedule_ends_at,
             a.currency,
             a.price_minor,
             a.price_unit,
             a.min_age_years,
             a.max_age_years,
             a.city,
+            a.address_line,
+            COALESCE(a.latitude, cc.latitude) AS latitude,
+            COALESCE(a.longitude, cc.longitude) AS longitude,
             a.cover_image_url,
             a.is_featured,
             COALESCE(g_agg.next_schedule_label, NULL) AS next_schedule_label,
             COALESCE(g_agg.active_group_count, 0)::BIGINT AS active_group_count,
             COALESCE(g_agg.total_capacity, 0)::BIGINT AS total_capacity,
+            a.cancellation_policy,
+            a.free_cancellation_hours,
+            GREATEST(a.sibling_discount_percent, o.sibling_discount_percent) AS sibling_discount_percent,
+            EXISTS(
+                SELECT 1 FROM pass_offers po
+                WHERE po.organizer_id = o.id
+                  AND po.is_active = TRUE
+                  AND (po.activity_id IS NULL OR po.activity_id = a.id)
+            ) AS has_passes,
+            COALESCE(g_agg.has_series_enrollment, FALSE) AS has_series_enrollment,
             r_agg.average_rating,
             COALESCE(r_agg.reviews_count, 0)::BIGINT AS reviews_count, ",
     );
     if let Some((origin_lat, origin_lon)) = proximity_origin {
-        list_qb.push("CASE WHEN cc.latitude IS NOT NULL THEN ROUND(haversine_km(");
+        list_qb.push("CASE WHEN COALESCE(a.latitude, cc.latitude) IS NOT NULL THEN ROUND(haversine_km(");
         list_qb.push_bind(origin_lat);
         list_qb.push(", ");
         list_qb.push_bind(origin_lon);
-        list_qb.push(", cc.latitude, cc.longitude)::NUMERIC, 1)::DOUBLE PRECISION ELSE NULL END AS distance_km");
+        list_qb.push(", COALESCE(a.latitude, cc.latitude), COALESCE(a.longitude, cc.longitude))::NUMERIC, 1)::DOUBLE PRECISION ELSE NULL END AS distance_km");
     } else {
         list_qb.push("NULL::DOUBLE PRECISION AS distance_km");
     }
@@ -638,14 +725,10 @@ pub async fn list_activities(
         " FROM activities a
          INNER JOIN categories c ON c.id = a.category_id
          INNER JOIN organizer_profiles o ON o.id = a.organizer_id
-         INNER JOIN users ou ON ou.id = o.user_id AND ou.is_active = TRUE",
+         INNER JOIN users ou ON ou.id = o.user_id AND ou.is_active = TRUE
+         LEFT JOIN city_coordinates cc
+            ON cc.normalized_name = normalize_pl_search(COALESCE(a.city, ''))",
     );
-    if proximity_origin.is_some() {
-        list_qb.push(
-            " LEFT JOIN city_coordinates cc
-                ON cc.normalized_name = normalize_pl_search(COALESCE(a.city, ''))",
-        );
-    }
     list_qb.push(
         " LEFT JOIN activity_translations at_req
             ON at_req.activity_id = a.id AND at_req.locale = ",
@@ -663,6 +746,7 @@ pub async fn list_activities(
             SELECT
                 COUNT(*)::BIGINT AS active_group_count,
                 COALESCE(SUM(g.capacity), 0)::BIGINT AS total_capacity,
+                BOOL_OR(g.allow_series_enrollment) AS has_series_enrollment,
                 (
                     SELECT g2.schedule_label
                     FROM activity_groups g2
@@ -767,20 +851,33 @@ pub async fn list_activities(
             organizer_slug: row.organizer_slug,
             organizer_name: row.organizer_name,
             organizer_verified: row.organizer_verified,
+            organizer_account_type: OrganizerAccountType::parse(&row.organizer_account_type)
+                .unwrap_or(OrganizerAccountType::Individual),
             organizer_average_rating: row.organizer_average_rating,
             organizer_reviews_count: row.organizer_reviews_count,
             delivery_mode,
+            schedule_type: ActivityScheduleType::parse(&row.schedule_type).unwrap_or_default(),
+            schedule_ends_at: row.schedule_ends_at.map(|ts| ts.to_rfc3339()),
             currency: row.currency,
             price_minor: row.price_minor,
             price_unit,
             min_age_years: row.min_age_years,
             max_age_years: row.max_age_years,
             city: row.city,
+            address_line: row.address_line,
+            latitude: row.latitude,
+            longitude: row.longitude,
             cover_image_url: row.cover_image_url,
             is_featured: row.is_featured,
             next_schedule_label: row.next_schedule_label,
             active_group_count: row.active_group_count,
             total_capacity: row.total_capacity,
+            cancellation_policy: CancellationPolicyDto::parse(&row.cancellation_policy)
+                .unwrap_or(CancellationPolicyDto::Standard24h),
+            free_cancellation_hours: row.free_cancellation_hours,
+            sibling_discount_percent: row.sibling_discount_percent,
+            has_passes: row.has_passes,
+            has_series_enrollment: row.has_series_enrollment,
             average_rating: row.average_rating,
             reviews_count: row.reviews_count,
             distance_km: row.distance_km,
@@ -812,14 +909,19 @@ struct ActivityDetailRow {
     description: String,
     category_slug: String,
     category_name: String,
+    organizer_id: Uuid,
     organizer_slug: String,
     organizer_user_id: Uuid,
     organizer_name: String,
+    organizer_account_type: String,
     organizer_bio: Option<String>,
     organizer_website_url: Option<String>,
     organizer_city: Option<String>,
     organizer_verified: bool,
+    organizer_sibling_discount_percent: i16,
     delivery_mode: String,
+    schedule_type: String,
+    schedule_ends_at: Option<DateTime<Utc>>,
     locale: String,
     currency: String,
     price_minor: i64,
@@ -829,9 +931,17 @@ struct ActivityDetailRow {
     country_code: String,
     city: Option<String>,
     address_line: Option<String>,
+    latitude: Option<f64>,
+    longitude: Option<f64>,
     timezone: String,
     cover_image_url: Option<String>,
     is_featured: bool,
+    cancellation_policy: String,
+    free_cancellation_hours: i32,
+    cancellation_note: Option<String>,
+    sibling_discount_percent: i16,
+    has_online_meeting_info: bool,
+    online_link_reveal_minutes: i32,
     average_rating: Option<f64>,
     reviews_count: i64,
     organizer_average_rating: Option<f64>,
@@ -846,6 +956,16 @@ struct GroupRow {
     capacity: i32,
     starts_on: Option<NaiveDate>,
     ends_on: Option<NaiveDate>,
+    allow_single_session_booking: bool,
+    allow_series_enrollment: bool,
+    series_price_minor: Option<i64>,
+    series_discount_percent: i16,
+    instructor_id: Option<Uuid>,
+    instructor_name: Option<String>,
+    instructor_title: Option<String>,
+    instructor_bio: Option<String>,
+    instructor_avatar_url: Option<String>,
+    instructor_role: Option<String>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -857,6 +977,34 @@ struct SessionRow {
     capacity_override: Option<i32>,
     status: String,
     booked_count: i32,
+    rescheduled_from_starts_at: Option<DateTime<Utc>>,
+    instructor_id: Option<Uuid>,
+    instructor_name: Option<String>,
+    instructor_title: Option<String>,
+    instructor_bio: Option<String>,
+    instructor_avatar_url: Option<String>,
+    instructor_role: Option<String>,
+}
+
+fn build_optional_instructor(
+    id: Option<Uuid>,
+    name: Option<String>,
+    title: Option<String>,
+    bio: Option<String>,
+    avatar_url: Option<String>,
+    role: Option<String>,
+) -> Option<PublicInstructorDto> {
+    Some(PublicInstructorDto {
+        id: id?.to_string(),
+        display_name: name?,
+        title,
+        bio,
+        avatar_url,
+        role: role
+            .as_deref()
+            .and_then(OrganizationMemberRole::parse)
+            .unwrap_or(OrganizationMemberRole::Instructor),
+    })
 }
 
 /// `GET /api/v1/activities/{slug}`
@@ -887,7 +1035,7 @@ pub async fn get_activity(
 
     let locale = resolve_locale(params.locale.as_deref(), &state.config.default_locale);
 
-    let row = sqlx::query_as::<_, ActivityDetailRow>(
+    let detail_sql = format!(
         "SELECT
             a.id,
             a.slug,
@@ -896,14 +1044,19 @@ pub async fn get_activity(
             COALESCE(at_req.description, a.description) AS description,
             c.slug AS category_slug,
             COALESCE(t_req.name, t_pl.name, c.slug) AS category_name,
+            o.id AS organizer_id,
             o.slug AS organizer_slug,
             o.user_id AS organizer_user_id,
             o.display_name AS organizer_name,
+            o.account_type AS organizer_account_type,
             o.bio AS organizer_bio,
             o.website_url AS organizer_website_url,
             o.city AS organizer_city,
             (o.verified_at IS NOT NULL) AS organizer_verified,
+            o.sibling_discount_percent AS organizer_sibling_discount_percent,
             a.delivery_mode,
+            a.schedule_type,
+            a.schedule_ends_at,
             COALESCE(at_req.locale, a.locale) AS locale,
             a.currency,
             a.price_minor,
@@ -913,9 +1066,25 @@ pub async fn get_activity(
             a.country_code,
             a.city,
             a.address_line,
+            COALESCE(a.latitude, cc.latitude) AS latitude,
+            COALESCE(a.longitude, cc.longitude) AS longitude,
             a.timezone,
             a.cover_image_url,
             a.is_featured,
+            a.cancellation_policy,
+            a.free_cancellation_hours,
+            a.cancellation_note,
+            GREATEST(a.sibling_discount_percent, o.sibling_discount_percent) AS sibling_discount_percent,
+            (
+                a.online_meeting_url IS NOT NULL
+                OR a.online_meeting_instructions IS NOT NULL
+                OR EXISTS (
+                    SELECT 1 FROM activity_groups g_m
+                    WHERE g_m.activity_id = a.id AND g_m.is_active = TRUE
+                      AND (g_m.meeting_url IS NOT NULL OR g_m.meeting_instructions IS NOT NULL)
+                )
+            ) AS has_online_meeting_info,
+            a.online_link_reveal_minutes,
             r_agg.average_rating,
             COALESCE(r_agg.reviews_count, 0)::BIGINT AS reviews_count,
             org_r_agg.organizer_average_rating,
@@ -924,6 +1093,8 @@ pub async fn get_activity(
          INNER JOIN categories c ON c.id = a.category_id
          INNER JOIN organizer_profiles o ON o.id = a.organizer_id
          INNER JOIN users ou ON ou.id = o.user_id AND ou.is_active = TRUE
+         LEFT JOIN city_coordinates cc
+            ON cc.normalized_name = normalize_pl_search(COALESCE(a.city, ''))
          LEFT JOIN activity_translations at_req
             ON at_req.activity_id = a.id AND at_req.locale = $2
          LEFT JOIN category_translations t_req
@@ -954,13 +1125,15 @@ pub async fn get_activity(
          ) org_r_agg ON TRUE
          WHERE a.slug = $1
            AND a.status = 'published'
-           AND o.verification_status NOT IN ('suspended', 'rejected')",
-    )
-    .bind(&slug)
-    .bind(&locale)
-    .fetch_optional(pool)
-    .await
-    .map_err(|err| AppError::Internal(err.into()))?;
+           AND {ACTIVE_SCHEDULE_SQL}
+           AND o.verification_status NOT IN ('suspended', 'rejected')"
+    );
+    let row = sqlx::query_as::<_, ActivityDetailRow>(sqlx::AssertSqlSafe(detail_sql))
+        .bind(&slug)
+        .bind(&locale)
+        .fetch_optional(pool)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
 
     let Some(row) = row else {
         return Err(AppError::NotFound);
@@ -971,13 +1144,32 @@ pub async fn get_activity(
     let price_unit = PriceUnitDto::parse(&row.price_unit)
         .ok_or_else(|| AppError::Internal(anyhow!("invalid price_unit in DB")))?;
 
-    let (group_rows, gallery_images, extra_locales) = tokio::try_join!(
+    let (group_rows, gallery_images, extra_locales, pass_offers) = tokio::try_join!(
         async {
             sqlx::query_as::<_, GroupRow>(
-                "SELECT id, name, schedule_label, capacity, starts_on, ends_on
-                 FROM activity_groups
-                 WHERE activity_id = $1 AND is_active = TRUE
-                 ORDER BY created_at ASC",
+                "SELECT
+                    g.id,
+                    g.name,
+                    g.schedule_label,
+                    g.capacity,
+                    g.starts_on,
+                    g.ends_on,
+                    g.allow_single_session_booking,
+                    g.allow_series_enrollment,
+                    g.series_price_minor,
+                    g.series_discount_percent,
+                    om.id AS instructor_id,
+                    om.display_name AS instructor_name,
+                    om.title AS instructor_title,
+                    om.bio AS instructor_bio,
+                    COALESCE(om.avatar_url, iu.avatar_url) AS instructor_avatar_url,
+                    om.role AS instructor_role
+                 FROM activity_groups g
+                 LEFT JOIN organizer_members om
+                    ON om.id = g.instructor_member_id AND om.status = 'active' AND om.is_public = TRUE
+                 LEFT JOIN users iu ON iu.id = om.user_id
+                 WHERE g.activity_id = $1 AND g.is_active = TRUE
+                 ORDER BY g.created_at ASC",
             )
             .bind(row.id)
             .fetch_all(pool)
@@ -1008,12 +1200,28 @@ pub async fn get_activity(
             .await
             .map_err(|err| AppError::Internal(err.into()))
         },
+        load_public_pass_offers_for_activity(pool, row.organizer_id, row.id),
     )?;
 
     let group_ids: Vec<Uuid> = group_rows.iter().map(|g| g.id).collect();
     let mut sessions_by_group: HashMap<Uuid, Vec<ActivitySessionDto>> = HashMap::new();
+    let mut total_upcoming_by_group: HashMap<Uuid, i32> = HashMap::new();
 
     if !group_ids.is_empty() {
+        let count_rows: Vec<(Uuid, i64)> = sqlx::query_as(
+            "SELECT group_id, COUNT(*)::BIGINT
+             FROM activity_sessions
+             WHERE group_id = ANY($1) AND status = 'scheduled' AND starts_at >= NOW()
+             GROUP BY group_id",
+        )
+        .bind(&group_ids)
+        .fetch_all(pool)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+        for (gid, cnt) in count_rows {
+            total_upcoming_by_group.insert(gid, cnt as i32);
+        }
+
         let session_rows = sqlx::query_as::<_, SessionRow>(
             "WITH ranked_sessions AS (
                 SELECT
@@ -1023,8 +1231,11 @@ pub async fn get_activity(
                     s.ends_at,
                     s.capacity_override,
                     s.status,
+                    s.rescheduled_from_starts_at,
+                    COALESCE(s.instructor_member_id, g.instructor_member_id) AS effective_instructor_id,
                     ROW_NUMBER() OVER (PARTITION BY s.group_id ORDER BY s.starts_at ASC) AS rn
                 FROM activity_sessions s
+                INNER JOIN activity_groups g ON g.id = s.group_id
                 WHERE s.group_id = ANY($1)
                   AND s.status = 'scheduled'
                   AND s.starts_at >= NOW()
@@ -1040,8 +1251,18 @@ pub async fn get_activity(
                     SELECT COUNT(*)::INT
                     FROM bookings b
                     WHERE b.session_id = rs.id AND b.status IN ('confirmed', 'attended')
-                ) AS booked_count
+                ) AS booked_count,
+                rs.rescheduled_from_starts_at,
+                om.id AS instructor_id,
+                om.display_name AS instructor_name,
+                om.title AS instructor_title,
+                om.bio AS instructor_bio,
+                COALESCE(om.avatar_url, iu.avatar_url) AS instructor_avatar_url,
+                om.role AS instructor_role
              FROM ranked_sessions rs
+             LEFT JOIN organizer_members om
+                ON om.id = rs.effective_instructor_id AND om.status = 'active' AND om.is_public = TRUE
+             LEFT JOIN users iu ON iu.id = om.user_id
              WHERE rs.rn <= $2
              ORDER BY rs.starts_at ASC",
         )
@@ -1067,20 +1288,56 @@ pub async fn get_activity(
                 booked_count: s.booked_count,
                 seats_left: (effective_capacity - s.booked_count).max(0),
                 status: s.status,
+                instructor: build_optional_instructor(
+                    s.instructor_id,
+                    s.instructor_name,
+                    s.instructor_title,
+                    s.instructor_bio,
+                    s.instructor_avatar_url,
+                    s.instructor_role,
+                ),
+                rescheduled_from_starts_at: s.rescheduled_from_starts_at.map(|ts| ts.to_rfc3339()),
             });
         }
     }
 
     let groups = group_rows
         .into_iter()
-        .map(|g| ActivityGroupDto {
-            id: g.id.to_string(),
-            name: g.name,
-            schedule_label: g.schedule_label,
-            capacity: g.capacity,
-            starts_on: g.starts_on.map(|d| d.to_string()),
-            ends_on: g.ends_on.map(|d| d.to_string()),
-            upcoming_sessions: sessions_by_group.remove(&g.id).unwrap_or_default(),
+        .map(|g| {
+            let total_upcoming = *total_upcoming_by_group.get(&g.id).unwrap_or(&0);
+            let computed_series_total_minor = if g.allow_series_enrollment && total_upcoming > 0 {
+                Some(compute_series_total_minor(
+                    row.price_minor,
+                    total_upcoming,
+                    g.series_price_minor,
+                    g.series_discount_percent,
+                ))
+            } else {
+                None
+            };
+            ActivityGroupDto {
+                id: g.id.to_string(),
+                name: g.name,
+                schedule_label: g.schedule_label,
+                capacity: g.capacity,
+                starts_on: g.starts_on.map(|d| d.to_string()),
+                ends_on: g.ends_on.map(|d| d.to_string()),
+                instructor: build_optional_instructor(
+                    g.instructor_id,
+                    g.instructor_name,
+                    g.instructor_title,
+                    g.instructor_bio,
+                    g.instructor_avatar_url,
+                    g.instructor_role,
+                ),
+                allow_single_session_booking: g.allow_single_session_booking,
+                allow_series_enrollment: g.allow_series_enrollment,
+                series_price_minor: g.series_price_minor,
+                series_discount_percent: g.series_discount_percent,
+                computed_series_total_minor,
+                computed_series_sessions_count: total_upcoming,
+                upcoming_sessions: sessions_by_group.remove(&g.id).unwrap_or_default(),
+            }
         })
         .collect();
 
@@ -1098,14 +1355,19 @@ pub async fn get_activity(
                 user_id: Some(row.organizer_user_id.to_string()),
                 slug: row.organizer_slug,
                 display_name: row.organizer_name,
+                account_type: OrganizerAccountType::parse(&row.organizer_account_type)
+                    .unwrap_or(OrganizerAccountType::Individual),
                 bio: row.organizer_bio,
                 website_url: row.organizer_website_url,
                 city: row.organizer_city,
                 verified: row.organizer_verified,
+                sibling_discount_percent: row.organizer_sibling_discount_percent,
                 average_rating: row.organizer_average_rating,
                 reviews_count: row.organizer_reviews_count,
             },
             delivery_mode,
+            schedule_type: ActivityScheduleType::parse(&row.schedule_type).unwrap_or_default(),
+            schedule_ends_at: row.schedule_ends_at.map(|ts| ts.to_rfc3339()),
             locale: row.locale,
             available_locales: extra_locales,
             currency: row.currency,
@@ -1116,10 +1378,20 @@ pub async fn get_activity(
             country_code: row.country_code,
             city: row.city,
             address_line: row.address_line,
+            latitude: row.latitude,
+            longitude: row.longitude,
             timezone: row.timezone,
             cover_image_url: row.cover_image_url,
             gallery_images,
             is_featured: row.is_featured,
+            cancellation_policy: CancellationPolicyDto::parse(&row.cancellation_policy)
+                .unwrap_or(CancellationPolicyDto::Standard24h),
+            free_cancellation_hours: row.free_cancellation_hours,
+            cancellation_note: row.cancellation_note,
+            sibling_discount_percent: row.sibling_discount_percent,
+            has_online_meeting_info: row.has_online_meeting_info,
+            online_link_reveal_minutes: row.online_link_reveal_minutes,
+            pass_offers,
             average_rating: row.average_rating,
             reviews_count: row.reviews_count,
             groups,
@@ -1148,35 +1420,39 @@ pub async fn get_sitemap(State(state): State<AppState>) -> Result<Response, AppE
     }
     let pool = require_db(&state)?;
 
+    let act_sitemap_sql = format!(
+        "SELECT a.slug
+         FROM activities a
+         INNER JOIN organizer_profiles o ON o.id = a.organizer_id
+         INNER JOIN users u ON u.id = o.user_id AND u.is_active = TRUE
+         WHERE a.status = 'published'
+           AND {ACTIVE_SCHEDULE_SQL}
+           AND o.verification_status NOT IN ('suspended', 'rejected')
+         ORDER BY a.published_at DESC NULLS LAST, a.id ASC
+         LIMIT 5000"
+    );
+    let org_sitemap_sql = format!(
+        "SELECT DISTINCT o.slug
+         FROM organizer_profiles o
+         INNER JOIN users u ON u.id = o.user_id AND u.is_active = TRUE
+         INNER JOIN activities a ON a.organizer_id = o.id AND a.status = 'published' AND {ACTIVE_SCHEDULE_SQL}
+         WHERE o.verification_status NOT IN ('suspended', 'rejected')
+         ORDER BY o.slug ASC
+         LIMIT 2000"
+    );
+
     let (activity_slugs, organizer_slugs) = tokio::try_join!(
         async {
-            sqlx::query_scalar::<_, String>(
-                "SELECT a.slug
-                 FROM activities a
-                 INNER JOIN organizer_profiles o ON o.id = a.organizer_id
-                 INNER JOIN users u ON u.id = o.user_id AND u.is_active = TRUE
-                 WHERE a.status = 'published'
-                   AND o.verification_status NOT IN ('suspended', 'rejected')
-                 ORDER BY a.published_at DESC NULLS LAST, a.id ASC
-                 LIMIT 5000",
-            )
-            .fetch_all(pool)
-            .await
-            .map_err(|err| AppError::Internal(err.into()))
+            sqlx::query_scalar::<_, String>(sqlx::AssertSqlSafe(act_sitemap_sql))
+                .fetch_all(pool)
+                .await
+                .map_err(|err| AppError::Internal(err.into()))
         },
         async {
-            sqlx::query_scalar::<_, String>(
-                "SELECT DISTINCT o.slug
-                 FROM organizer_profiles o
-                 INNER JOIN users u ON u.id = o.user_id AND u.is_active = TRUE
-                 INNER JOIN activities a ON a.organizer_id = o.id AND a.status = 'published'
-                 WHERE o.verification_status NOT IN ('suspended', 'rejected')
-                 ORDER BY o.slug ASC
-                 LIMIT 2000",
-            )
-            .fetch_all(pool)
-            .await
-            .map_err(|err| AppError::Internal(err.into()))
+            sqlx::query_scalar::<_, String>(sqlx::AssertSqlSafe(org_sitemap_sql))
+                .fetch_all(pool)
+                .await
+                .map_err(|err| AppError::Internal(err.into()))
         }
     )?;
 

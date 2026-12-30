@@ -19,6 +19,7 @@ import {
   formatPriceMinor,
   formatScheduleLabel,
   priceUnitSuffixPl,
+  scheduleTypeLabelPl,
 } from '@/lib/format';
 import { translateCategoryName, type Locale } from '@/lib/i18n';
 import type { ActivitySummary } from '@/lib/types';
@@ -153,7 +154,8 @@ export const LiveActivityCard = memo(function LiveActivityCard({
               ) : null}
             </span>
             <span className="shrink-0 text-ink-muted">
-              {deliveryModeLabelPl(activity.delivery_mode, locale)}
+              {deliveryModeLabelPl(activity.delivery_mode, locale)} ·{' '}
+              {scheduleTypeLabelPl(activity.schedule_type, locale)}
             </span>
           </div>
 

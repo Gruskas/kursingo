@@ -403,3 +403,18 @@ html.scroll-reveal-ready .scroll-reveal.is-revealed {
     animation: none !important;
   }
 }
+
+@media print {
+  header,
+  footer,
+  nav,
+  aside,
+  .print\:hidden {
+    display: none !important;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+}

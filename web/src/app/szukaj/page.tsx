@@ -46,6 +46,7 @@ function buildServerApiPath(params: URLSearchParams): string {
   const radius = params.get('radius_km')?.trim();
   const category = params.get('category')?.trim();
   const deliveryMode = params.get('delivery_mode')?.trim();
+  const scheduleType = params.get('schedule_type')?.trim();
   const maxPriceRaw = params.get('max_price')?.trim();
   const dayOfWeek = params.get('day_of_week')?.trim();
   const dateFrom = params.get('date_from')?.trim();
@@ -64,6 +65,7 @@ function buildServerApiPath(params: URLSearchParams): string {
   if (radius && ((lat && lon) || city)) pairs.push(['radius_km', radius]);
   if (category) pairs.push(['category', category]);
   if (deliveryMode) pairs.push(['delivery_mode', deliveryMode]);
+  if (scheduleType) pairs.push(['schedule_type', scheduleType]);
   if (maxPriceRaw) {
     const num = Number(maxPriceRaw.replace(',', '.'));
     if (Number.isFinite(num) && num >= 0) {

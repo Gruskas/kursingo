@@ -14,10 +14,12 @@ import {
 } from '@/lib/i18n';
 import type { BadgeTone } from '@/components/design-system/Badge';
 import type {
+  ActivityScheduleType,
   ActivityStatusDto,
   ActivityTranslationDto,
   ActivityUpsertRequest,
   BookingStatus,
+  CancellationPolicyDto,
   CategorySummary,
   DeliveryModeDto,
   GroupUpsertRequest,
@@ -49,6 +51,47 @@ export function getDeliveryOptions(
     ['in_person', 'Stacjonarnie'],
     ['online', 'Online'],
     ['hybrid', 'Hybrydowo'],
+  ];
+}
+
+export function getScheduleTypeOptions(
+  locale: Locale = getCurrentLocale(),
+): Array<{ value: ActivityScheduleType; label: string; description: string }> {
+  if (locale === 'en') {
+    return [
+      {
+        value: 'one_time',
+        label: 'One-time',
+        description: 'Single event date — automatically archived once finished.',
+      },
+      {
+        value: 'recurring',
+        label: 'Recurring',
+        description: 'Ongoing classes (tutoring, dance, sports) with no end date.',
+      },
+      {
+        value: 'fixed_term',
+        label: 'Fixed-term',
+        description: 'Course or camp — automatically archived once the course ends.',
+      },
+    ];
+  }
+  return [
+    {
+      value: 'one_time',
+      label: 'Jednorazowe',
+      description: 'Dostępne w jednym terminie — po zakończeniu znikają do archiwum.',
+    },
+    {
+      value: 'recurring',
+      label: 'Powtarzalne',
+      description: 'Np. korepetycje, taniec, treningi — na czas nieokreślony.',
+    },
+    {
+      value: 'fixed_term',
+      label: 'Na czas określony',
+      description: 'Np. kursy i cykle — po zakończeniu trafiają do archiwum.',
+    },
   ];
 }
 
@@ -114,6 +157,27 @@ export function getPublicationOptions(
   ];
 }
 
+export function getCancellationPolicyOptions(
+  locale: Locale = getCurrentLocale(),
+): Array<[CancellationPolicyDto, string]> {
+  if (locale === 'en') {
+    return [
+      ['flexible', 'Flexible — free cancellation until session starts'],
+      ['standard_24h', 'Standard — free up to 24h before start'],
+      ['strict_48h', 'Strict — free up to 48h before start'],
+      ['custom_hours', 'Custom window (hours before start)'],
+      ['non_refundable', 'Non-refundable'],
+    ];
+  }
+  return [
+    ['flexible', 'Elastyczna — bezpłatnie do rozpoczęcia zajęć'],
+    ['standard_24h', 'Standardowa — bezpłatnie do 24h przed'],
+    ['strict_48h', 'Rygorystyczna — bezpłatnie do 48h przed'],
+    ['custom_hours', 'Własne okno czasowe (liczba godzin przed)'],
+    ['non_refundable', 'Bezzwrotna'],
+  ];
+}
+
 export interface InitialGroupDraft {
   key: number;
   name: string;
@@ -131,13 +195,27 @@ export interface ActivityForm {
   translations: ActivityTranslationDto[];
   categorySlug: string;
   deliveryMode: string;
+  scheduleType: ActivityScheduleType;
+  scheduleEndsAt: string;
+  oneTimeStartsAt: string;
+  oneTimeEndsAt: string;
   priceZloty: string;
   priceUnit: string;
   ageCategory: string;
   city: string;
   addressLine: string;
+  latitude: number | null;
+  longitude: number | null;
   coverImageUrl: string;
   galleryImages: string[];
+  cancellationPolicy: CancellationPolicyDto;
+  freeCancellationHours: string;
+  cancellationNote: string;
+  siblingDiscountPercent: string;
+  onlineMeetingUrl: string;
+  onlineMeetingPassword: string;
+  onlineMeetingInstructions: string;
+  onlineLinkRevealMinutes: string;
   status: string;
   initialGroups: InitialGroupDraft[];
 }
@@ -270,13 +348,27 @@ export function newActivityForm(
     translations: [],
     categorySlug: categories[0]?.slug ?? '',
     deliveryMode: 'in_person',
+    scheduleType: 'recurring',
+    scheduleEndsAt: '',
+    oneTimeStartsAt: '',
+    oneTimeEndsAt: '',
     priceZloty: '',
     priceUnit: 'session',
     ageCategory: '',
     city: '',
     addressLine: '',
+    latitude: null,
+    longitude: null,
     coverImageUrl: '',
     galleryImages: [],
+    cancellationPolicy: 'standard_24h',
+    freeCancellationHours: '24',
+    cancellationNote: '',
+    siblingDiscountPercent: '0',
+    onlineMeetingUrl: '',
+    onlineMeetingPassword: '',
+    onlineMeetingInstructions: '',
+    onlineLinkRevealMinutes: '30',
     status: 'draft',
     initialGroups: [
       {
@@ -308,6 +400,15 @@ export function activityFormFromSummary(
     })),
     categorySlug: activity.category_slug,
     deliveryMode: activity.delivery_mode,
+    scheduleType: activity.schedule_type ?? 'recurring',
+    scheduleEndsAt:
+      activity.schedule_ends_at && (activity.schedule_type ?? 'recurring') === 'fixed_term'
+        ? isoToDateInput(activity.schedule_ends_at)
+        : activity.schedule_ends_at && activity.schedule_type === 'one_time'
+          ? isoToDatetimeLocal(activity.schedule_ends_at)
+          : '',
+    oneTimeStartsAt: '',
+    oneTimeEndsAt: '',
     priceZloty: priceInputValue(activity.price_minor),
     priceUnit: activity.price_unit,
     ageCategory: formatAgeCategoryInput(
@@ -317,8 +418,18 @@ export function activityFormFromSummary(
     ),
     city: activity.city ?? '',
     addressLine: activity.address_line ?? '',
+    latitude: activity.latitude ?? null,
+    longitude: activity.longitude ?? null,
     coverImageUrl: activity.cover_image_url ?? '',
     galleryImages: activity.gallery_images ?? [],
+    cancellationPolicy: activity.cancellation_policy ?? 'standard_24h',
+    freeCancellationHours: String(activity.free_cancellation_hours ?? 24),
+    cancellationNote: activity.cancellation_note ?? '',
+    siblingDiscountPercent: String(activity.sibling_discount_percent ?? 0),
+    onlineMeetingUrl: activity.online_meeting_url ?? '',
+    onlineMeetingPassword: activity.online_meeting_password ?? '',
+    onlineMeetingInstructions: activity.online_meeting_instructions ?? '',
+    onlineLinkRevealMinutes: String(activity.online_link_reveal_minutes ?? 30),
     status: activity.status,
     initialGroups: [],
   };
@@ -585,6 +696,87 @@ export function activityFormIntoRequest(
     });
   }
 
+  const parsedSiblingPct = form.siblingDiscountPercent.trim()
+    ? Number(form.siblingDiscountPercent)
+    : 0;
+  if (!Number.isInteger(parsedSiblingPct) || parsedSiblingPct < 0 || parsedSiblingPct > 50) {
+    throw new Error(
+      trLocale(
+        locale,
+        'Zniżka dla rodzeństwa musi być liczbą całkowitą od 0 do 50%.',
+        'Sibling discount must be a whole number between 0 and 50%.',
+      ),
+    );
+  }
+  const parsedFreeHours =
+    form.cancellationPolicy === 'custom_hours'
+      ? Number(form.freeCancellationHours)
+      : undefined;
+  if (
+    form.cancellationPolicy === 'custom_hours' &&
+    (!Number.isInteger(parsedFreeHours) || (parsedFreeHours ?? 0) < 0 || (parsedFreeHours ?? 0) > 720)
+  ) {
+    throw new Error(
+      trLocale(
+        locale,
+        'Okno bezpłatnego anulowania musi wynosić od 0 do 720 godzin.',
+        'Free cancellation window must be between 0 and 720 hours.',
+      ),
+    );
+  }
+  const parsedRevealMin = form.onlineLinkRevealMinutes.trim()
+    ? Number(form.onlineLinkRevealMinutes)
+    : 30;
+  if (!Number.isInteger(parsedRevealMin) || parsedRevealMin < 0 || parsedRevealMin > 10080) {
+    throw new Error(
+      trLocale(
+        locale,
+        'Czas ujawnienia linku online musi mieścić się w przedziale 0–10080 min.',
+        'Online link reveal window must be between 0 and 10080 minutes.',
+      ),
+    );
+  }
+
+  let scheduleEndsAtRfc: string | null = null;
+  let oneTimeStartsAtRfc: string | null = null;
+  let oneTimeEndsAtRfc: string | null = null;
+
+  if (form.scheduleType === 'one_time') {
+    if (form.id === null) {
+      const hasStart = form.oneTimeStartsAt.trim() !== '';
+      const hasEnd = form.oneTimeEndsAt.trim() !== '';
+      if (hasStart !== hasEnd) {
+        throw new Error(
+          trLocale(
+            locale,
+            'Podaj jednocześnie początek i koniec terminu zajęć jednorazowych.',
+            'Enter both start and end date/time for the one-time session.',
+          ),
+        );
+      }
+      if (hasStart && hasEnd) {
+        oneTimeStartsAtRfc = datetimeLocalToRfc3339(form.oneTimeStartsAt);
+        oneTimeEndsAtRfc = datetimeLocalToRfc3339(form.oneTimeEndsAt);
+        if (Date.parse(oneTimeEndsAtRfc) <= Date.parse(oneTimeStartsAtRfc)) {
+          throw new Error(
+            trLocale(
+              locale,
+              'Zakończenie zajęć jednorazowych musi być późniejsze niż rozpoczęcie.',
+              'One-time session end must be after start.',
+            ),
+          );
+        }
+        scheduleEndsAtRfc = oneTimeEndsAtRfc;
+      } else if (form.scheduleEndsAt.trim() !== '') {
+        scheduleEndsAtRfc = datetimeLocalToRfc3339(form.scheduleEndsAt);
+      }
+    } else if (form.scheduleEndsAt.trim() !== '') {
+      scheduleEndsAtRfc = datetimeLocalToRfc3339(form.scheduleEndsAt);
+    }
+  } else if (form.scheduleType === 'fixed_term' && form.scheduleEndsAt.trim() !== '') {
+    scheduleEndsAtRfc = dateInputToEndOfDayRfc3339(form.scheduleEndsAt);
+  }
+
   const request: ActivityUpsertRequest = {
     slug: slugifyInput(form.slug),
     locale: form.locale.trim().toLowerCase() || 'pl',
@@ -599,14 +791,31 @@ export function activityFormIntoRequest(
     })),
     category_slug: form.categorySlug,
     delivery_mode: form.deliveryMode as DeliveryModeDto,
+    schedule_type: form.scheduleType,
+    schedule_ends_at: scheduleEndsAtRfc,
+    one_time_starts_at: oneTimeStartsAtRfc,
+    one_time_ends_at: oneTimeEndsAtRfc,
     price_minor: priceMinor,
     price_unit: form.priceUnit as PriceUnitDto,
     min_age_years: minAge,
     max_age_years: maxAge,
     city: trimmedOption(form.city),
     address_line: trimmedOption(form.addressLine),
+    latitude: form.deliveryMode === 'online' ? null : form.latitude,
+    longitude: form.deliveryMode === 'online' ? null : form.longitude,
     cover_image_url: trimmedOption(form.coverImageUrl),
     gallery_images: form.galleryImages,
+    cancellation_policy: form.cancellationPolicy,
+    free_cancellation_hours: parsedFreeHours ?? null,
+    cancellation_note: trimmedOption(form.cancellationNote),
+    sibling_discount_percent: parsedSiblingPct,
+    online_meeting_url:
+      form.deliveryMode === 'in_person' ? null : trimmedOption(form.onlineMeetingUrl),
+    online_meeting_password:
+      form.deliveryMode === 'in_person' ? null : trimmedOption(form.onlineMeetingPassword),
+    online_meeting_instructions:
+      form.deliveryMode === 'in_person' ? null : trimmedOption(form.onlineMeetingInstructions),
+    online_link_reveal_minutes: parsedRevealMin,
     status: form.status as ActivityStatusDto,
     initial_groups: initialGroups,
   };
@@ -630,14 +839,26 @@ export function activityRequestFromSummary(
     translations: activity.translations ?? [],
     category_slug: activity.category_slug,
     delivery_mode: activity.delivery_mode,
+    schedule_type: activity.schedule_type ?? 'recurring',
+    schedule_ends_at: activity.schedule_ends_at ?? null,
     price_minor: activity.price_minor,
     price_unit: activity.price_unit,
     min_age_years: activity.min_age_years,
     max_age_years: activity.max_age_years,
     city: activity.city,
     address_line: activity.address_line,
+    latitude: activity.latitude ?? null,
+    longitude: activity.longitude ?? null,
     cover_image_url: activity.cover_image_url,
     gallery_images: activity.gallery_images ?? [],
+    cancellation_policy: activity.cancellation_policy ?? 'standard_24h',
+    free_cancellation_hours: activity.free_cancellation_hours ?? 24,
+    cancellation_note: activity.cancellation_note ?? null,
+    sibling_discount_percent: activity.sibling_discount_percent ?? 0,
+    online_meeting_url: activity.online_meeting_url ?? null,
+    online_meeting_password: activity.online_meeting_password ?? null,
+    online_meeting_instructions: activity.online_meeting_instructions ?? null,
+    online_link_reveal_minutes: activity.online_link_reveal_minutes ?? 30,
     status,
     initial_groups: [],
   };
@@ -722,4 +943,19 @@ export function isoToDatetimeLocal(iso: string): string {
   if (Number.isNaN(date.getTime())) return '';
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+export function isoToDateInput(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+export function dateInputToEndOfDayRfc3339(raw: string): string {
+  const match = raw.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return raw.trim();
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 23, 59, 59);
+  if (Number.isNaN(date.getTime())) return raw.trim();
+  return date.toISOString();
 }

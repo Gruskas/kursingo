@@ -1,6 +1,58 @@
 import { trCurrent } from './i18n';
 import type { ApiErrorBody } from './types';
 
+const WORKSPACE_STORAGE_KEY = 'kursingo_org_workspace_id';
+let activeOrganizerWorkspaceId: string | null = null;
+
+if (typeof window !== 'undefined') {
+  try {
+    activeOrganizerWorkspaceId = window.localStorage.getItem(WORKSPACE_STORAGE_KEY);
+  } catch {
+    activeOrganizerWorkspaceId = null;
+  }
+  window.addEventListener('kursingo:session-cleared', () => {
+    activeOrganizerWorkspaceId = null;
+    try {
+      window.localStorage.removeItem(WORKSPACE_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+  });
+}
+
+export function getActiveOrganizerWorkspaceId(): string | null {
+  return activeOrganizerWorkspaceId;
+}
+
+export function setActiveOrganizerWorkspaceId(id: string | null) {
+  activeOrganizerWorkspaceId = id && id.trim() ? id.trim() : null;
+  if (typeof window !== 'undefined') {
+    try {
+      if (activeOrganizerWorkspaceId) {
+        window.localStorage.setItem(WORKSPACE_STORAGE_KEY, activeOrganizerWorkspaceId);
+      } else {
+        window.localStorage.removeItem(WORKSPACE_STORAGE_KEY);
+      }
+    } catch {
+      // ignore
+    }
+  }
+}
+
+function mergeOrganizerHeaders(
+  url: string,
+  base?: HeadersInit,
+): HeadersInit | undefined {
+  if (!activeOrganizerWorkspaceId || !url.startsWith('/api/v1/organizer/')) {
+    return base;
+  }
+  const headers = new Headers(base);
+  if (!headers.has('X-Organizer-Id')) {
+    headers.set('X-Organizer-Id', activeOrganizerWorkspaceId);
+  }
+  return headers;
+}
+
 export class ApiError extends Error {
   status: number;
   code: string;
@@ -63,6 +115,7 @@ export async function getJson<T>(url: string, init?: RequestInit): Promise<T> {
     response = await fetch(url, {
       credentials: 'same-origin',
       ...init,
+      headers: mergeOrganizerHeaders(url, init?.headers),
     });
   } catch (error) {
     if ((error as Error)?.name === 'AbortError') {
@@ -92,10 +145,12 @@ async function sendJson<B, T>(
     response = await fetch(url, {
       method,
       credentials: 'same-origin',
-      headers:
+      headers: mergeOrganizerHeaders(
+        url,
         payload === undefined
           ? undefined
           : { 'Content-Type': 'application/json' },
+      ),
       body: payload === undefined ? undefined : JSON.stringify(payload),
     });
   } catch {
@@ -174,7 +229,9 @@ export async function uploadRawImage<T>(
     response = await fetch(url, {
       method: 'POST',
       credentials: 'same-origin',
-      headers: { 'Content-Type': file.type || 'application/octet-stream' },
+      headers: mergeOrganizerHeaders(url, {
+        'Content-Type': file.type || 'application/octet-stream',
+      }),
       body: file,
     });
   } catch {

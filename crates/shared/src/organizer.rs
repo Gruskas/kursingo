@@ -4,7 +4,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     booking::BookingStatus,
-    marketplace::{DeliveryModeDto, PriceUnitDto},
+    commerce::{
+        CancellationPolicyDto, OrganizationMemberRole, OrganizerAccountType,
+        normalize_optional_meeting_url,
+    },
+    marketplace::{ActivityScheduleType, DeliveryModeDto, PriceUnitDto},
 };
 
 /// Publication status exposed to organizers.
@@ -39,8 +43,14 @@ impl ActivityStatusDto {
 /// Public organizer profile plus commercial defaults.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OrganizerProfileDto {
+    #[serde(default)]
+    pub id: String,
     pub slug: String,
     pub display_name: String,
+    #[serde(default)]
+    pub account_type: OrganizerAccountType,
+    #[serde(default)]
+    pub member_role: OrganizationMemberRole,
     #[serde(default)]
     pub tagline: Option<String>,
     pub bio: Option<String>,
@@ -56,11 +66,35 @@ pub struct OrganizerProfileDto {
     pub instagram_url: Option<String>,
     #[serde(default)]
     pub facebook_url: Option<String>,
+    #[serde(default)]
+    pub legal_name: Option<String>,
+    #[serde(default)]
+    pub tax_id: Option<String>,
+    #[serde(default)]
+    pub invoice_street: Option<String>,
+    #[serde(default)]
+    pub invoice_postal_code: Option<String>,
+    #[serde(default)]
+    pub invoice_city: Option<String>,
+    #[serde(default)]
+    pub default_cancellation_policy: CancellationPolicyDto,
+    #[serde(default = "default_cancel_hours")]
+    pub default_free_cancellation_hours: i32,
+    #[serde(default)]
+    pub sibling_discount_percent: i16,
     pub verified: bool,
     pub default_currency: String,
     pub commission_bps: i32,
     #[serde(default)]
     pub member_since: Option<String>,
+}
+
+const fn default_cancel_hours() -> i32 {
+    24
+}
+
+const fn default_reveal_minutes() -> i32 {
+    30
 }
 
 /// `POST /api/v1/organizer/uploads` response.
@@ -73,6 +107,8 @@ pub struct UploadedImageResponse {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OrganizerProfileUpdate {
     pub display_name: String,
+    #[serde(default)]
+    pub account_type: Option<OrganizerAccountType>,
     #[serde(default)]
     pub slug: Option<String>,
     #[serde(default)]
@@ -93,6 +129,22 @@ pub struct OrganizerProfileUpdate {
     pub instagram_url: Option<String>,
     #[serde(default)]
     pub facebook_url: Option<String>,
+    #[serde(default)]
+    pub legal_name: Option<String>,
+    #[serde(default)]
+    pub tax_id: Option<String>,
+    #[serde(default)]
+    pub invoice_street: Option<String>,
+    #[serde(default)]
+    pub invoice_postal_code: Option<String>,
+    #[serde(default)]
+    pub invoice_city: Option<String>,
+    #[serde(default)]
+    pub default_cancellation_policy: Option<CancellationPolicyDto>,
+    #[serde(default)]
+    pub default_free_cancellation_hours: Option<i32>,
+    #[serde(default)]
+    pub sibling_discount_percent: Option<i16>,
 }
 
 /// Translated text fields for an activity in a secondary language.
@@ -127,6 +179,17 @@ pub struct ActivityUpsertRequest {
     pub translations: Vec<ActivityTranslationDto>,
     pub category_slug: String,
     pub delivery_mode: DeliveryModeDto,
+    #[serde(default)]
+    pub schedule_type: ActivityScheduleType,
+    /// Optional explicit end timestamp (RFC 3339) for `one_time` or `fixed_term` activities.
+    #[serde(default)]
+    pub schedule_ends_at: Option<String>,
+    /// Optional initial session start (RFC 3339) when creating a `one_time` activity.
+    #[serde(default)]
+    pub one_time_starts_at: Option<String>,
+    /// Optional initial session end (RFC 3339) when creating a `one_time` activity.
+    #[serde(default)]
+    pub one_time_ends_at: Option<String>,
     pub price_minor: i64,
     pub price_unit: PriceUnitDto,
     #[serde(default)]
@@ -138,9 +201,29 @@ pub struct ActivityUpsertRequest {
     #[serde(default)]
     pub address_line: Option<String>,
     #[serde(default)]
+    pub latitude: Option<f64>,
+    #[serde(default)]
+    pub longitude: Option<f64>,
+    #[serde(default)]
     pub cover_image_url: Option<String>,
     #[serde(default)]
     pub gallery_images: Vec<String>,
+    #[serde(default)]
+    pub cancellation_policy: CancellationPolicyDto,
+    #[serde(default)]
+    pub free_cancellation_hours: Option<i32>,
+    #[serde(default)]
+    pub cancellation_note: Option<String>,
+    #[serde(default)]
+    pub sibling_discount_percent: i16,
+    #[serde(default)]
+    pub online_meeting_url: Option<String>,
+    #[serde(default)]
+    pub online_meeting_password: Option<String>,
+    #[serde(default)]
+    pub online_meeting_instructions: Option<String>,
+    #[serde(default = "default_reveal_minutes")]
+    pub online_link_reveal_minutes: i32,
     #[serde(default)]
     pub status: ActivityStatusDto,
     /// Optional groups created atomically alongside a new activity.
@@ -159,14 +242,28 @@ pub struct NormalizedActivityUpsert {
     pub translations: Vec<ActivityTranslationDto>,
     pub category_slug: String,
     pub delivery_mode: DeliveryModeDto,
+    pub schedule_type: ActivityScheduleType,
+    pub schedule_ends_at: Option<String>,
+    pub one_time_starts_at: Option<String>,
+    pub one_time_ends_at: Option<String>,
     pub price_minor: i64,
     pub price_unit: PriceUnitDto,
     pub min_age_years: Option<i16>,
     pub max_age_years: Option<i16>,
     pub city: Option<String>,
     pub address_line: Option<String>,
+    pub latitude: Option<f64>,
+    pub longitude: Option<f64>,
     pub cover_image_url: Option<String>,
     pub gallery_images: Vec<String>,
+    pub cancellation_policy: CancellationPolicyDto,
+    pub free_cancellation_hours: i32,
+    pub cancellation_note: Option<String>,
+    pub sibling_discount_percent: i16,
+    pub online_meeting_url: Option<String>,
+    pub online_meeting_password: Option<String>,
+    pub online_meeting_instructions: Option<String>,
+    pub online_link_reveal_minutes: i32,
     pub status: ActivityStatusDto,
     pub initial_groups: Vec<GroupUpsertRequest>,
 }
@@ -267,6 +364,55 @@ impl ActivityUpsertRequest {
             return Err("Adres może mieć maksymalnie 200 znaków.");
         }
 
+        let (latitude, longitude) = match (self.latitude, self.longitude) {
+            (Some(lat), Some(lon)) => {
+                if !lat.is_finite()
+                    || !lon.is_finite()
+                    || !(-90.0..=90.0).contains(&lat)
+                    || !(-180.0..=180.0).contains(&lon)
+                {
+                    return Err("Nieprawidłowe współrzędne geograficzne zajęć.");
+                }
+                (Some(lat), Some(lon))
+            }
+            (None, None) => (None, None),
+            _ => return Err("Podaj jednocześnie szerokość i długość geograficzną (lub zostaw oba pola puste)."),
+        };
+
+        let free_cancellation_hours = self
+            .cancellation_policy
+            .normalize_hours(self.free_cancellation_hours)?;
+        let cancellation_note = trim_non_empty(self.cancellation_note);
+        if cancellation_note
+            .as_ref()
+            .is_some_and(|n| n.chars().count() > 500)
+        {
+            return Err("Notatka o polityce anulowania może mieć maksymalnie 500 znaków.");
+        }
+
+        if !(0..=50).contains(&self.sibling_discount_percent) {
+            return Err("Zniżka dla rodzeństwa musi mieścić się w przedziale 0–50%.");
+        }
+
+        let online_meeting_url = normalize_optional_meeting_url(self.online_meeting_url)?;
+        let online_meeting_password = trim_non_empty(self.online_meeting_password);
+        if online_meeting_password
+            .as_ref()
+            .is_some_and(|p| p.chars().count() > 64)
+        {
+            return Err("Hasło spotkania online może mieć maksymalnie 64 znaki.");
+        }
+        let online_meeting_instructions = trim_non_empty(self.online_meeting_instructions);
+        if online_meeting_instructions
+            .as_ref()
+            .is_some_and(|i| i.chars().count() > 1000)
+        {
+            return Err("Instrukcje spotkania online mogą mieć maksymalnie 1000 znaków.");
+        }
+        if !(0..=10_080).contains(&self.online_link_reveal_minutes) {
+            return Err("Czas odblokowania linku online musi mieścić się między 0 a 10 080 min.");
+        }
+
         if let (Some(min), Some(max)) = (self.min_age_years, self.max_age_years)
             && min > max
         {
@@ -361,6 +507,22 @@ impl ActivityUpsertRequest {
             });
         }
 
+        let (schedule_ends_at, one_time_starts_at, one_time_ends_at) = match self.schedule_type {
+            ActivityScheduleType::Recurring => (None, None, None),
+            ActivityScheduleType::FixedTerm => (trim_non_empty(self.schedule_ends_at), None, None),
+            ActivityScheduleType::OneTime => {
+                let starts = trim_non_empty(self.one_time_starts_at);
+                let ends = trim_non_empty(self.one_time_ends_at);
+                if starts.is_some() != ends.is_some() {
+                    return Err(
+                        "Podaj jednocześnie początek i koniec terminu zajęć jednorazowych.",
+                    );
+                }
+                let explicit_end = trim_non_empty(self.schedule_ends_at).or_else(|| ends.clone());
+                (explicit_end, starts, ends)
+            }
+        };
+
         Ok(NormalizedActivityUpsert {
             slug,
             locale,
@@ -370,14 +532,28 @@ impl ActivityUpsertRequest {
             translations,
             category_slug,
             delivery_mode: self.delivery_mode,
+            schedule_type: self.schedule_type,
+            schedule_ends_at,
+            one_time_starts_at,
+            one_time_ends_at,
             price_minor: self.price_minor,
             price_unit: self.price_unit,
             min_age_years: self.min_age_years,
             max_age_years: self.max_age_years,
             city,
             address_line,
+            latitude,
+            longitude,
             cover_image_url,
             gallery_images,
+            cancellation_policy: self.cancellation_policy,
+            free_cancellation_hours,
+            cancellation_note,
+            sibling_discount_percent: self.sibling_discount_percent,
+            online_meeting_url,
+            online_meeting_password,
+            online_meeting_instructions,
+            online_link_reveal_minutes: self.online_link_reveal_minutes,
             status: self.status,
             initial_groups: self.initial_groups,
         })
@@ -400,6 +576,12 @@ pub struct OrganizerActivitySummary {
     pub category_slug: String,
     pub category_name: String,
     pub delivery_mode: DeliveryModeDto,
+    #[serde(default)]
+    pub schedule_type: ActivityScheduleType,
+    #[serde(default)]
+    pub schedule_ends_at: Option<String>,
+    #[serde(default)]
+    pub auto_archived_at: Option<String>,
     pub price_unit: PriceUnitDto,
     pub price_minor: i64,
     pub currency: String,
@@ -407,9 +589,29 @@ pub struct OrganizerActivitySummary {
     pub max_age_years: Option<i16>,
     pub city: Option<String>,
     pub address_line: Option<String>,
+    #[serde(default)]
+    pub latitude: Option<f64>,
+    #[serde(default)]
+    pub longitude: Option<f64>,
     pub cover_image_url: Option<String>,
     #[serde(default)]
     pub gallery_images: Vec<String>,
+    #[serde(default)]
+    pub cancellation_policy: CancellationPolicyDto,
+    #[serde(default = "default_cancel_hours")]
+    pub free_cancellation_hours: i32,
+    #[serde(default)]
+    pub cancellation_note: Option<String>,
+    #[serde(default)]
+    pub sibling_discount_percent: i16,
+    #[serde(default)]
+    pub online_meeting_url: Option<String>,
+    #[serde(default)]
+    pub online_meeting_password: Option<String>,
+    #[serde(default)]
+    pub online_meeting_instructions: Option<String>,
+    #[serde(default = "default_reveal_minutes")]
+    pub online_link_reveal_minutes: i32,
     pub is_featured: bool,
     pub groups_count: i64,
     pub upcoming_sessions_count: i64,
@@ -433,6 +635,20 @@ pub struct OrganizerSessionDto {
     pub capacity_override: Option<i32>,
     pub status: String,
     pub booked_count: i64,
+    #[serde(default)]
+    pub instructor_member_id: Option<String>,
+    #[serde(default)]
+    pub instructor_name: Option<String>,
+    #[serde(default)]
+    pub meeting_url: Option<String>,
+    #[serde(default)]
+    pub meeting_password: Option<String>,
+    #[serde(default)]
+    pub meeting_instructions: Option<String>,
+    #[serde(default)]
+    pub cancel_reason: Option<String>,
+    #[serde(default)]
+    pub rescheduled_from_starts_at: Option<String>,
 }
 
 /// Group managed by the organizer.
@@ -445,6 +661,24 @@ pub struct OrganizerGroupDto {
     pub starts_on: Option<String>,
     pub ends_on: Option<String>,
     pub is_active: bool,
+    #[serde(default)]
+    pub instructor_member_id: Option<String>,
+    #[serde(default)]
+    pub instructor_name: Option<String>,
+    #[serde(default = "default_true")]
+    pub allow_single_session_booking: bool,
+    #[serde(default)]
+    pub allow_series_enrollment: bool,
+    #[serde(default)]
+    pub series_price_minor: Option<i64>,
+    #[serde(default)]
+    pub series_discount_percent: i16,
+    #[serde(default)]
+    pub meeting_url: Option<String>,
+    #[serde(default)]
+    pub meeting_password: Option<String>,
+    #[serde(default)]
+    pub meeting_instructions: Option<String>,
     #[serde(default)]
     pub chat_thread_id: Option<String>,
     pub sessions: Vec<OrganizerSessionDto>,
@@ -472,6 +706,22 @@ pub struct GroupUpsertRequest {
     pub ends_on: Option<String>,
     #[serde(default = "default_true")]
     pub is_active: bool,
+    #[serde(default)]
+    pub instructor_member_id: Option<String>,
+    #[serde(default = "default_true")]
+    pub allow_single_session_booking: bool,
+    #[serde(default)]
+    pub allow_series_enrollment: bool,
+    #[serde(default)]
+    pub series_price_minor: Option<i64>,
+    #[serde(default)]
+    pub series_discount_percent: i16,
+    #[serde(default)]
+    pub meeting_url: Option<String>,
+    #[serde(default)]
+    pub meeting_password: Option<String>,
+    #[serde(default)]
+    pub meeting_instructions: Option<String>,
 }
 
 const fn default_true() -> bool {
@@ -493,6 +743,28 @@ impl GroupUpsertRequest {
         {
             return Err("Etykieta harmonogramu może mieć maksymalnie 120 znaków.");
         }
+        if !self.allow_single_session_booking && !self.allow_series_enrollment {
+            return Err("Grupa musi umożliwiać zapisy na pojedyncze terminy lub na cały cykl.");
+        }
+        if let Some(price) = self.series_price_minor
+            && !(0..=MAX_PRICE_MINOR).contains(&price)
+        {
+            return Err("Cena za cały cykl jest poza dopuszczalnym zakresem.");
+        }
+        if !(0..=90).contains(&self.series_discount_percent) {
+            return Err("Rabat za cały cykl musi mieścić się w przedziale 0–90%.");
+        }
+        normalize_optional_meeting_url(self.meeting_url.clone())?;
+        if let Some(pw) = self.meeting_password.as_deref()
+            && pw.trim().chars().count() > 64
+        {
+            return Err("Hasło spotkania online grupy może mieć maksymalnie 64 znaki.");
+        }
+        if let Some(instr) = self.meeting_instructions.as_deref()
+            && instr.trim().chars().count() > 1000
+        {
+            return Err("Instrukcje spotkania online grupy mogą mieć maksymalnie 1000 znaków.");
+        }
         Ok(())
     }
 }
@@ -506,6 +778,14 @@ pub struct SessionCreateRequest {
     pub ends_at: String,
     #[serde(default)]
     pub capacity_override: Option<i32>,
+    #[serde(default)]
+    pub instructor_member_id: Option<String>,
+    #[serde(default)]
+    pub meeting_url: Option<String>,
+    #[serde(default)]
+    pub meeting_password: Option<String>,
+    #[serde(default)]
+    pub meeting_instructions: Option<String>,
 }
 
 /// Request body for generating recurring sessions (`POST /api/v1/organizer/groups/{group_id}/sessions/recurring`).
@@ -526,6 +806,8 @@ pub struct RecurringSessionsRequest {
     pub timezone_offset_minutes: i32,
     #[serde(default)]
     pub capacity_override: Option<i32>,
+    #[serde(default)]
+    pub instructor_member_id: Option<String>,
 }
 
 /// Request body for `PUT /api/v1/organizer/bookings/{booking_id}/status`.
@@ -678,14 +960,28 @@ mod tests {
             translations: Vec::new(),
             category_slug: " ART ".to_string(),
             delivery_mode: DeliveryModeDto::InPerson,
+            schedule_type: ActivityScheduleType::OneTime,
+            schedule_ends_at: None,
+            one_time_starts_at: None,
+            one_time_ends_at: None,
             price_minor: 9500,
             price_unit: PriceUnitDto::Workshop,
             min_age_years: Some(6),
             max_age_years: Some(12),
             city: Some(" Kraków ".to_string()),
             address_line: None,
+            latitude: None,
+            longitude: None,
             cover_image_url: None,
             gallery_images: Vec::new(),
+            cancellation_policy: CancellationPolicyDto::Standard24h,
+            free_cancellation_hours: None,
+            cancellation_note: None,
+            sibling_discount_percent: 0,
+            online_meeting_url: None,
+            online_meeting_password: None,
+            online_meeting_instructions: None,
+            online_link_reveal_minutes: 30,
             status: ActivityStatusDto::Draft,
             initial_groups: Vec::new(),
         }
@@ -735,6 +1031,14 @@ mod tests {
             starts_on: None,
             ends_on: None,
             is_active: true,
+            instructor_member_id: None,
+            allow_single_session_booking: true,
+            allow_series_enrollment: false,
+            series_price_minor: None,
+            series_discount_percent: 0,
+            meeting_url: None,
+            meeting_password: None,
+            meeting_instructions: None,
         };
         assert!(valid.validate().is_ok());
 

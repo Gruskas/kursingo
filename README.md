@@ -20,8 +20,11 @@ Domyślnie API nasłuchuje na `http://127.0.0.1:8080`, a UI na `http://127.0.0.1
 Zalecane przez [`just`](https://github.com/casey/just) (działa tak samo na Windows i Linux):
 
 ```sh
+# Lista wszystkich poleceń
+just
+
 # Tryb dev (cargo debug + next dev)
-just               # całość: API (Rust :8080) + strona (Next.js :3000)
+just dev           # całość: API (Rust :8080) + strona (Next.js :3000)
 just api           # tylko API (Rust/Axum :8080 + baza)
 just web           # tylko strona (Next.js :3000 -> API_ORIGIN)
 

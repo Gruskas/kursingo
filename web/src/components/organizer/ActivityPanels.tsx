@@ -10,6 +10,7 @@ import { ConfirmDialog, Modal } from '@/components/design-system/Modal';
 import {
   IconArrowLeft,
   IconCalendar,
+  IconChevronDown,
   IconChevronRight,
   IconEdit,
   IconExternalLink,
@@ -24,7 +25,10 @@ import { RosterPanel } from '@/components/organizer/RosterPanel';
 import {
   INPUT_CLASS,
   LABEL_CLASS,
+  SELECT_CLASS,
+  TEXTAREA_CLASS,
   datetimeLocalToRfc3339,
+  isoToDateInput,
   isoToDatetimeLocal,
   parseOptionalPositiveInt,
   priceLabel,
@@ -37,21 +41,30 @@ import {
 import { deleteJson, deleteVoid, errorMessage, postJson, putJson } from '@/lib/api';
 import {
   activityStatusLabelPl,
-  initialOf,
+  cancellationPolicyLabel,
   deliveryModeLabelPl,
   formatAgeRangePl,
+  formatDatePl,
   formatDatetimeLocalPl,
   formatIsoDatePl,
+  formatPriceMinor,
   formatScheduleLabel,
   formatTimeLocalPl,
+  initialOf,
+  parsePriceMinorInput,
+  priceInputValue,
+  scheduleTypeLabelPl,
 } from '@/lib/format';
 import { translateCategoryName } from '@/lib/i18n';
 import type {
+  ActivityScheduleType,
   ActivityStatusDto,
+  DeliveryModeDto,
   GroupUpsertRequest,
   OrganizerActivityDetail,
   OrganizerActivitySummary,
   OrganizerGroupDto,
+  OrganizerMemberDto,
   OrganizerRosterResponse,
   OrganizerSessionDto,
   RecurringSessionsRequest,
@@ -64,6 +77,7 @@ type CatalogFilter = 'all' | ActivityStatusDto;
 export function ActivitiesCatalogView({
   activities,
   statusBusy,
+  canManageCatalog = true,
   onNewActivity,
   onSelectActivity,
   onEditActivity,
@@ -72,6 +86,7 @@ export function ActivitiesCatalogView({
 }: {
   activities: OrganizerActivitySummary[];
   statusBusy: string | null;
+  canManageCatalog?: boolean;
   onNewActivity: () => void;
   onSelectActivity: (activityId: string) => void;
   onEditActivity: (activity: OrganizerActivitySummary) => void;
@@ -125,14 +140,16 @@ export function ActivitiesCatalogView({
             )}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={onNewActivity}
-          className={composeButtonClasses('primary', 'sm', false)}
-        >
-          <IconPlus className="h-4 w-4" />
-          {tr('Nowe zajęcia', 'New activity')}
-        </button>
+        {canManageCatalog ? (
+          <button
+            type="button"
+            onClick={onNewActivity}
+            className={composeButtonClasses('primary', 'sm', false)}
+          >
+            <IconPlus className="h-4 w-4" />
+            {tr('Nowe zajęcia', 'New activity')}
+          </button>
+        ) : null}
       </div>
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -245,6 +262,23 @@ export function ActivitiesCatalogView({
                       <Badge tone={statusTone(activity.status)}>
                         {activityStatusLabelPl(activity.status, locale)}
                       </Badge>
+                      <Badge tone="outline">
+                        {scheduleTypeLabelPl(activity.schedule_type, locale)}
+                      </Badge>
+                      {activity.auto_archived_at ? (
+                        <Badge tone="neutral">
+                          {tr('Zarchiwizowano automatycznie', 'Auto-archived')}
+                        </Badge>
+                      ) : activity.schedule_ends_at &&
+                        activity.schedule_type !== 'recurring' &&
+                        activity.status !== 'archived' ? (
+                        <span className="text-[11px] font-medium text-ink-muted">
+                          {tr('Do:', 'Ends:')}{' '}
+                          {activity.schedule_type === 'one_time'
+                            ? formatDatetimeLocalPl(activity.schedule_ends_at, locale)
+                            : formatDatePl(activity.schedule_ends_at, locale)}
+                        </span>
+                      ) : null}
                       <span className="text-xs font-medium text-ink-muted">
                         {translateCategoryName(
                           activity.category_slug,
@@ -305,14 +339,16 @@ export function ActivitiesCatalogView({
                       <IconChevronRight className="h-3.5 w-3.5" />
                     </button>
                     <div className="flex flex-wrap items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => onEditActivity(activity)}
-                        className={composeButtonClasses('ghost', 'sm', false, 'h-8 px-2.5 text-xs')}
-                      >
-                        <IconEdit className="h-3.5 w-3.5" />
-                        {tr('Edytuj', 'Edit')}
-                      </button>
+                      {canManageCatalog ? (
+                        <button
+                          type="button"
+                          onClick={() => onEditActivity(activity)}
+                          className={composeButtonClasses('ghost', 'sm', false, 'h-8 px-2.5 text-xs')}
+                        >
+                          <IconEdit className="h-3.5 w-3.5" />
+                          {tr('Edytuj', 'Edit')}
+                        </button>
+                      ) : null}
                       <button
                         type="button"
                         onClick={() => onOpenRoster(activity.id)}
@@ -321,25 +357,27 @@ export function ActivitiesCatalogView({
                         <IconUsers className="h-3.5 w-3.5" />
                         {tr('Zapisy', 'Bookings')}
                       </button>
-                      {activity.status !== 'published' ? (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => onChangeStatus(activity, 'published')}
-                          className="inline-flex h-8 items-center rounded-[var(--radius-control)] px-2.5 text-xs font-medium text-success-600 transition-colors hover:bg-success-50 focus-ring disabled:opacity-50 cursor-pointer"
-                        >
-                          {busy ? '...' : tr('Opublikuj', 'Publish')}
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => onChangeStatus(activity, 'draft')}
-                          className="inline-flex h-8 items-center rounded-[var(--radius-control)] px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-subtle focus-ring disabled:opacity-50 cursor-pointer"
-                        >
-                          {busy ? '...' : tr('Prywatne', 'Private')}
-                        </button>
-                      )}
+                      {canManageCatalog ? (
+                        activity.status !== 'published' ? (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => onChangeStatus(activity, 'published')}
+                            className="inline-flex h-8 items-center rounded-[var(--radius-control)] px-2.5 text-xs font-medium text-success-600 transition-colors hover:bg-success-50 focus-ring disabled:opacity-50 cursor-pointer"
+                          >
+                            {busy ? '...' : tr('Opublikuj', 'Publish')}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => onChangeStatus(activity, 'draft')}
+                            className="inline-flex h-8 items-center rounded-[var(--radius-control)] px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-subtle focus-ring disabled:opacity-50 cursor-pointer"
+                          >
+                            {busy ? '...' : tr('Prywatne', 'Private')}
+                          </button>
+                        )
+                      ) : null}
                     </div>
                   </div>
                 </div>
@@ -358,12 +396,16 @@ export function ActivitiesCatalogView({
 
 function GroupModal({
   activityId,
+  deliveryMode,
   group,
+  teamMembers,
   onSaved,
   onClose,
 }: {
   activityId: string;
+  deliveryMode: DeliveryModeDto;
   group: OrganizerGroupDto | null;
+  teamMembers: OrganizerMemberDto[];
   onSaved: (detail: OrganizerActivityDetail) => void;
   onClose: () => void;
 }) {
@@ -374,8 +416,28 @@ function GroupModal({
   const [startsOn, setStartsOn] = useState(group?.starts_on ?? '');
   const [endsOn, setEndsOn] = useState(group?.ends_on ?? '');
   const [isActive, setIsActive] = useState(group ? group.is_active : true);
+  const [instructorId, setInstructorId] = useState(group?.instructor_member_id ?? '');
+  const [allowSingle, setAllowSingle] = useState(
+    group?.allow_single_session_booking ?? true,
+  );
+  const [allowSeries, setAllowSeries] = useState(
+    group?.allow_series_enrollment ?? false,
+  );
+  const [seriesDiscountPct, setSeriesDiscountPct] = useState(
+    String(group?.series_discount_percent ?? 0),
+  );
+  const [seriesPriceZloty, setSeriesPriceZloty] = useState(
+    group?.series_price_minor != null ? priceInputValue(group.series_price_minor) : '',
+  );
+  const [meetingUrl, setMeetingUrl] = useState(group?.meeting_url ?? '');
+  const [meetingPassword, setMeetingPassword] = useState(group?.meeting_password ?? '');
+  const [meetingInstructions, setMeetingInstructions] = useState(
+    group?.meeting_instructions ?? '',
+  );
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const activeInstructors = teamMembers.filter((m) => m.status !== 'inactive');
 
   const onSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -392,6 +454,40 @@ function GroupModal({
       setErrorMsg(tr('Podaj liczbę miejsc w grupie.', 'Enter the seat limit for this group.'));
       return;
     }
+    if (!allowSingle && !allowSeries) {
+      setErrorMsg(
+        tr(
+          'Włącz co najmniej jedną opcję zapisów (pojedyncze zajęcia lub cały cykl).',
+          'Enable at least one booking mode (single sessions or full cycle).',
+        ),
+      );
+      return;
+    }
+
+    let parsedSeriesPrice: number | null = null;
+    if (allowSeries && seriesPriceZloty.trim() !== '') {
+      try {
+        parsedSeriesPrice = parsePriceMinorInput(seriesPriceZloty, locale);
+      } catch (err) {
+        setErrorMsg(errorMessage(err));
+        return;
+      }
+    }
+    const parsedSeriesDiscount =
+      allowSeries && seriesDiscountPct.trim() !== '' ? Number(seriesDiscountPct) : 0;
+    if (
+      !Number.isInteger(parsedSeriesDiscount) ||
+      parsedSeriesDiscount < 0 ||
+      parsedSeriesDiscount > 60
+    ) {
+      setErrorMsg(
+        tr(
+          'Rabat za cały cykl musi wynosić od 0 do 60%.',
+          'Cycle discount must be between 0 and 60%.',
+        ),
+      );
+      return;
+    }
 
     const payload: GroupUpsertRequest = {
       name: name.trim(),
@@ -400,6 +496,15 @@ function GroupModal({
       starts_on: trimmedOption(startsOn),
       ends_on: trimmedOption(endsOn),
       is_active: isActive,
+      instructor_member_id: trimmedOption(instructorId),
+      allow_single_session_booking: allowSingle,
+      allow_series_enrollment: allowSeries,
+      series_price_minor: allowSeries ? parsedSeriesPrice : null,
+      series_discount_percent: allowSeries ? parsedSeriesDiscount : 0,
+      meeting_url: deliveryMode === 'in_person' ? null : trimmedOption(meetingUrl),
+      meeting_password: deliveryMode === 'in_person' ? null : trimmedOption(meetingPassword),
+      meeting_instructions:
+        deliveryMode === 'in_person' ? null : trimmedOption(meetingInstructions),
     };
 
     const validationErr = validateGroup(payload, locale);
@@ -544,6 +649,143 @@ function GroupModal({
           </div>
         </div>
 
+        {activeInstructors.length > 0 ? (
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="group-instructor" className={LABEL_CLASS}>
+              {tr('Prowadzący grupy (opcjonalnie)', 'Group instructor (optional)')}
+            </label>
+            <div className="relative">
+              <select
+                id="group-instructor"
+                value={instructorId}
+                onChange={(e) => setInstructorId(e.target.value)}
+                className={SELECT_CLASS}
+              >
+                <option value="">{tr('Brak przypisanego prowadzącego', 'No assigned instructor')}</option>
+                {activeInstructors.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.display_name}
+                    {m.title ? ` — ${m.title}` : ''}
+                  </option>
+                ))}
+              </select>
+              <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-ink-muted">
+                <IconChevronDown className="h-4 w-4" />
+              </span>
+            </div>
+          </div>
+        ) : null}
+
+        {/* Cycle / Series enrollment */}
+        <div className="space-y-3 rounded-xl border border-line bg-surface-subtle/40 p-3.5">
+          <p className="text-xs font-semibold text-ink">
+            {tr('Tryb zapisów (pojedyncze wejścia / cały cykl)', 'Enrollment mode (single sessions / full cycle)')}
+          </p>
+          <div className="flex flex-wrap gap-4">
+            <label className="flex items-center gap-2 text-xs text-ink cursor-pointer">
+              <input
+                type="checkbox"
+                checked={allowSingle}
+                onChange={(e) => setAllowSingle(e.target.checked)}
+                className="h-4 w-4 accent-brand-500"
+              />
+              {tr('Pojedyncze terminy', 'Single sessions')}
+            </label>
+            <label className="flex items-center gap-2 text-xs text-ink cursor-pointer">
+              <input
+                type="checkbox"
+                checked={allowSeries}
+                onChange={(e) => setAllowSeries(e.target.checked)}
+                className="h-4 w-4 accent-brand-500"
+              />
+              {tr('Zapis na cały cykl / semestr', 'Full cycle / semester enrollment')}
+            </label>
+          </div>
+
+          {allowSeries ? (
+            <div className="grid gap-3 pt-1 sm:grid-cols-2">
+              <div className="flex flex-col gap-1">
+                <label htmlFor="group-series-discount" className={LABEL_CLASS}>
+                  {tr('Rabat za cały cykl (%)', 'Full cycle discount (%)')}
+                </label>
+                <input
+                  id="group-series-discount"
+                  type="number"
+                  min={0}
+                  max={60}
+                  value={seriesDiscountPct}
+                  onChange={(e) => setSeriesDiscountPct(e.target.value)}
+                  className={INPUT_CLASS}
+                />
+              </div>
+              <div className="flex flex-col gap-1">
+                <label htmlFor="group-series-price" className={LABEL_CLASS}>
+                  {tr('Lub stała cena cyklu (PLN)', 'Or fixed cycle price (PLN)')}
+                </label>
+                <input
+                  id="group-series-price"
+                  type="text"
+                  inputMode="decimal"
+                  value={seriesPriceZloty}
+                  onChange={(e) => setSeriesPriceZloty(e.target.value)}
+                  placeholder={tr('Auto wg liczby terminów', 'Auto from sessions count')}
+                  className={INPUT_CLASS}
+                />
+              </div>
+            </div>
+          ) : null}
+        </div>
+
+        {deliveryMode !== 'in_person' ? (
+          <details className="rounded-xl border border-line bg-surface-subtle/30 p-3">
+            <summary className="cursor-pointer text-xs font-semibold text-ink-secondary">
+              {tr(
+                'Własny link spotkania online dla tej grupy (opcjonalnie)',
+                'Custom online meeting link for this group (optional)',
+              )}
+            </summary>
+            <div className="mt-3 space-y-3">
+              <div className="flex flex-col gap-1">
+                <label htmlFor="group-meeting-url" className={LABEL_CLASS}>
+                  {tr('Link HTTPS (nadpisuje link główny)', 'HTTPS meeting URL (overrides default)')}
+                </label>
+                <input
+                  id="group-meeting-url"
+                  type="url"
+                  value={meetingUrl}
+                  onChange={(e) => setMeetingUrl(e.target.value)}
+                  placeholder="https://meet.google.com/..."
+                  className={INPUT_CLASS}
+                />
+              </div>
+              <div className="flex flex-col gap-1">
+                <label htmlFor="group-meeting-pass" className={LABEL_CLASS}>
+                  {tr('Hasło', 'Passcode')}
+                </label>
+                <input
+                  id="group-meeting-pass"
+                  type="text"
+                  value={meetingPassword}
+                  onChange={(e) => setMeetingPassword(e.target.value)}
+                  className={INPUT_CLASS}
+                />
+              </div>
+              <div className="flex flex-col gap-1">
+                <label htmlFor="group-meeting-instr" className={LABEL_CLASS}>
+                  {tr('Instrukcje', 'Instructions')}
+                </label>
+                <textarea
+                  id="group-meeting-instr"
+                  rows={2}
+                  value={meetingInstructions}
+                  onChange={(e) => setMeetingInstructions(e.target.value)}
+                  className={TEXTAREA_CLASS}
+                />
+              </div>
+            </div>
+          </details>
+        ) : null}
+
         {group ? (
           <label className="flex items-center gap-2.5 rounded-xl border border-line bg-surface-subtle/50 px-3.5 py-3 text-sm text-ink cursor-pointer">
             <input
@@ -577,17 +819,26 @@ function GroupModal({
 
 function SessionModal({
   group,
+  deliveryMode,
+  scheduleType,
+  scheduleEndsAt,
+  teamMembers,
   editingSession,
   onSaved,
   onClose,
 }: {
   group: OrganizerGroupDto;
+  deliveryMode: DeliveryModeDto;
+  scheduleType: ActivityScheduleType;
+  scheduleEndsAt?: string | null;
+  teamMembers: OrganizerMemberDto[];
   editingSession?: OrganizerSessionDto | null;
   onSaved: (detail: OrganizerActivityDetail, message: string) => void;
   onClose: () => void;
 }) {
   const { locale, tr } = useLocale();
   const isEditing = Boolean(editingSession);
+  const isOneTime = scheduleType === 'one_time';
   const [mode, setMode] = useState<'single' | 'recurring'>('single');
   const [startsAt, setStartsAt] = useState(
     editingSession ? isoToDatetimeLocal(editingSession.starts_at) : '',
@@ -598,16 +849,28 @@ function SessionModal({
   const [capacityOverride, setCapacityOverride] = useState(
     editingSession?.capacity_override != null ? String(editingSession.capacity_override) : '',
   );
+  const [instructorId, setInstructorId] = useState(
+    editingSession?.instructor_member_id ?? group.instructor_member_id ?? '',
+  );
+  const [meetingUrl, setMeetingUrl] = useState(editingSession?.meeting_url ?? '');
+  const [meetingPassword, setMeetingPassword] = useState(
+    editingSession?.meeting_password ?? '',
+  );
 
   // Recurring fields
   const [startDate, setStartDate] = useState('');
-  const [endDate, setEndDate] = useState('');
+  const [endDate, setEndDate] = useState(() =>
+    scheduleType === 'fixed_term' && scheduleEndsAt
+      ? isoToDateInput(scheduleEndsAt)
+      : '',
+  );
   const [weekdays, setWeekdays] = useState<number[]>([1, 3]);
   const [startTime, setStartTime] = useState('17:00');
   const [endTime, setEndTime] = useState('18:30');
 
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const activeInstructors = teamMembers.filter((m) => m.status !== 'inactive');
 
   const weekdayOptions: Array<[number, string]> =
     locale === 'en'
@@ -671,6 +934,10 @@ function SessionModal({
             starts_at: startRfc,
             ends_at: endRfc,
             capacity_override: parsedOverride,
+            instructor_member_id: trimmedOption(instructorId),
+            meeting_url: deliveryMode === 'in_person' ? null : trimmedOption(meetingUrl),
+            meeting_password:
+              deliveryMode === 'in_person' ? null : trimmedOption(meetingPassword),
           },
         );
         onSaved(detail, tr('Zapisano zmiany w terminie.', 'Session changes saved.'));
@@ -698,6 +965,7 @@ function SessionModal({
           end_time: endTime,
           timezone_offset_minutes: new Date().getTimezoneOffset(),
           capacity_override: parsedOverride,
+          instructor_member_id: trimmedOption(instructorId),
         };
         const detail = await postJson<RecurringSessionsRequest, OrganizerActivityDetail>(
           `/api/v1/organizer/groups/${group.id}/sessions/recurring`,
@@ -726,6 +994,10 @@ function SessionModal({
             starts_at: startRfc,
             ends_at: endRfc,
             capacity_override: parsedOverride,
+            instructor_member_id: trimmedOption(instructorId),
+            meeting_url: deliveryMode === 'in_person' ? null : trimmedOption(meetingUrl),
+            meeting_password:
+              deliveryMode === 'in_person' ? null : trimmedOption(meetingPassword),
           },
         );
         onSaved(detail, tr('Dodano nowy termin zajęć.', 'New session added.'));
@@ -779,7 +1051,7 @@ function SessionModal({
       }
     >
       <form id="session-modal-form" onSubmit={onSubmit} noValidate className="space-y-4">
-        {!isEditing ? (
+        {!isEditing && !isOneTime ? (
           <div className="grid grid-cols-2 gap-1 rounded-xl border border-line bg-surface-subtle p-1">
             <button
               type="button"
@@ -800,9 +1072,16 @@ function SessionModal({
               {tr('Cykliczne terminy', 'Recurring sessions')}
             </button>
           </div>
+        ) : !isEditing && isOneTime ? (
+          <p className="rounded-xl border border-line bg-surface-subtle/50 px-3 py-2 text-xs text-ink-secondary">
+            {tr(
+              'Zajęcia jednorazowe obsługują jeden aktywny termin w grupie. Po jego zakończeniu oferta automatycznie trafi do archiwum.',
+              'One-time activities support a single active session per group. Once it ends, the listing is automatically archived.',
+            )}
+          </p>
         ) : null}
 
-        {isEditing || mode === 'single' ? (
+        {isEditing || isOneTime || mode === 'single' ? (
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="flex flex-col gap-1.5">
               <label htmlFor="session-starts-at" className={LABEL_CLASS}>
@@ -941,6 +1220,63 @@ function SessionModal({
           />
         </div>
 
+        {activeInstructors.length > 0 ? (
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="session-instructor" className={LABEL_CLASS}>
+              {tr('Prowadzący / zastępstwo (opcjonalnie)', 'Instructor / substitute (optional)')}
+            </label>
+            <div className="relative">
+              <select
+                id="session-instructor"
+                value={instructorId}
+                onChange={(e) => setInstructorId(e.target.value)}
+                className={SELECT_CLASS}
+              >
+                <option value="">{tr('Domyślny dla grupy', 'Group default')}</option>
+                {activeInstructors.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.display_name}
+                    {m.title ? ` — ${m.title}` : ''}
+                  </option>
+                ))}
+              </select>
+              <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-ink-muted">
+                <IconChevronDown className="h-4 w-4" />
+              </span>
+            </div>
+          </div>
+        ) : null}
+
+        {deliveryMode !== 'in_person' && (isEditing || mode === 'single') ? (
+          <div className="grid gap-3 rounded-xl border border-line bg-surface-subtle/30 p-3 sm:grid-cols-2">
+            <div className="flex flex-col gap-1 sm:col-span-2">
+              <label htmlFor="session-meeting-url" className={LABEL_CLASS}>
+                {tr('Indywidualny link spotkania online (opcjonalnie)', 'Session-specific online link (optional)')}
+              </label>
+              <input
+                id="session-meeting-url"
+                type="url"
+                value={meetingUrl}
+                onChange={(e) => setMeetingUrl(e.target.value)}
+                placeholder="https://meet.google.com/..."
+                className={INPUT_CLASS}
+              />
+            </div>
+            <div className="flex flex-col gap-1 sm:col-span-2">
+              <label htmlFor="session-meeting-pass" className={LABEL_CLASS}>
+                {tr('Hasło (opcjonalnie)', 'Passcode (optional)')}
+              </label>
+              <input
+                id="session-meeting-pass"
+                type="text"
+                value={meetingPassword}
+                onChange={(e) => setMeetingPassword(e.target.value)}
+                className={INPUT_CLASS}
+              />
+            </div>
+          </div>
+        ) : null}
+
         {errorMsg ? (
           <div
             role="alert"
@@ -962,6 +1298,8 @@ type WorkspaceSubTab = 'groups' | 'roster' | 'summary';
 
 export function ActivityWorkspaceView({
   detail,
+  teamMembers = [],
+  canManageCatalog = true,
   roster,
   rosterLoading,
   rosterError,
@@ -976,6 +1314,8 @@ export function ActivityWorkspaceView({
   onNotify,
 }: {
   detail: OrganizerActivityDetail;
+  teamMembers?: OrganizerMemberDto[];
+  canManageCatalog?: boolean;
   roster: OrganizerRosterResponse | null;
   rosterLoading: boolean;
   rosterError: string | null;
@@ -1120,6 +1460,14 @@ export function ActivityWorkspaceView({
                       locale,
                     )}
                   </Badge>
+                  <Badge tone="outline">
+                    {scheduleTypeLabelPl(activity.schedule_type, locale)}
+                  </Badge>
+                  {activity.auto_archived_at ? (
+                    <Badge tone="neutral">
+                      {tr('Zarchiwizowano automatycznie', 'Auto-archived')}
+                    </Badge>
+                  ) : null}
                   {activity.translations && activity.translations.length > 0 ? (
                     <Badge tone="outline">
                       {[
@@ -1164,36 +1512,40 @@ export function ActivityWorkspaceView({
                 </Link>
               ) : null}
 
-              <button
-                type="button"
-                onClick={() => onEdit(activity)}
-                className={composeButtonClasses('secondary', 'sm', false)}
-              >
-                <IconEdit className="h-4 w-4" />
-                {tr('Edytuj', 'Edit')}
-              </button>
+              {canManageCatalog ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => onEdit(activity)}
+                    className={composeButtonClasses('secondary', 'sm', false)}
+                  >
+                    <IconEdit className="h-4 w-4" />
+                    {tr('Edytuj', 'Edit')}
+                  </button>
 
-              {activity.status !== 'published' ? (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => onStatus(activity, 'published')}
-                  className={composeButtonClasses('primary', 'sm', false)}
-                >
-                  {busy
-                    ? tr('Zapisywanie...', 'Saving...')
-                    : tr('Opublikuj', 'Publish')}
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => onStatus(activity, 'draft')}
-                  className={composeButtonClasses('ghost', 'sm', false)}
-                >
-                  {busy ? '...' : tr('Ustaw prywatne', 'Set private')}
-                </button>
-              )}
+                  {activity.status !== 'published' ? (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => onStatus(activity, 'published')}
+                      className={composeButtonClasses('primary', 'sm', false)}
+                    >
+                      {busy
+                        ? tr('Zapisywanie...', 'Saving...')
+                        : tr('Opublikuj', 'Publish')}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => onStatus(activity, 'draft')}
+                      className={composeButtonClasses('ghost', 'sm', false)}
+                    >
+                      {busy ? '...' : tr('Ustaw prywatne', 'Set private')}
+                    </button>
+                  )}
+                </>
+              ) : null}
             </div>
           </div>
 
@@ -1253,14 +1605,16 @@ export function ActivityWorkspaceView({
                 )}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => setGroupModal({ open: true, group: null })}
-              className={composeButtonClasses('primary', 'sm', false)}
-            >
-              <IconPlus className="h-4 w-4" />
-              {tr('Nowa grupa', 'New group')}
-            </button>
+            {canManageCatalog ? (
+              <button
+                type="button"
+                onClick={() => setGroupModal({ open: true, group: null })}
+                className={composeButtonClasses('primary', 'sm', false)}
+              >
+                <IconPlus className="h-4 w-4" />
+                {tr('Nowa grupa', 'New group')}
+              </button>
+            ) : null}
           </div>
 
           {detail.groups.length === 0 ? (
@@ -1306,6 +1660,26 @@ export function ActivityWorkspaceView({
                         <Badge tone="outline">
                           {tr(`Miejsca: ${group.capacity}`, `Seats: ${group.capacity}`)}
                         </Badge>
+                        {group.instructor_name ? (
+                          <Badge tone="brand">
+                            {tr(`Prowadzący: ${group.instructor_name}`, `Instructor: ${group.instructor_name}`)}
+                          </Badge>
+                        ) : null}
+                        {group.allow_series_enrollment ? (
+                          <Badge tone="success">
+                            {group.series_price_minor != null
+                              ? tr(
+                                  `Cykl: ${formatPriceMinor(group.series_price_minor, activity.currency, 'pl')}`,
+                                  `Cycle: ${formatPriceMinor(group.series_price_minor, activity.currency, 'en')}`,
+                                )
+                              : (group.series_discount_percent ?? 0) > 0
+                                ? tr(
+                                    `Zapis na cykl (-${group.series_discount_percent}%)`,
+                                    `Full cycle (-${group.series_discount_percent}%)`,
+                                  )
+                                : tr('Zapis na cykl', 'Full cycle')}
+                          </Badge>
+                        ) : null}
                       </div>
                       <p className="mt-1 text-xs text-ink-secondary">
                         {formatScheduleLabel(group.schedule_label, locale) ??
@@ -1329,31 +1703,35 @@ export function ActivityWorkspaceView({
                           {tr('Czat grupy', 'Group chat')}
                         </Link>
                       ) : null}
-                      <button
-                        type="button"
-                        onClick={() => setGroupModal({ open: true, group })}
-                        className={composeButtonClasses('secondary', 'sm', false, 'h-8 px-3 text-xs')}
-                      >
-                        <IconEdit className="h-3.5 w-3.5" />
-                        {tr('Edytuj', 'Edit')}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDeleteGroupTarget(group)}
-                        title={tr('Usuń pustą grupę', 'Delete empty group')}
-                        className="inline-flex h-8 items-center gap-1 rounded-[var(--radius-control)] px-2.5 text-xs font-medium text-danger-600 transition-colors hover:bg-danger-50 focus-ring cursor-pointer"
-                      >
-                        <IconTrash className="h-3.5 w-3.5" />
-                        {tr('Usuń', 'Delete')}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setSessionModalState({ group })}
-                        className={composeButtonClasses('primary', 'sm', false, 'h-8 px-3 text-xs')}
-                      >
-                        <IconPlus className="h-3.5 w-3.5" />
-                        {tr('Dodaj termin', 'Add session')}
-                      </button>
+                      {canManageCatalog ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => setGroupModal({ open: true, group })}
+                            className={composeButtonClasses('secondary', 'sm', false, 'h-8 px-3 text-xs')}
+                          >
+                            <IconEdit className="h-3.5 w-3.5" />
+                            {tr('Edytuj', 'Edit')}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteGroupTarget(group)}
+                            title={tr('Usuń pustą grupę', 'Delete empty group')}
+                            className="inline-flex h-8 items-center gap-1 rounded-[var(--radius-control)] px-2.5 text-xs font-medium text-danger-600 transition-colors hover:bg-danger-50 focus-ring cursor-pointer"
+                          >
+                            <IconTrash className="h-3.5 w-3.5" />
+                            {tr('Usuń', 'Delete')}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setSessionModalState({ group })}
+                            className={composeButtonClasses('primary', 'sm', false, 'h-8 px-3 text-xs')}
+                          >
+                            <IconPlus className="h-3.5 w-3.5" />
+                            {tr('Dodaj termin', 'Add session')}
+                          </button>
+                        </>
+                      ) : null}
                     </div>
                   </div>
 
@@ -1400,8 +1778,15 @@ export function ActivityWorkspaceView({
                                 className="transition-colors hover:bg-surface-subtle/40"
                               >
                                 <td className="px-4 py-3 font-medium text-ink tabular-nums">
-                                  {formatDatetimeLocalPl(session.starts_at, locale)} –{' '}
-                                  {formatTimeLocalPl(session.ends_at)}
+                                  <div>
+                                    {formatDatetimeLocalPl(session.starts_at, locale)} –{' '}
+                                    {formatTimeLocalPl(session.ends_at)}
+                                  </div>
+                                  {session.instructor_name ? (
+                                    <p className="mt-0.5 text-[11px] font-normal text-ink-muted">
+                                      {session.instructor_name}
+                                    </p>
+                                  ) : null}
                                 </td>
                                 <td className="px-4 py-3">
                                   <div className="flex items-center gap-2.5">
@@ -1423,7 +1808,7 @@ export function ActivityWorkspaceView({
                                   </Badge>
                                 </td>
                                 <td className="px-4 py-3 text-right">
-                                  {!isCancelled ? (
+                                  {!isCancelled && canManageCatalog ? (
                                     <div className="inline-flex items-center gap-1">
                                       <button
                                         type="button"
@@ -1482,36 +1867,38 @@ export function ActivityWorkspaceView({
             <h2 className="font-display text-lg font-bold text-ink">
               {tr('Szczegóły oferty', 'Listing details')}
             </h2>
-            <div className="flex flex-wrap items-center gap-2">
-              {activity.bookings_count === 0 ? (
+            {canManageCatalog ? (
+              <div className="flex flex-wrap items-center gap-2">
+                {activity.bookings_count === 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => setDeleteActivityOpen(true)}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-[var(--radius-control)] border border-danger-600/30 px-3 text-xs font-medium text-danger-600 transition-colors hover:bg-danger-50 focus-ring cursor-pointer"
+                  >
+                    <IconTrash className="h-3.5 w-3.5" />
+                    {tr('Usuń zajęcia', 'Delete activity')}
+                  </button>
+                ) : null}
+                {activity.status !== 'archived' ? (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => onStatus(activity, 'archived')}
+                    className="inline-flex h-9 items-center rounded-[var(--radius-control)] border border-line-strong px-3 text-xs font-medium text-ink-secondary transition-colors hover:border-danger-600/30 hover:bg-danger-50 hover:text-danger-600 focus-ring cursor-pointer"
+                  >
+                    {tr('Zarchiwizuj zajęcia', 'Archive activity')}
+                  </button>
+                ) : null}
                 <button
                   type="button"
-                  onClick={() => setDeleteActivityOpen(true)}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-[var(--radius-control)] border border-danger-600/30 px-3 text-xs font-medium text-danger-600 transition-colors hover:bg-danger-50 focus-ring cursor-pointer"
+                  onClick={() => onEdit(activity)}
+                  className={composeButtonClasses('primary', 'sm', false)}
                 >
-                  <IconTrash className="h-3.5 w-3.5" />
-                  {tr('Usuń zajęcia', 'Delete activity')}
+                  <IconEdit className="h-4 w-4" />
+                  {tr('Edytuj dane', 'Edit details')}
                 </button>
-              ) : null}
-              {activity.status !== 'archived' ? (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => onStatus(activity, 'archived')}
-                  className="inline-flex h-9 items-center rounded-[var(--radius-control)] border border-line-strong px-3 text-xs font-medium text-ink-secondary transition-colors hover:border-danger-600/30 hover:bg-danger-50 hover:text-danger-600 focus-ring cursor-pointer"
-                >
-                  {tr('Zarchiwizuj zajęcia', 'Archive activity')}
-                </button>
-              ) : null}
-              <button
-                type="button"
-                onClick={() => onEdit(activity)}
-                className={composeButtonClasses('primary', 'sm', false)}
-              >
-                <IconEdit className="h-4 w-4" />
-                {tr('Edytuj dane', 'Edit details')}
-              </button>
-            </div>
+              </div>
+            ) : null}
           </div>
 
           <div className="grid gap-6 lg:grid-cols-[1.2fr_0.8fr]">
@@ -1546,6 +1933,24 @@ export function ActivityWorkspaceView({
                 </dd>
               </div>
               <div className="flex justify-between gap-3">
+                <dt className="text-ink-muted">{tr('Typ zajęć', 'Schedule type')}</dt>
+                <dd className="font-medium text-ink">
+                  {scheduleTypeLabelPl(activity.schedule_type, locale)}
+                </dd>
+              </div>
+              {activity.schedule_ends_at && activity.schedule_type !== 'recurring' ? (
+                <div className="flex justify-between gap-3">
+                  <dt className="text-ink-muted">
+                    {tr('Auto-archiwizacja', 'Auto-archive')}
+                  </dt>
+                  <dd className="text-right font-medium text-ink">
+                    {activity.schedule_type === 'one_time'
+                      ? formatDatetimeLocalPl(activity.schedule_ends_at, locale)
+                      : formatDatePl(activity.schedule_ends_at, locale)}
+                  </dd>
+                </div>
+              ) : null}
+              <div className="flex justify-between gap-3">
                 <dt className="text-ink-muted">{tr('Wiek', 'Age')}</dt>
                 <dd className="font-medium text-ink">
                   {ageLabel ?? tr('Wszystkie grupy wiekowe', 'All age groups')}
@@ -1568,6 +1973,24 @@ export function ActivityWorkspaceView({
                   </dd>
                 </div>
               ) : null}
+              <div className="flex justify-between gap-3">
+                <dt className="text-ink-muted">{tr('Anulacja', 'Cancellation')}</dt>
+                <dd className="text-right font-medium text-ink">
+                  {cancellationPolicyLabel(
+                    activity.cancellation_policy,
+                    activity.free_cancellation_hours,
+                    locale,
+                  )}
+                </dd>
+              </div>
+              {(activity.sibling_discount_percent ?? 0) > 0 ? (
+                <div className="flex justify-between gap-3">
+                  <dt className="text-ink-muted">{tr('Rodzeństwo', 'Sibling')}</dt>
+                  <dd className="font-semibold text-success-600">
+                    -{activity.sibling_discount_percent}%
+                  </dd>
+                </div>
+              ) : null}
               <div className="flex justify-between gap-3 border-t border-line pt-3">
                 <dt className="text-ink-muted">{tr('Slug', 'Slug')}</dt>
                 <dd>
@@ -1584,7 +2007,9 @@ export function ActivityWorkspaceView({
       {groupModal.open ? (
         <GroupModal
           activityId={activity.id}
+          deliveryMode={activity.delivery_mode}
           group={groupModal.group}
+          teamMembers={teamMembers}
           onSaved={(updated) => {
             setGroupModal({ open: false, group: null });
             onDetailUpdated(updated);
@@ -1605,6 +2030,10 @@ export function ActivityWorkspaceView({
       {sessionModalState ? (
         <SessionModal
           group={sessionModalState.group}
+          deliveryMode={activity.delivery_mode}
+          scheduleType={activity.schedule_type ?? 'recurring'}
+          scheduleEndsAt={activity.schedule_ends_at ?? null}
+          teamMembers={teamMembers}
           editingSession={sessionModalState.editingSession}
           onSaved={(updated, message) => {
             setSessionModalState(null);

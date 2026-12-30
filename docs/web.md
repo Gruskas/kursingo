@@ -3,7 +3,7 @@
 Frontend Kursingo znajduje się w katalogu `web/` i jest zbudowany w **Next.js 16 (App Router)**, **React 19**, **TypeScript 5** oraz **Tailwind CSS v4** (`@tailwindcss/turbopack`).
 
 - **Domyślny adres dev:** `http://127.0.0.1:3000`
-- **Uruchomienie:** `just` (całość) lub `just web` (tylko frontend -> `API_ORIGIN`)
+- **Uruchomienie:** `just dev` (całość) lub `just web` (tylko frontend -> `API_ORIGIN`)
 - **Sprawdzenie kodu:** `just test` (albo `npm --prefix web run lint` i `npm --prefix web run typecheck`)
 - **Build produkcyjny:** `npm --prefix web run build` → `npm --prefix web run start`
 

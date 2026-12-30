@@ -1,25 +1,34 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 
+import { OrderInvoiceModal } from '@/components/OrderInvoiceModal';
 import { Badge, type BadgeTone } from '@/components/design-system/Badge';
 import { LinkButton, composeButtonClasses } from '@/components/design-system/Button';
 import { Card } from '@/components/design-system/Card';
 import { ConfirmDialog } from '@/components/design-system/Modal';
 import {
+  IconArchive,
+  IconArchiveRestore,
   IconCalendar,
   IconClock,
+  IconCopy,
   IconDownload,
+  IconExternalLink,
+  IconGlobe,
   IconMessage,
+  IconMoreVertical,
   IconSearch,
   IconStar,
+  IconTrash,
   IconUsers,
 } from '@/components/design-system/icons';
-import { errorMessage, postJson } from '@/lib/api';
+import { deleteVoid, errorMessage, postJson } from '@/lib/api';
 import { downloadIcsEvent, googleCalendarUrl } from '@/lib/calendar';
 import {
   bookingStatusLabelPl,
+  cancellationPolicyLabel,
   formatDatetimeLocalPl,
   formatPriceMinor,
   formatTimeLocalPl,
@@ -30,7 +39,7 @@ import {
 import type { BookingStatus, BookingSummary } from '@/lib/types';
 import { useLocale } from '@/providers/LocaleProvider';
 
-type BookingFilter = 'all' | 'upcoming' | 'cancelled';
+type BookingFilter = 'all' | 'upcoming' | 'cancelled' | 'archived';
 
 function statusBadgeTone(status: BookingStatus): BadgeTone {
   switch (status) {
@@ -74,6 +83,7 @@ export function AccountBookingsTab({
   participantCount,
   onReload,
   onBookingUpdated,
+  onBookingRemoved,
   onNotify,
 }: {
   bookings: BookingSummary[];
@@ -82,6 +92,7 @@ export function AccountBookingsTab({
   participantCount: number;
   onReload: () => void;
   onBookingUpdated: (updated: BookingSummary) => void;
+  onBookingRemoved: (bookingId: string) => void;
   onNotify: (notice: { isError: boolean; message: string }) => void;
 }) {
   const { locale, tr } = useLocale();
@@ -89,7 +100,35 @@ export function AccountBookingsTab({
   const [search, setSearch] = useState('');
   const [cancelTarget, setCancelTarget] = useState<BookingSummary | null>(null);
   const [cancelling, setCancelling] = useState(false);
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const [archivingId, setArchivingId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<BookingSummary | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [invoiceOrderId, setInvoiceOrderId] = useState<string | null>(null);
+  const [copiedPwId, setCopiedPwId] = useState<string | null>(null);
   const [nowMs] = useState(() => Date.now());
+  const openMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!openMenuId) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (
+        openMenuRef.current &&
+        !openMenuRef.current.contains(event.target as Node)
+      ) {
+        setOpenMenuId(null);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpenMenuId(null);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [openMenuId]);
 
   const sorted = useMemo(
     () =>
@@ -102,16 +141,33 @@ export function AccountBookingsTab({
   );
 
   const counts = useMemo(() => {
-    const upcoming = bookings.filter((b) => b.status === 'confirmed').length;
-    const cancelled = bookings.filter((b) => b.status === 'cancelled').length;
-    return { all: bookings.length, upcoming, cancelled };
+    let all = 0;
+    let upcoming = 0;
+    let cancelled = 0;
+    let archived = 0;
+    for (const b of bookings) {
+      if (b.archived_at) {
+        archived += 1;
+        continue;
+      }
+      all += 1;
+      if (b.status === 'confirmed') upcoming += 1;
+      if (b.status === 'cancelled') cancelled += 1;
+    }
+    return { all, upcoming, cancelled, archived, total: bookings.length };
   }, [bookings]);
 
   const visible = useMemo(() => {
     const needle = search.trim().toLowerCase();
     return sorted.filter((b) => {
-      if (filter === 'upcoming' && b.status !== 'confirmed') return false;
-      if (filter === 'cancelled' && b.status !== 'cancelled') return false;
+      const isArchived = Boolean(b.archived_at);
+      if (filter === 'archived') {
+        if (!isArchived) return false;
+      } else {
+        if (isArchived) return false;
+        if (filter === 'upcoming' && b.status !== 'confirmed') return false;
+        if (filter === 'cancelled' && b.status !== 'cancelled') return false;
+      }
       if (!needle) return true;
       return (
         b.activity_title.toLowerCase().includes(needle) ||
@@ -142,6 +198,57 @@ export function AccountBookingsTab({
       onNotify({ isError: true, message: errorMessage(err) });
     } finally {
       setCancelling(false);
+    }
+  };
+
+  const handleToggleArchive = async (booking: BookingSummary) => {
+    if (archivingId) return;
+    const isArchived = Boolean(booking.archived_at);
+    setArchivingId(booking.id);
+    try {
+      const updated = await postJson<undefined, BookingSummary>(
+        `/api/v1/bookings/${booking.id}/${isArchived ? 'unarchive' : 'archive'}`,
+      );
+      onBookingUpdated(updated);
+      setOpenMenuId(null);
+      onNotify({
+        isError: false,
+        message: isArchived
+          ? tr(
+              `Rezerwacja na „${updated.activity_title}” została przywrócona z archiwum.`,
+              `Booking for "${updated.activity_title}" has been restored from archive.`,
+            )
+          : tr(
+              `Rezerwacja na „${updated.activity_title}” została zarchiwizowana.`,
+              `Booking for "${updated.activity_title}" has been archived.`,
+            ),
+      });
+    } catch (err) {
+      onNotify({ isError: true, message: errorMessage(err) });
+    } finally {
+      setArchivingId(null);
+    }
+  };
+
+  const confirmDelete = async () => {
+    if (!deleteTarget || deleting) return;
+    setDeleting(true);
+    try {
+      await deleteVoid(`/api/v1/bookings/${deleteTarget.id}`);
+      const removedTitle = deleteTarget.activity_title;
+      onBookingRemoved(deleteTarget.id);
+      setDeleteTarget(null);
+      onNotify({
+        isError: false,
+        message: tr(
+          `Rezerwacja na „${removedTitle}” została usunięta.`,
+          `Booking for "${removedTitle}" has been deleted.`,
+        ),
+      });
+    } catch (err) {
+      onNotify({ isError: true, message: errorMessage(err) });
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -183,10 +290,15 @@ export function AccountBookingsTab({
             <IconClock className="h-4 w-4 text-ink-muted" />
           </div>
           <p className="mt-2 font-display text-2xl font-bold tabular-nums text-ink">
-            {counts.all}
+            {counts.total}
           </p>
           <p className="mt-0.5 text-xs text-ink-secondary">
-            {tr('Łączna historia konta', 'Total account history')}
+            {counts.archived > 0
+              ? tr(
+                  `Łączna historia (w tym ${counts.archived} w archiwum)`,
+                  `Total history (${counts.archived} archived)`,
+                )
+              : tr('Łączna historia konta', 'Total account history')}
           </p>
         </div>
         <div className="rounded-[var(--radius-card)] border border-line bg-surface p-4 shadow-xs">
@@ -205,7 +317,7 @@ export function AccountBookingsTab({
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div
-          className="inline-flex w-fit items-center gap-1 rounded-[var(--radius-control)] border border-line bg-surface p-1 shadow-xs"
+          className="inline-flex w-fit flex-wrap items-center gap-1 rounded-[var(--radius-control)] border border-line bg-surface p-1 shadow-xs"
           role="tablist"
           aria-label={tr('Filtr rezerwacji', 'Booking filter')}
         >
@@ -214,6 +326,7 @@ export function AccountBookingsTab({
               ['all', `${tr('Wszystkie', 'All')} (${counts.all})`],
               ['upcoming', `${tr('Potwierdzone', 'Confirmed')} (${counts.upcoming})`],
               ['cancelled', `${tr('Anulowane', 'Cancelled')} (${counts.cancelled})`],
+              ['archived', `${tr('Archiwum', 'Archived')} (${counts.archived})`],
             ] as const
           ).map(([value, label]) => {
             const active = filter === value;
@@ -297,11 +410,42 @@ export function AccountBookingsTab({
       ) : visible.length === 0 ? (
         <Card padding="md" className="text-center">
           <p className="text-sm text-ink-secondary">
-            {tr(
-              'Brak rezerwacji pasujących do wybranego filtra.',
-              'No bookings match the selected filter.',
-            )}
+            {filter === 'archived' && counts.archived === 0 && !search.trim()
+              ? tr(
+                  'Nie masz żadnych zarchiwizowanych rezerwacji.',
+                  'You have no archived bookings.',
+                )
+              : filter !== 'archived' &&
+                  counts.all === 0 &&
+                  counts.archived > 0 &&
+                  !search.trim()
+                ? tr(
+                    'Wszystkie Twoje rezerwacje znajdują się obecnie w archiwum.',
+                    'All of your bookings are currently in the archive.',
+                  )
+                : tr(
+                    'Brak rezerwacji pasujących do wybranego filtra.',
+                    'No bookings match the selected filter.',
+                  )}
           </p>
+          {filter !== 'archived' &&
+          counts.all === 0 &&
+          counts.archived > 0 &&
+          !search.trim() ? (
+            <div className="mt-3 flex justify-center">
+              <button
+                type="button"
+                onClick={() => setFilter('archived')}
+                className={composeButtonClasses('secondary', 'sm', false)}
+              >
+                <IconArchive className="h-3.5 w-3.5" />
+                {tr(
+                  `Przejdź do archiwum (${counts.archived})`,
+                  `View archive (${counts.archived})`,
+                )}
+              </button>
+            </div>
+          ) : null}
         </Card>
       ) : (
         <div className="space-y-3">
@@ -316,6 +460,23 @@ export function AccountBookingsTab({
               Boolean(booking.group_chat_thread_id) &&
               Boolean(booking.chat_thread_id) &&
               booking.group_chat_thread_id !== booking.chat_thread_id;
+            const canRate =
+              booking.status === 'attended' ||
+              (booking.status === 'confirmed' &&
+                Date.parse(booking.session_ends_at) <= nowMs);
+            const hasFooterActions =
+              Boolean(primaryChatId) ||
+              booking.status === 'confirmed' ||
+              canRate ||
+              Boolean(booking.order_id) ||
+              booking.cancellable;
+            const isArchived = Boolean(booking.archived_at);
+            const canManage =
+              booking.can_archive_or_delete ??
+              (booking.status !== 'confirmed' ||
+                Date.parse(booking.session_ends_at) <= nowMs);
+            const isMenuOpen = openMenuId === booking.id;
+            const isArchiving = archivingId === booking.id;
             const calendarDescription = tr(
               `Organizator: ${booking.organizer_name}, Grupa: ${booking.group_name}, Uczestnik: ${booking.participant_name}`,
               `Organizer: ${booking.organizer_name}, Group: ${booking.group_name}, Participant: ${booking.participant_name}`,
@@ -324,7 +485,9 @@ export function AccountBookingsTab({
             return (
               <div
                 key={booking.id}
-                className="group rounded-[var(--radius-card)] border border-line bg-surface p-4 shadow-xs transition-all duration-150 hover:border-brand-200 hover:shadow-card sm:p-5"
+                className={`group relative rounded-[var(--radius-card)] border border-line bg-surface p-4 shadow-xs transition-all duration-150 hover:border-brand-200 hover:shadow-card sm:p-5 ${
+                  isMenuOpen ? 'z-20' : ''
+                }`}
               >
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
                   <Link
@@ -347,8 +510,8 @@ export function AccountBookingsTab({
                   </Link>
 
                   <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div className="min-w-0">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <Badge tone={statusBadgeTone(booking.status)}>
                             {bookingStatusLabelPl(booking.status, locale)}
@@ -359,17 +522,25 @@ export function AccountBookingsTab({
                               booking.price_minor,
                             )}
                           >
-                            {paymentStatusLabel(
-                              booking.payment_status,
-                              booking.price_minor,
-                              locale,
-                            )}
+                            {booking.payment_method === 'pass'
+                              ? tr('Karnet', 'Pass')
+                              : paymentStatusLabel(
+                                  booking.payment_status,
+                                  booking.price_minor,
+                                  locale,
+                                )}
                             {booking.price_minor > 0 &&
                             booking.payment_method &&
                             booking.payment_status === 'paid'
                               ? ` (${paymentMethodLabel(booking.payment_method, locale)})`
                               : ''}
                           </Badge>
+                          {booking.series_enrollment_id ? (
+                            <Badge tone="brand">{tr('Cykl', 'Cycle')}</Badge>
+                          ) : null}
+                          {isArchived ? (
+                            <Badge tone="neutral">{tr('Archiwum', 'Archived')}</Badge>
+                          ) : null}
                           <span className="text-xs text-ink-muted">
                             {booking.organizer_name}
                           </span>
@@ -381,9 +552,88 @@ export function AccountBookingsTab({
                           {booking.activity_title}
                         </Link>
                       </div>
-                      <p className="font-display text-base font-bold tabular-nums text-ink">
-                        {formatPriceMinor(booking.price_minor, booking.currency, locale)}
-                      </p>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <p className="font-display text-base font-bold tabular-nums text-ink">
+                          {formatPriceMinor(booking.price_minor, booking.currency, locale)}
+                        </p>
+                        <div
+                          className="relative"
+                          ref={isMenuOpen ? openMenuRef : undefined}
+                        >
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setOpenMenuId((current) =>
+                                current === booking.id ? null : booking.id,
+                              )
+                            }
+                            aria-label={tr('Opcje rezerwacji', 'Booking options')}
+                            aria-haspopup="menu"
+                            aria-expanded={isMenuOpen}
+                            className={`inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors focus-ring cursor-pointer ${
+                              isMenuOpen
+                                ? 'bg-surface-subtle text-ink'
+                                : 'text-ink-muted hover:bg-surface-subtle hover:text-ink'
+                            }`}
+                          >
+                            <IconMoreVertical className="h-4 w-4" />
+                          </button>
+
+                          {isMenuOpen ? (
+                            <div
+                              role="menu"
+                              aria-label={tr('Akcje rezerwacji', 'Booking actions')}
+                              className="absolute right-0 top-full z-30 mt-1.5 w-56 origin-top-right rounded-[var(--radius-control)] border border-line bg-surface p-1.5 shadow-popover"
+                            >
+                              <button
+                                type="button"
+                                role="menuitem"
+                                disabled={(!canManage && !isArchived) || isArchiving}
+                                onClick={() => void handleToggleArchive(booking)}
+                                className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-ink transition-colors hover:bg-surface-subtle focus-ring cursor-pointer disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-transparent"
+                              >
+                                {isArchived ? (
+                                  <IconArchiveRestore className="h-3.5 w-3.5 text-ink-secondary" />
+                                ) : (
+                                  <IconArchive className="h-3.5 w-3.5 text-ink-secondary" />
+                                )}
+                                <span>
+                                  {isArchiving
+                                    ? isArchived
+                                      ? tr('Przywracanie...', 'Restoring...')
+                                      : tr('Archiwizowanie...', 'Archiving...')
+                                    : isArchived
+                                      ? tr('Przywróć z archiwum', 'Unarchive')
+                                      : tr('Archiwizuj', 'Archive')}
+                                </span>
+                              </button>
+
+                              <button
+                                type="button"
+                                role="menuitem"
+                                disabled={!canManage || isArchiving}
+                                onClick={() => {
+                                  setOpenMenuId(null);
+                                  setDeleteTarget(booking);
+                                }}
+                                className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-danger-600 transition-colors hover:bg-danger-50 focus-ring cursor-pointer disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-transparent"
+                              >
+                                <IconTrash className="h-3.5 w-3.5" />
+                                <span>{tr('Usuń', 'Delete')}</span>
+                              </button>
+
+                              {!canManage ? (
+                                <p className="mt-1 border-t border-line px-2.5 pt-2 pb-1 text-[11px] leading-snug text-ink-muted">
+                                  {tr(
+                                    'Możliwe dopiero po wyjściu z zajęć (anulowaniu lub zakończeniu terminu).',
+                                    'Available only after leaving the class (cancelling or once the session ends).',
+                                  )}
+                                </p>
+                              ) : null}
+                            </div>
+                          ) : null}
+                        </div>
+                      </div>
                     </div>
 
                     <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-ink-secondary">
@@ -399,108 +649,198 @@ export function AccountBookingsTab({
                       <span className="rounded-md bg-surface-subtle px-2 py-0.5 font-medium text-ink-secondary">
                         {booking.group_name}
                       </span>
+                      {booking.instructor_name ? (
+                        <span className="text-ink-muted">
+                          {tr('Prowadzący:', 'Instructor:')} {booking.instructor_name}
+                        </span>
+                      ) : null}
                     </div>
 
-                    <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
-                      <div className="flex flex-wrap items-center gap-2">
-                        {primaryChatId ? (
-                          <Link
-                            href={`/wiadomosci?watek=${primaryChatId}`}
-                            className={composeButtonClasses('soft', 'sm', false, 'h-8 px-3 text-xs')}
-                          >
-                            <IconMessage className="h-3.5 w-3.5" />
-                            {booking.group_chat_thread_id
-                              ? tr('Czat grupy', 'Group chat')
-                              : tr('Czat zajęć', 'Activity chat')}
-                          </Link>
+                    {booking.cancellable ? (
+                      <p className="mt-2 text-[11px] text-ink-muted">
+                        {booking.refundable_now && booking.free_cancellation_until
+                          ? tr(
+                              `Bezpłatny zwrot do ${formatDatetimeLocalPl(booking.free_cancellation_until, 'pl')}`,
+                              `Free refund until ${formatDatetimeLocalPl(booking.free_cancellation_until, 'en')}`,
+                            )
+                          : cancellationPolicyLabel(
+                              booking.cancellation_policy,
+                              booking.free_cancellation_hours,
+                              locale,
+                            )}
+                      </p>
+                    ) : null}
+
+                    {/* Private online / hybrid meeting link box */}
+                    {booking.online_access ? (
+                      <div className="mt-3 rounded-xl border border-brand-500/25 bg-brand-50/50 p-3 text-xs dark:bg-brand-500/10">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1.5 font-semibold text-brand-700 dark:text-brand-200">
+                            <IconGlobe className="h-3.5 w-3.5" />
+                            {tr('Dostęp do spotkania online', 'Online meeting access')}
+                          </span>
+                          {booking.online_access.available && booking.online_access.meeting_url ? (
+                            <div className="flex flex-wrap items-center gap-2">
+                              {booking.online_access.meeting_password ? (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    void navigator.clipboard
+                                      .writeText(booking.online_access?.meeting_password ?? '')
+                                      .then(() => {
+                                        setCopiedPwId(booking.id);
+                                        window.setTimeout(() => setCopiedPwId(null), 2000);
+                                      })
+                                      .catch(() => {});
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-line bg-surface px-2 py-1 text-[11px] font-medium text-ink hover:border-brand-400 cursor-pointer"
+                                >
+                                  <IconCopy className="h-3 w-3" />
+                                  {copiedPwId === booking.id
+                                    ? tr('Skopiowano hasło', 'Password copied')
+                                    : `${tr('Hasło:', 'Pass:')} ${booking.online_access.meeting_password}`}
+                                </button>
+                              ) : null}
+                              <a
+                                href={booking.online_access.meeting_url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className={composeButtonClasses('primary', 'sm', false, 'h-7 px-3 text-xs')}
+                              >
+                                {tr('Dołącz online', 'Join online')}
+                                <IconExternalLink className="h-3 w-3" />
+                              </a>
+                            </div>
+                          ) : (
+                            <span className="text-[11px] font-medium text-ink-secondary">
+                              {booking.online_access.unlocks_at
+                                ? tr(
+                                    `Link odblokuje się ${formatDatetimeLocalPl(booking.online_access.unlocks_at, 'pl')}`,
+                                    `Link unlocks ${formatDatetimeLocalPl(booking.online_access.unlocks_at, 'en')}`,
+                                  )
+                                : tr('Link dostępny wkrótce', 'Link available soon')}
+                            </span>
+                          )}
+                        </div>
+                        {booking.online_access.instructions ? (
+                          <p className="mt-1.5 text-[11px] leading-relaxed text-ink-secondary">
+                            {booking.online_access.instructions}
+                          </p>
                         ) : null}
-                        {hasBothChats && booking.chat_thread_id ? (
-                          <Link
-                            href={`/wiadomosci?watek=${booking.chat_thread_id}`}
-                            className={composeButtonClasses('ghost', 'sm', false, 'h-8 px-3 text-xs')}
-                          >
-                            {tr('Czat ogólny', 'General chat')}
-                          </Link>
-                        ) : null}
-                        {booking.status === 'confirmed' ? (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                downloadIcsEvent({
+                      </div>
+                    ) : null}
+
+                    {hasFooterActions ? (
+                      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
+                        <div className="flex flex-wrap items-center gap-2">
+                          {primaryChatId ? (
+                            <Link
+                              href={`/wiadomosci?watek=${primaryChatId}`}
+                              className={composeButtonClasses('soft', 'sm', false, 'h-8 px-3 text-xs')}
+                            >
+                              <IconMessage className="h-3.5 w-3.5" />
+                              {booking.group_chat_thread_id
+                                ? tr('Czat grupy', 'Group chat')
+                                : tr('Czat zajęć', 'Activity chat')}
+                            </Link>
+                          ) : null}
+                          {hasBothChats && booking.chat_thread_id ? (
+                            <Link
+                              href={`/wiadomosci?watek=${booking.chat_thread_id}`}
+                              className={composeButtonClasses('ghost', 'sm', false, 'h-8 px-3 text-xs')}
+                            >
+                              {tr('Czat ogólny', 'General chat')}
+                            </Link>
+                          ) : null}
+                          {booking.status === 'confirmed' ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  downloadIcsEvent({
+                                    id: booking.id,
+                                    title: booking.activity_title,
+                                    startsAt: booking.session_starts_at,
+                                    endsAt: booking.session_ends_at,
+                                    description: calendarDescription,
+                                  })
+                                }
+                                className={composeButtonClasses('ghost', 'sm', false, 'h-8 px-2.5 text-xs')}
+                              >
+                                <IconDownload className="h-3.5 w-3.5" />
+                                .ics
+                              </button>
+                              <a
+                                href={googleCalendarUrl({
                                   id: booking.id,
                                   title: booking.activity_title,
                                   startsAt: booking.session_starts_at,
                                   endsAt: booking.session_ends_at,
                                   description: calendarDescription,
-                                })
-                              }
-                              className={composeButtonClasses('ghost', 'sm', false, 'h-8 px-2.5 text-xs')}
-                            >
-                              <IconDownload className="h-3.5 w-3.5" />
-                              .ics
-                            </button>
-                            <a
-                              href={googleCalendarUrl({
-                                id: booking.id,
-                                title: booking.activity_title,
-                                startsAt: booking.session_starts_at,
-                                endsAt: booking.session_ends_at,
-                                description: calendarDescription,
-                              })}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className={composeButtonClasses('ghost', 'sm', false, 'h-8 px-2.5 text-xs')}
-                            >
-                              <IconCalendar className="h-3.5 w-3.5" />
-                              Google
-                            </a>
-                          </>
-                        ) : null}
-                        {booking.status === 'attended' ||
-                        (booking.status === 'confirmed' &&
-                          Date.parse(booking.session_ends_at) <= nowMs) ? (
-                          <>
-                            <Link
-                              href={`/zajecia/${booking.activity_slug}#opinie`}
-                              className={composeButtonClasses(
-                                'secondary',
-                                'sm',
-                                false,
-                                'h-8 px-2.5 text-xs',
-                              )}
-                            >
-                              <IconStar className="h-3.5 w-3.5 text-amber-500" />
-                              {tr('Oceń zajęcia', 'Rate activity')}
-                            </Link>
-                            {booking.organizer_slug ? (
+                                })}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className={composeButtonClasses('ghost', 'sm', false, 'h-8 px-2.5 text-xs')}
+                              >
+                                <IconCalendar className="h-3.5 w-3.5" />
+                                Google
+                              </a>
+                            </>
+                          ) : null}
+                          {canRate ? (
+                            <>
                               <Link
-                                href={`/organizator/${booking.organizer_slug}#opinie-organizatora`}
+                                href={`/zajecia/${booking.activity_slug}#opinie`}
                                 className={composeButtonClasses(
-                                  'ghost',
+                                  'secondary',
                                   'sm',
                                   false,
                                   'h-8 px-2.5 text-xs',
                                 )}
                               >
                                 <IconStar className="h-3.5 w-3.5 text-amber-500" />
-                                {tr('Oceń organizatora', 'Rate organizer')}
+                                {tr('Oceń zajęcia', 'Rate activity')}
                               </Link>
-                            ) : null}
-                          </>
-                        ) : null}
-                      </div>
+                              {booking.organizer_slug ? (
+                                <Link
+                                  href={`/organizator/${booking.organizer_slug}#opinie-organizatora`}
+                                  className={composeButtonClasses(
+                                    'ghost',
+                                    'sm',
+                                    false,
+                                    'h-8 px-2.5 text-xs',
+                                  )}
+                                >
+                                  <IconStar className="h-3.5 w-3.5 text-amber-500" />
+                                  {tr('Oceń organizatora', 'Rate organizer')}
+                                </Link>
+                              ) : null}
+                            </>
+                          ) : null}
+                        </div>
 
-                      {booking.cancellable ? (
-                        <button
-                          type="button"
-                          onClick={() => setCancelTarget(booking)}
-                          className="inline-flex h-8 items-center rounded-[var(--radius-control)] border border-danger-600/25 px-3 text-xs font-medium text-danger-600 transition-colors hover:bg-danger-50 focus-ring cursor-pointer"
-                        >
-                          {tr('Anuluj rezerwację', 'Cancel booking')}
-                        </button>
-                      ) : null}
-                    </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {booking.order_id ? (
+                            <button
+                              type="button"
+                              onClick={() => setInvoiceOrderId(booking.order_id ?? null)}
+                              className={composeButtonClasses('ghost', 'sm', false, 'h-8 px-2.5 text-xs')}
+                            >
+                              {tr('Rachunek / Faktura', 'Receipt / Invoice')}
+                            </button>
+                          ) : null}
+                          {booking.cancellable ? (
+                            <button
+                              type="button"
+                              onClick={() => setCancelTarget(booking)}
+                              className="inline-flex h-8 items-center rounded-[var(--radius-control)] border border-danger-600/25 px-3 text-xs font-medium text-danger-600 transition-colors hover:bg-danger-50 focus-ring cursor-pointer"
+                            >
+                              {tr('Anuluj rezerwację', 'Cancel booking')}
+                            </button>
+                          ) : null}
+                        </div>
+                      </div>
+                    ) : null}
                   </div>
                 </div>
               </div>
@@ -516,10 +856,16 @@ export function AccountBookingsTab({
         title={tr('Anulować rezerwację?', 'Cancel booking?')}
         description={
           cancelTarget
-            ? tr(
-                `Rezerwacja dla „${cancelTarget.participant_name}” na zajęcia „${cancelTarget.activity_title}” (${formatDatetimeLocalPl(cancelTarget.session_starts_at, locale)}) zostanie anulowana, a miejsce wróci do puli.`,
-                `The booking for "${cancelTarget.participant_name}" in "${cancelTarget.activity_title}" (${formatDatetimeLocalPl(cancelTarget.session_starts_at, locale)}) will be cancelled and the spot will be released.`,
-              )
+            ? cancelTarget.refundable_now === false &&
+              (cancelTarget.payment_status === 'paid' || Boolean(cancelTarget.user_pass_id))
+              ? tr(
+                  `Uwaga: upłynął termin bezpłatnego anulowania lub oferta jest bezzwrotna. Anulowanie dla „${cancelTarget.participant_name}” zwolni miejsce, ale środki / wejście z karnetu nie zostaną automatycznie zwrócone.`,
+                  `Warning: the free cancellation window has passed or this listing is non-refundable. Cancelling for "${cancelTarget.participant_name}" releases the seat without an automatic refund or pass credit return.`,
+                )
+              : tr(
+                  `Rezerwacja dla „${cancelTarget.participant_name}” na zajęcia „${cancelTarget.activity_title}” (${formatDatetimeLocalPl(cancelTarget.session_starts_at, locale)}) zostanie anulowana, a opłacona kwota / wejście z karnetu zostaną zwrócone.`,
+                  `The booking for "${cancelTarget.participant_name}" in "${cancelTarget.activity_title}" (${formatDatetimeLocalPl(cancelTarget.session_starts_at, locale)}) will be cancelled and your payment / pass credit will be refunded.`,
+                )
             : ''
         }
         confirmLabel={
@@ -530,6 +876,39 @@ export function AccountBookingsTab({
         cancelLabel={tr('Zostaw rezerwację', 'Keep booking')}
         tone="danger"
         busy={cancelling}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={() => void confirmDelete()}
+        title={tr('Usunąć rezerwację?', 'Delete booking?')}
+        description={
+          deleteTarget
+            ? deleteTarget.order_id
+              ? tr(
+                  `Rezerwacja dla „${deleteTarget.participant_name}” na zajęcia „${deleteTarget.activity_title}” zostanie trwale usunięta z listy Twoich rezerwacji. Rachunki i faktury pozostaną dostępne w zakładce „Karnety i faktury”.`,
+                  `The booking for "${deleteTarget.participant_name}" in "${deleteTarget.activity_title}" will be permanently removed from your bookings list. Receipts and invoices remain available under "Passes & invoices".`,
+                )
+              : tr(
+                  `Rezerwacja dla „${deleteTarget.participant_name}” na zajęcia „${deleteTarget.activity_title}” zostanie trwale usunięta z listy Twoich rezerwacji.`,
+                  `The booking for "${deleteTarget.participant_name}" in "${deleteTarget.activity_title}" will be permanently removed from your bookings list.`,
+                )
+            : ''
+        }
+        confirmLabel={
+          deleting
+            ? tr('Usuwanie...', 'Deleting...')
+            : tr('Tak, usuń', 'Yes, delete')
+        }
+        cancelLabel={tr('Anuluj', 'Cancel')}
+        tone="danger"
+        busy={deleting}
+      />
+
+      <OrderInvoiceModal
+        orderId={invoiceOrderId}
+        onClose={() => setInvoiceOrderId(null)}
       />
     </div>
   );

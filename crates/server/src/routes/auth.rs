@@ -81,22 +81,24 @@ async fn ensure_organizer_profile(
     let base = base_slug(display_name);
     for attempt in 0..MAX_SLUG_ATTEMPTS {
         let candidate = slug_candidate(&base, attempt);
-        let inserted = sqlx::query(
+        let inserted_id: Option<Uuid> = sqlx::query_scalar(
             "INSERT INTO organizer_profiles
                 (user_id, slug, display_name, city, phone, country_code, default_currency, verified_at)
              VALUES ($1, $2, $3, $4, $5, 'PL', 'PLN', NULL)
-             ON CONFLICT DO NOTHING",
+             ON CONFLICT DO NOTHING
+             RETURNING id",
         )
         .bind(user_id)
         .bind(&candidate)
         .bind(display_name)
         .bind(city)
         .bind(phone)
-        .execute(&mut *conn)
+        .fetch_optional(&mut *conn)
         .await
         .map_err(|err| AppError::Internal(err.into()))?;
 
-        if inserted.rows_affected() > 0 {
+        if let Some(org_id) = inserted_id {
+            crate::routes::org_team::ensure_owner_membership(&mut *conn, org_id, user_id).await?;
             return Ok(());
         }
 
@@ -218,6 +220,66 @@ async fn perform_register(
     };
 
     let wants_organizer = matches!(payload.account_mode, Some(AccountMode::Organizer));
+
+    let (
+        organizer_bio,
+        organizer_website_url,
+        organizer_contact_email,
+        organizer_instagram_url,
+        organizer_facebook_url,
+    ) = if wants_organizer {
+        let bio = payload
+            .organizer_bio
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty());
+        if bio
+            .as_ref()
+            .is_some_and(|b| b.chars().count() > kursingo_shared::organizer::MAX_BIO_CHARS)
+        {
+            return Err(AppError::BadRequest(
+                "Opis działalności może mieć maksymalnie 5 000 znaków.".to_string(),
+            ));
+        }
+
+        let contact_email = match payload
+            .organizer_contact_email
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+        {
+            Some(raw) => {
+                if raw.chars().count() > 160 {
+                    return Err(AppError::BadRequest(
+                        "Podaj poprawny adres e-mail kontaktowy.".to_string(),
+                    ));
+                }
+                Some(normalize_and_validate_email(&raw).map_err(|_| {
+                    AppError::BadRequest("Podaj poprawny adres e-mail kontaktowy.".to_string())
+                })?)
+            }
+            None => None,
+        };
+
+        let website_url = crate::routes::organizer::validate_http_url(
+            payload.organizer_website_url,
+            "strony internetowej",
+            None,
+        )?;
+        let instagram_url = crate::routes::organizer::validate_http_url(
+            payload.organizer_instagram_url,
+            "Instagram",
+            Some(&["instagram.com", "instagr.am"]),
+        )?;
+        let facebook_url = crate::routes::organizer::validate_http_url(
+            payload.organizer_facebook_url,
+            "Facebook",
+            Some(&["facebook.com", "fb.com", "fb.me"]),
+        )?;
+
+        (bio, website_url, contact_email, instagram_url, facebook_url)
+    } else {
+        (None, None, None, None, None)
+    };
+
     let terms_accepted_at = if payload.accepted_terms == Some(true) {
         Some(now)
     } else {
@@ -300,6 +362,56 @@ async fn perform_register(
             let org_name = organization_name.as_deref().unwrap_or(&display_name);
             ensure_organizer_profile(&mut tx, user_id, org_name, city.as_deref(), phone.as_deref())
                 .await?;
+            let account_type = if organization_name.is_some() {
+                "organization"
+            } else {
+                "individual"
+            };
+            sqlx::query(
+                "UPDATE organizer_profiles
+                 SET account_type = $2,
+                     bio = COALESCE($3, bio),
+                     website_url = COALESCE($4, website_url),
+                     contact_email = COALESCE($5, contact_email),
+                     instagram_url = COALESCE($6, instagram_url),
+                     facebook_url = COALESCE($7, facebook_url),
+                     updated_at = NOW()
+                 WHERE user_id = $1",
+            )
+            .bind(user_id)
+            .bind(account_type)
+            .bind(&organizer_bio)
+            .bind(&organizer_website_url)
+            .bind(&organizer_contact_email)
+            .bind(&organizer_instagram_url)
+            .bind(&organizer_facebook_url)
+            .execute(&mut *tx)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))?;
+        }
+
+        // Claim any pending organization invitations matching this email address.
+        let claimed = sqlx::query(
+            "UPDATE organizer_members
+             SET user_id = $1, status = 'active'
+             WHERE LOWER(email) = $2 AND user_id IS NULL AND status = 'invited'",
+        )
+        .bind(user_id)
+        .bind(&email)
+        .execute(&mut *tx)
+        .await
+        .map_err(|err| AppError::Internal(err.into()))?;
+
+        if claimed.rows_affected() > 0 && !roles.contains(&AccountRole::Organizer) {
+            sqlx::query(
+                "INSERT INTO user_roles (user_id, role) VALUES ($1, 'organizer')
+                 ON CONFLICT (user_id, role) DO NOTHING",
+            )
+            .bind(user_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|err| AppError::Internal(err.into()))?;
+            roles.push(AccountRole::Organizer);
         }
 
         // Create a default self-participant profile for convenient booking later.
