@@ -139,7 +139,7 @@ ThemeProvider
 - **Fonty (`next/font/google`):** `Inter` (`--font-inter`, tekst podstawowy) i `Plus Jakarta Sans` (`--font-jakarta`, nagłówki `font-display`).
 - **Tokeny CSS (`web/src/app/globals.css`):** semantyczne zmienne kolorystyczne (`bg-canvas`, `bg-surface`, `bg-surface-subtle`, `text-ink`, `text-ink-secondary`, `text-ink-muted`, `border-line`, paleta `brand-*`, `danger-*`, `success-*`) automatycznie wspierające light i dark mode.
 - **Komponenty bazowe (`web/src/components/design-system/`):** `Button`, `Card`, `Badge`, `Modal`, `Layout` (`Container`, sekcje) oraz lekkie ikony SVG (`icons.tsx` — zero zewnętrznej paczki ikon).
-- **Lokalne zasoby graficzne:** statyczne zdjęcia poglądowe w `web/public/images/activity-*.jpg` i ikona `web/public/favicon.svg`.
+- **Lokalne zasoby graficzne:** statyczne zdjęcia poglądowe w `web/public/images/activity-*.jpg` i zestaw ikon aplikacji (`web/public/favicon.ico`, `icon-32.png`, `icon-48.png`, `icon-192.png`, `icon-512.png`, `apple-icon.png`) wyrenderowany z logo `web/public/icon.svg` na ciemnym tle `#0d0c15` (ten sam znak używany jest jako komponent `BrandMark` w `Navbar`, `Footer` i `AuthShell`).
 
 ---
 

@@ -106,6 +106,6 @@ export function proxy(request: NextRequest, event: NextFetchEvent) {
 
 export const config = {
   matcher: [
-    '/((?!api|_next/static|_next/image|uploads|health|admin|favicon\\.ico|favicon\\.svg|manifest\\.webmanifest|.*\\.(?:png|jpg|jpeg|webp|gif|svg|ico|css|js|mjs|map|woff|woff2|ttf|eot|otf|avif|mp4|webm)$).*)',
+    '/((?!api|_next/static|_next/image|uploads|health|admin|manifest\\.webmanifest|.*\\.(?:png|jpg|jpeg|webp|gif|svg|ico|css|js|mjs|map|woff|woff2|ttf|eot|otf|avif|mp4|webm)$).*)',
   ],
 };
